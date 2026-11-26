@@ -138,6 +138,15 @@ sync_liars() { # 127 nodes, k = 20, WAN Europe: a replica restarted empty
         step "$p-liars$liars" testbed/measure.py sync --rounds 20 --liars "$liars" --counters
     done
     step "$p-down" testbed/testbed.py down
+    # 10 nodes, k = 3: the node asks the 10 closest it knows, all the
+    # others here, beyond the 3 a lookup returns; with 2 liars they may be
+    # the only other replicas.
+    local q=sync-k3-wan-eu
+    step "$q-up" up wan-eu 10 3 0
+    for liars in 0 2; do
+        step "$q-liars$liars" testbed/measure.py sync --rounds 20 --liars "$liars" --counters
+    done
+    step "$q-down" testbed/testbed.py down
 }
 
 data_dir() { # EXPERIMENTS.md D1: the crashes of A2, E4, L1 and L2 with
