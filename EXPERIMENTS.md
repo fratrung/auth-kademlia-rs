@@ -760,13 +760,16 @@ ADR 0005 (221,624, of which 163,005 unanswered). They come from one address,
 in bursts of up to 15,000 in 5 s, and a node keeps at most 8 partial messages
 per sender (`MAX_REASSEMBLY_ENTRIES_PER_PEER`). On ADR 0007 it sent 492,452
 (126,009 `InvalidRecord`, 366,443 unanswered), in bursts of up to 35,817
-in 5 s, and the host dropped 387 datagrams: it learned the same 20 DIDs, but
-took them up again 67 times instead of 36, so it kept more of them under
-attack at once. A DID leaves its targets 60 s after it was learned and comes
-back with the next STORE of it the attacker sees. Which STOREs it saw was
-not logged; a likely source is the replication to the nodes a replica meets
-(`replicate_to`), since the replicas that come back now hold the DIDs of
-earlier rounds.
+in 5 s, and the host dropped 387 datagrams: it learned the same 20 DIDs, 67
+times instead of 36, so it kept more of them under attack at once. A DID
+leaves its targets 60 s after it was learned and comes back with the next
+STORE of it the attacker sees. Its log names the STORE each time: in both
+runs it learned each DID first from the owner's publication (20), and
+again from STOREs of a later position 47 times against 16. Of those, 35
+against 14 went to the three nodes that join each round: the records the
+nodes they meet send them (`replicate_to`), the same in both versions. The
+step also lasted 14.6 minutes against 11.1, so more DIDs left the targets
+before such a STORE; why it lasted longer was not logged.
 
 **Reading.**
 - **No node stored a forged record and no reader got one**, in the network or
