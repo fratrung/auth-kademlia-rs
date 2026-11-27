@@ -97,7 +97,7 @@ impl Server {
             listening: self.protocol.is_some(),
             routing_nodes,
             live_routing_nodes,
-            storage_records: self.storage.iter_all().len(),
+            storage_records: self.storage.live_count(),
             storage_bytes: self.storage.current_storage_bytes(),
             max_storage_bytes: self.storage.max_storage_bytes(),
             signature_cache_entries: self.sig_cache.as_ref().map(|cache| cache.entry_count()),
@@ -214,7 +214,7 @@ impl Server {
                     )
                 };
 
-                let storage_size = storage.iter_all().len();
+                let storage_size = storage.live_count();
 
                 match &sig_cache {
                     Some(cache) => log::info!(

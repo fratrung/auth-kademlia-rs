@@ -150,6 +150,9 @@ application.
 - A node republishes the records it holds once a day instead of every hour,
   those that no other node sent it during the day; buckets are still
   refreshed every hour.
+- `Server.stats()` and the `[stats]` log line count the records without
+  copying them: each count copied every record the node held, every minute
+  for the log line.
 - A republication goes to the others of the `k` nodes closest to the key,
   the node that republishes included, as a publication: a replica sent it
   to `k` other nodes, and the node after the `k` closest kept a copy of

@@ -277,6 +277,16 @@ impl ForgetfulStorage {
         self.data.is_empty()
     }
 
+    /// How many live records this store holds, without copying any: the
+    /// length of `iter_all`, which copies every record.
+    pub fn live_count(&self) -> usize {
+        let now = self.now();
+        self.data
+            .iter()
+            .filter(|entry| self.live_value(entry.value(), now).is_some())
+            .count()
+    }
+
     /// The keys of the live records, without copying the records.
     pub fn live_keys(&self) -> Vec<Vec<u8>> {
         let now = self.now();
@@ -1002,6 +1012,27 @@ mod tests {
         std::fs::remove_file(&renewals).unwrap();
         assert_eq!(store.flush_renewals(), 0);
         assert!(!renewals.exists());
+    }
+
+    /// The records counted are the live ones, as `iter_all` returns them:
+    /// not one expired, nor the marker an expired DID record leaves.
+    #[test]
+    fn only_live_records_are_counted() {
+        let (time, clock) = clock();
+        let owner = TreeOwner::new(1);
+        let store = ForgetfulStorage::in_memory(TTL, DEFAULT_MAX_STORAGE_BYTES, clock);
+        store.set(owner.key.to_vec(), owner.record(6, Some(b"5")));
+        store.set(b"expired".to_vec(), b"gone".to_vec());
+        time.store(T0 + TTL_MS / 2, Ordering::Relaxed);
+        store.set(b"live".to_vec(), b"kept".to_vec());
+        assert_eq!(store.live_count(), 3);
+
+        time.store(T0 + TTL_MS, Ordering::Relaxed);
+        assert_eq!(store.live_count(), 1);
+        assert_eq!(store.prune_expired(), 2);
+        assert_eq!(store.marker(&owner.key), Some(6));
+        assert_eq!(store.live_count(), 1);
+        assert_eq!(store.live_count(), store.iter_all().len());
     }
 
     /// An expired DID record leaves the marker of its position for one more
