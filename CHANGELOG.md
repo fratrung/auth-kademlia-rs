@@ -193,6 +193,10 @@ application.
 
 ### Security
 
+- The Status List no longer goes through the signature cache: it is checked
+  with the key in `issuer.bin`, which may be replaced while the node runs,
+  and with `sig_cache` on a node kept for an hour accepting a list the
+  replaced key signed, or refusing one the new key signed.
 - Every record proves its own key from its DID: no node, under any number of
   made-up ids, can make a replica store a record the owner did not sign.
 - Theft of the current key does not allow signing another position: each

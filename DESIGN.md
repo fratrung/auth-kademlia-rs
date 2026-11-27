@@ -188,7 +188,10 @@ A record is accepted for a key only if:
    JSON with that key, which step 1 tied to the DID.
 
 A verification result can be cached under the SHA-256 of the record (one hour,
-4096 entries). A cache miss is a full verification, never a bypass.
+4096 entries). A cache miss is a full verification, never a bypass. Only DID
+records are cached, whose key is in the record: the Status List is checked
+with the key in `issuer.bin`, which may be replaced while the node runs, so
+every list is verified again.
 
 **Why an activation code.** A leaked private key of a position not yet
 published is useless without that position's code, which the owner never

@@ -242,10 +242,13 @@ pub(crate) fn is_bound_to_key(
 /// own DID Document, or by the issuer for the Status List.
 ///
 /// The binding comes first, so a record of another key never reaches the
-/// cache. The result of the signature check is cached (`cache`, when enabled)
-/// under the SHA-256 of the record, in separate domains for self-signed and
-/// issuer-signed records. The signature runs on a blocking thread, so
-/// ML-DSA does not stall the async workers.
+/// cache. The result of the signature check of a DID record is cached
+/// (`cache`, when enabled) under the SHA-256 of the record, whose own key it
+/// is checked with. The Status List is never cached: its signature is
+/// checked with the key in the issuer's file, which may be replaced while
+/// the node runs, and a result kept under the list's bytes alone would keep
+/// for an hour a list the replaced key signed. The signature runs on a
+/// blocking thread, so ML-DSA does not stall the async workers.
 pub(crate) async fn verify_record(
     handler: &Arc<dyn SignatureVerifierHandler>,
     cache: Option<&SignatureCache>,
@@ -256,12 +259,9 @@ pub(crate) async fn verify_record(
     if !is_bound_to_key(handler.as_ref(), key, value) {
         return false;
     }
-    let domain = if is_status {
-        VerificationDomain::IssuerSigned
-    } else {
-        VerificationDomain::SelfSigned
-    };
-    let cache_key = cache.map(|_| SignatureCache::compute_key(domain, value));
+    let cache = cache.filter(|_| !is_status);
+    let cache_key =
+        cache.map(|_| SignatureCache::compute_key(VerificationDomain::SelfSigned, value));
     if let (Some(cache), Some(ck)) = (cache, &cache_key) {
         if let Some(cached) = cache.get_by_key(ck) {
             return cached;

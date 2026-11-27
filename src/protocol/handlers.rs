@@ -458,6 +458,22 @@ mod tests {
         assert_ne!(self_key, issuer_key);
     }
 
+    /// The Status List is verified with the key in `issuer.bin`, which the
+    /// operator may replace while the node runs: every verification asks
+    /// the handler, and none is answered from the cache, which would keep
+    /// for an hour a list the replaced key signed.
+    #[tokio::test]
+    async fn the_status_list_is_never_answered_from_the_cache() {
+        let handler = Arc::new(TestHandler::new(true, true));
+        let protocol = test_protocol(handler.clone(), true).await;
+        let status_key = digest(STATUS_LIST_KEY);
+        let value = b"a status list";
+
+        assert!(protocol.verify_for_key(&status_key, value).await);
+        assert!(protocol.verify_for_key(&status_key, value).await);
+        assert_eq!(handler.issuer_signed_calls.load(Ordering::Relaxed), 2);
+    }
+
     #[tokio::test]
     async fn invalid_verifications_are_cached() {
         let handler = Arc::new(TestHandler::new(false, false));
