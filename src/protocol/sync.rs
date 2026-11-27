@@ -431,7 +431,10 @@ struct Building<'a>(&'a AtomicBool);
 
 impl<'a> Building<'a> {
     fn start(flag: &'a AtomicBool) -> Option<Self> {
-        (!flag.swap(true, Ordering::AcqRel)).then_some(Self(flag))
+        // `then`, not `then_some`: a guard built when the flag is taken
+        // would be dropped at once, and its drop would clear the flag of
+        // the page being built.
+        (!flag.swap(true, Ordering::AcqRel)).then(|| Self(flag))
     }
 }
 
@@ -893,6 +896,20 @@ mod tests {
             vec![PAGE_ENTRIES, PAGE_ENTRIES, 45 - 2 * PAGE_ENTRIES]
         );
         assert_eq!(listed, keys);
+    }
+
+    /// A start refused while a page is built leaves the flag to its
+    /// builder: a third request is refused too, until the first page is
+    /// done.
+    #[test]
+    fn a_refused_start_leaves_the_page_being_built_marked() {
+        let flag = AtomicBool::new(false);
+        let first = Building::start(&flag);
+        assert!(first.is_some());
+        assert!(Building::start(&flag).is_none());
+        assert!(Building::start(&flag).is_none());
+        drop(first);
+        assert!(Building::start(&flag).is_some());
     }
 
     #[tokio::test]
