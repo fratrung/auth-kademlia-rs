@@ -8,7 +8,7 @@ use rand::seq::SliceRandom;
 
 use crate::auth_handler::rules::{decide_locally, Held, Local};
 use crate::crawling::{NodeSpiderCrawl, RPCFindResponse, SpiderProtocol};
-use crate::node::Node;
+use crate::node::{select_responsible_nodes, Node};
 use crate::protocol::messages::StoreStatus;
 use crate::storage::{IStorage, ReplaceStatus};
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
@@ -16,8 +16,11 @@ use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 use super::KademliaProtocol;
 
 impl KademliaProtocol {
-    /// Send `value`, the record this node holds under `key`, to the `k` nodes
-    /// closest to the key, and return their answers, as `republish_to`.
+    /// Send `value`, the record this node holds under `key`, to the others
+    /// of the `k` nodes closest to the key, this node included, as `set`
+    /// chooses them, and return their answers, as `republish_to`. Sent to
+    /// the `k` closest others, a replica gave a copy to the node after them,
+    /// renewed by every republication.
     pub async fn republish(
         self: &Arc<Self>,
         key: [u8; ID_LEN],
@@ -28,10 +31,16 @@ impl KademliaProtocol {
         if neighbours.is_empty() {
             return vec![];
         }
-        let nodes =
-            NodeSpiderCrawl::new(Arc::clone(self), target, neighbours, self.ksize, self.alpha)
-                .find()
-                .await;
+        let found = NodeSpiderCrawl::new(
+            Arc::clone(self),
+            target.clone(),
+            neighbours,
+            self.ksize,
+            self.alpha,
+        )
+        .find()
+        .await;
+        let (_, nodes) = select_responsible_nodes(&self.source_node, &target, found, self.ksize);
         self.republish_to(key, value, &nodes).await
     }
 

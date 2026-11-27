@@ -230,6 +230,26 @@ impl fmt::Display for NodeHeap {
     }
 }
 
+/// The `ksize` nodes closest to `target` among `remote_nodes` and
+/// `local_node`: whether `local_node` is one of them, and the others. A node
+/// that is one of the `k` closest holds its own copy and sends `k` - 1, so a
+/// record has `k` copies, not `k` + 1.
+pub(crate) fn select_responsible_nodes(
+    local_node: &Node,
+    target: &Node,
+    mut remote_nodes: Vec<Node>,
+    ksize: usize,
+) -> (bool, Vec<Node>) {
+    remote_nodes.push(local_node.clone());
+    remote_nodes.sort_by_key(|node| node.distance_to(target));
+    remote_nodes.dedup_by_key(|node| node.id);
+    remote_nodes.truncate(ksize);
+
+    let store_local = remote_nodes.iter().any(|node| node.id == local_node.id);
+    remote_nodes.retain(|node| node.id != local_node.id);
+    (store_local, remote_nodes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,6 +352,44 @@ mod tests {
             Node::from_id(c1).long_id,
             Node::from_id(c2).long_id,
             "distinct ids must not collide in long_id"
+        );
+    }
+
+    fn node_with_last_byte(last: u8) -> Node {
+        let mut id = [0u8; ID_LEN];
+        id[ID_LEN - 1] = last;
+        Node::from_id(id)
+    }
+
+    #[test]
+    fn responsible_replica_selection_is_xor_sorted_and_never_exceeds_k() {
+        let target = Node::from_id([0; ID_LEN]);
+        let local = Node::from_id([0xff; ID_LEN]);
+        let remotes = vec![
+            node_with_last_byte(3),
+            node_with_last_byte(1),
+            node_with_last_byte(2),
+        ];
+
+        let (store_local, selected) = select_responsible_nodes(&local, &target, remotes, 2);
+        assert!(!store_local);
+        assert_eq!(
+            selected.iter().map(|node| node.id).collect::<Vec<_>>(),
+            vec![node_with_last_byte(1).id, node_with_last_byte(2).id]
+        );
+
+        let local = node_with_last_byte(1);
+        let remotes = vec![
+            node_with_last_byte(4),
+            node_with_last_byte(2),
+            node_with_last_byte(3),
+        ];
+        let (store_local, selected) = select_responsible_nodes(&local, &target, remotes, 3);
+        assert!(store_local);
+        assert_eq!(selected.len() + usize::from(store_local), 3);
+        assert_eq!(
+            selected.iter().map(|node| node.id).collect::<Vec<_>>(),
+            vec![node_with_last_byte(2).id, node_with_last_byte(3).id]
         );
     }
 }

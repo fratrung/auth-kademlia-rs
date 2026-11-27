@@ -6,12 +6,11 @@ use std::sync::Arc;
 
 use crate::auth_handler::verify_issuer_signed;
 use crate::crawling::NodeSpiderCrawl;
-use crate::node::Node;
+use crate::node::{select_responsible_nodes, Node};
 use crate::protocol::KademliaProtocol;
 use crate::storage::{IStorage, StorageWriteStatus};
 use crate::utils::{ID_LEN, STATUS_LIST_KEY};
 
-use super::publish::select_responsible_nodes;
 use super::{dht_key, Server};
 
 impl Server {

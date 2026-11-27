@@ -201,8 +201,11 @@ before.
 A record first published while the node was down went to the `k` closest
 nodes alive, one of them in its place. Once the node has taken it, the
 record has `k` + 1 copies, as after a welcome today; the republication
-goes to the `k` closest, so the extra copy is no longer renewed and
-expires with its TTL.
+goes to the others of the `k` closest, the node that sends it included,
+so the extra copy is no longer renewed and expires with its TTL. Until
+2026-11-27 a replica sent its republication to the `k` closest other
+nodes, so the node after the `k` closest held a copy renewed every day,
+of every record (found by a review).
 
 Neighbours that lie can hide a record, or show a lower position than one
 that exists, only if every neighbour asked does: the highest position shown

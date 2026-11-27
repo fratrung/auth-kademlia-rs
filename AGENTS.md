@@ -21,9 +21,9 @@ Application-layer logic (provisioning, REST APIs, orchestration) remains in Pyth
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 407 tests
-cargo test --features counters       # 410: also the counters' own tests
-cargo test --features testbed        # 414: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 408 tests
+cargo test --features counters       # 411: also the counters' own tests
+cargo test --features testbed        # 415: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 ```
@@ -170,7 +170,7 @@ default cap of 512 blocking threads, which thrashes the CPU on low-core SoCs.
 | `src/crypto/factory.rs` | `SignatureVerifierFactory` + `SignerFactory` — dispatch by algorithm string |
 | `src/crypto/mldsa.rs` | ML-DSA-65 from `aws-lc-rs`: `MlDsa65KeyPair` (generate, from a 32-byte seed, sign, raw public key, expanded private key), verifier + signer (pure ML-DSA, empty context), `signature_len()`/`public_key_len()`, `ML_DSA_65` name |
 | `src/crypto/key_manager.rs` | `KeyManager` — keypair generation, storage, sign/verify helpers (`MlDsaKeyManager`, with `keypair_from_seed`); `MlKemKeyManager` — ephemeral ML-KEM-768 pairs, one per handshake, in memory only, expiring after 30 s, at most 64 given out (ADR 0003) |
-| `src/node.rs` | `Node` struct, full **256-bit** XOR distance (`long_id: U256`, no folding), `from_id`; `NodeHeap` shortlist backed by a distance-sorted `Vec`, which keeps every node a lookup met so that one beyond `k` replaces a peer that did not answer (reads see the closest `k`), while `add_reported` takes at most `k` nodes per answer; `Display` shows `ip:port` for real peers, `<key:hex8>` for key-space targets |
+| `src/node.rs` | `Node` struct, full **256-bit** XOR distance (`long_id: U256`, no folding), `from_id`; `NodeHeap` shortlist backed by a distance-sorted `Vec`, which keeps every node a lookup met so that one beyond `k` replaces a peer that did not answer (reads see the closest `k`), while `add_reported` takes at most `k` nodes per answer; `Display` shows `ip:port` for real peers, `<key:hex8>` for key-space targets; `select_responsible_nodes`, the `k` closest to a key with this node among them, which publication, the Status List and republication share |
 | `src/utils.rs` | `digest()` (SHA-256 → `[u8; 32]`), `digest_bytes()`, `ID_LEN = 32`, `STATUS_LIST_KEY` (ADR 0004) |
 | `scripts/dht_node.rs` | Docker container entry point (`publisher` / `retriever` roles, the DID passed through `/shared/did`) |
 | `tests/common/mod.rs` | Shared test helpers: `start_node`, `build_did_document`, `build_signed_record`, `version_document`, `resign`, `new_did_record`, `key_of`, and `Chain`, the positions of one DID with their keys (`version`, `signed_again`, `other_document`, `forge`) |
@@ -346,7 +346,8 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 - `set()` publishes every position and reads no copy first (ADR 0005, open
   point 27): it runs one node lookup and sends the STOREs, so an identical
   retry completes missing replicas. Remote candidates plus the local node are
-  XOR-sorted and truncated to `k`, preventing `k+1` copies. The local copy is
+  XOR-sorted and truncated to `k` (`select_responsible_nodes`, which the
+  republication uses too), preventing `k+1` copies. The local copy is
   written by the rules of a replica, without the network check. A replica
   that refuses (`Conflict`, `Stale`) counts only once it shows its record
   (`FindValue`, all at once): `shown_against` the record being published,
@@ -412,7 +413,10 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
   `replace_if`). One fetch per record and republication bounds what made-up
   refusals cost; the random draw keeps one node that always refuses without
   showing anything from blocking every repair. The daily republication and
-  the testbed's `push` both run it.
+  the testbed's `push` both run it. It sends to the others of the `k`
+  closest, the holder included (`select_responsible_nodes`, as `set`): sent
+  to the `k` closest others, a replica gave the node after them a copy that
+  every republication renewed, `k` + 1 copies of every record.
 - The Status List GET keeps a quorum derived from `alpha`, not independently
   configurable: with `alpha = 3`, two byte-identical record responses, or `None`.
 - **Persistence** (ADR 0006, points 5 and 6): with a data directory a
@@ -519,7 +523,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 ## Test suite structure
 | File | Count | Notes |
 |---|---|---|
-| `tests/network_tests.rs` | 18 | Full multi-node integration tests (real UDP) |
+| `tests/network_tests.rs` | 19 | Full multi-node integration tests (real UDP) |
 | `tests/crypto_tests.rs` | 19 | Crypto layer unit + DID handler unit tests |
 | `tests/routing_tests.rs` | 22 | Routing table unit tests |
 | `tests/storage_tests.rs` | 20 | `ForgetfulStorage` unit tests (includes `insert_if_absent` and `replace_if` cases) |
@@ -578,8 +582,9 @@ All tests are network-clean (loopback only) and run in parallel without interfer
 | 16049–16057 | synchronization at start (`tests/sync_tests.rs`), on 127.0.0.1 to 127.0.0.3 |
 | 16058–16064 | a node that joins knows nodes far from it (`tests/network_tests.rs`) |
 | 16065–16068 | synchronization of a node whose seed is silent (`tests/sync_tests.rs`), on 127.0.0.1 to 127.0.0.3 |
+| 16069–16070 | republication within the `k` closest (`tests/network_tests.rs`) |
 
-When adding a new integration test use ports **16069+** and document them here (15900 is reserved below).
+When adding a new integration test use ports **16071+** and document them here (15900 is reserved below).
 
 | 15900 | resilience test: Node A victim (host-exposed UDP, Docker only) |
 

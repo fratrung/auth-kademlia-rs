@@ -16,6 +16,7 @@
 //!   8. Shutdown — `stop` and `drop` terminate the node and release its port.
 //!   9. Recovery — contacts survive an outage and nodes rejoin on their own.
 //!  10. Join — a node that joins knows nodes far from it once it has joined.
+//!  11. Republication — no copy beyond the `k` closest, the holder included.
 //!
 //! Port allocation (each test uses a dedicated range to allow parallel execution):
 //!   - test 1: 15700–15701
@@ -30,6 +31,7 @@
 //!   - recovery: 15906-15912
 //!   - dead peer during publication: 15924-15927
 //!   - a node that joins knows nodes far from it: 16058-16064
+//!   - republication within the `k` closest: 16069-16070
 
 mod common;
 
@@ -688,4 +690,54 @@ async fn test_a_node_that_joins_knows_nodes_far_from_it() {
         "the joining node knows no node far from it"
     );
     drop(seed);
+}
+
+/// A node with `k` = 1 and id `id`, on `port`.
+async fn start_k1(port: u16, id: [u8; ID_LEN]) -> auth_kademlia_rs::network::Server {
+    use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
+    let handler = Arc::new(DIDSignatureVerifierHandler::new(std::path::Path::new(
+        "unused",
+    )));
+    let mut server = auth_kademlia_rs::network::Server::new(handler, 1, 3, Some(id), None, false);
+    server
+        .listen(port, "127.0.0.1")
+        .await
+        .expect("listen failed");
+    server
+}
+
+/// With `k` = 1, A is the node closest to one key and B to another. A
+/// holds both records and republishes them: the record of its own key
+/// stays its one copy, and A sends no STORE; the other goes to B, the one
+/// node responsible for it. The STOREs are counted, not B's records: B's
+/// synchronization, which runs after its bootstrap, may meanwhile take
+/// from A what A lists.
+#[tokio::test]
+async fn a_republication_sends_no_copy_beyond_the_k_closest() {
+    let (near_a, near_b) = (Chain::new(), Chain::new());
+    let mut a_id = near_a.key;
+    a_id[ID_LEN - 1] ^= 1;
+    let mut b_id = near_b.key;
+    b_id[ID_LEN - 1] ^= 1;
+    let a = start_k1(16069, a_id).await;
+    let b = start_k1(16070, b_id).await;
+    assert!(!a
+        .bootstrap(vec![("127.0.0.1".into(), 16070)])
+        .await
+        .is_empty());
+    assert!(!b
+        .bootstrap(vec![("127.0.0.1".into(), 16069)])
+        .await
+        .is_empty());
+    let (record_a, record_b) = (near_a.version(0), near_b.version(0));
+    a.storage.set(near_a.key.to_vec(), record_a.clone());
+    a.storage.set(near_b.key.to_vec(), record_b.clone());
+
+    let protocol = a.protocol.as_ref().expect("listening");
+    assert!(protocol.republish(near_a.key, record_a).await.is_empty());
+    assert_eq!(
+        protocol.republish(near_b.key, record_b.clone()).await.len(),
+        1
+    );
+    assert_eq!(b.storage.get(&near_b.key), Some(record_b));
 }

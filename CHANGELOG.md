@@ -150,6 +150,10 @@ application.
 - A node republishes the records it holds once a day instead of every hour,
   those that no other node sent it during the day; buckets are still
   refreshed every hour.
+- A republication goes to the others of the `k` nodes closest to the key,
+  the node that republishes included, as a publication: a replica sent it
+  to `k` other nodes, and the node after the `k` closest kept a copy of
+  every record, renewed every day.
 - A node that joins, after the lookup of its own id, looks up a random id in
   each bucket further away than its closest neighbour, as Kademlia's join
   ends, before it sends records to the nodes it meets and asks its

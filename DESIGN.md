@@ -569,7 +569,10 @@ any list the issuer signed, an older one included.
   stays in their tables as if it had never left, and none of them sends it
   anything: it asks for its records itself (synchronization, below).
 - **Republication:** once a day each node sends the records that no other
-  node sent it during the day to the `k` closest nodes; buckets that no
+  node sent it during the day to the others of the `k` closest nodes, itself
+  included, as a publication chooses them: sent to `k` other nodes, a
+  replica's republication gave a copy to the node after the `k` closest,
+  renewed every day, `k` + 1 copies of every record; buckets that no
   lookup touched are still refreshed every hour. A day, well within the TTL
   of 14, costs each record one round a day rather than one an hour; a node
   that restarts does not wait for it, since it asks its neighbours for its
