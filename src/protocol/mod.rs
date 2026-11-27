@@ -34,7 +34,7 @@ use welcome::WELCOME_CONCURRENCY;
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::Instant;
 
@@ -107,6 +107,9 @@ pub struct KademliaProtocol {
     tasks: StdMutex<Option<JoinSet<()>>>,
     /// Bootstrap addresses, kept so that an isolated node can rejoin.
     seeds: StdMutex<Vec<(String, u16)>>,
+    /// Bootstraps running (`Server::bootstrap`): each ends the join itself
+    /// when a seed answers, so the maintenance tick leaves the join to it.
+    bootstraps: AtomicUsize,
     /// Testbed only: how this node lies in `FindHash` (`set_lying`, a `Lie`
     /// as a number). Not in any other build.
     #[cfg(feature = "testbed")]
@@ -168,6 +171,7 @@ impl KademliaProtocol {
             last_reassembly_gc: Mutex::new(Instant::now()),
             tasks: StdMutex::new(Some(JoinSet::new())),
             seeds: StdMutex::new(Vec::new()),
+            bootstraps: AtomicUsize::new(0),
             #[cfg(feature = "testbed")]
             lie: std::sync::atomic::AtomicU8::new(Lie::Honest as u8),
         }
@@ -202,6 +206,18 @@ impl KademliaProtocol {
             .clone()
     }
 
+    /// Count a bootstrap as running until the guard returned is dropped,
+    /// also when the bootstrap is cancelled.
+    pub(crate) fn start_bootstrap(&self) -> Bootstrapping<'_> {
+        self.bootstraps.fetch_add(1, Ordering::AcqRel);
+        Bootstrapping(&self.bootstraps)
+    }
+
+    /// Whether a bootstrap is running.
+    pub(crate) fn is_bootstrapping(&self) -> bool {
+        self.bootstraps.load(Ordering::Acquire) > 0
+    }
+
     fn take_tasks(&self) -> Option<JoinSet<()>> {
         self.tasks
             .lock()
@@ -233,8 +249,7 @@ impl KademliaProtocol {
     /// replica can be measured on it.
     #[cfg(feature = "testbed")]
     pub fn skip_synchronization(&self) {
-        self.synchronized
-            .store(true, std::sync::atomic::Ordering::Release);
+        self.synchronized.store(true, Ordering::Release);
     }
 
     /// Testbed only: from now on, answer every `FindHash`, for any key, with
@@ -245,18 +260,27 @@ impl KademliaProtocol {
     /// starts. Records are stored and served as usual.
     #[cfg(feature = "testbed")]
     pub fn set_lying(&self, lie: Lie) {
-        self.lie
-            .store(lie as u8, std::sync::atomic::Ordering::Relaxed);
+        self.lie.store(lie as u8, Ordering::Relaxed);
     }
 
     #[cfg(feature = "testbed")]
     pub(crate) fn lie(&self) -> Lie {
-        match self.lie.load(std::sync::atomic::Ordering::Relaxed) {
+        match self.lie.load(Ordering::Relaxed) {
             1 => Lie::LaterVersion,
             2 => Lie::OtherVersionZero,
             3 => Lie::MadeUpKeys,
             _ => Lie::Honest,
         }
+    }
+}
+
+/// A bootstrap running (`KademliaProtocol::start_bootstrap`); dropped, it is
+/// over.
+pub(crate) struct Bootstrapping<'a>(&'a AtomicUsize);
+
+impl Drop for Bootstrapping<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
     }
 }
 

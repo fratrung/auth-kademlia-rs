@@ -83,7 +83,8 @@ application.
   a restarted replica does not give a superseded record to nodes outside the
   `k` closest.
 - Synchronization at start: each time a node starts listening, once it has
-  joined, it asks half of its `k` closest neighbours, and at
+  joined (also when its seeds do not answer and another node reaches it),
+  it asks half of its `k` closest neighbours, and at
   least ten (the ten closest it knows when `k` is small), spread
   across the tree of ids and one per IP address, for the keys it should hold
   with the position and SHA-256 of each record (`ListKeys`, one datagram

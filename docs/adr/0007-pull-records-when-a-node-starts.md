@@ -54,7 +54,11 @@ a lower position than the one that exists.
    2.3). It looks up its own id, then a random id in each bucket that does
    not contain its own id, all at once: a node outside the bucket of its own
    id is farther than any inside it. That is at the end of `bootstrap` from
-   a seed that answered, or in the maintenance tick once a contact answers;
+   a seed that answered, or in the maintenance tick once a contact answers
+   and no bootstrap is running, which would join itself: a node with no
+   seeds, and one whose seeds did not answer while another node reached it
+   (until 2026-11-27 the tick joined only a node with no seeds, and the
+   other stayed empty until a republication, found by a review);
    `note_joined` marks the same moment. Until 2026-11-27 this
    implementation looked up its own id only and refreshed its buckets an
    hour later: in the testbed (10 nodes, `k` = 3) a node restarted empty
@@ -320,6 +324,7 @@ tests choose.
 | Twenty nodes answered its lookup | It asks ten: the closest first, then each time the farthest from those chosen |
 | `k` = 3: three nodes answered its lookup, its table holds more | It asks the ten closest it knows |
 | A node joins from a seed that knows nodes far from it, which the lookup of its own id does not meet | Before it synchronizes it knows nodes of the buckets further away than its closest neighbour |
+| Its seed is silent, and another node reaches it | Once its bootstrap is over it joins and holds its records |
 | Several of the nodes that answered share one IP address | At most one of them is asked |
 | It knows fewer than `max(alpha, ceil(k / 2), 10)` nodes | It asks all of them |
 | A neighbour lists 5, another 6 | 6 is written |

@@ -21,9 +21,9 @@ Application-layer logic (provisioning, REST APIs, orchestration) remains in Pyth
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 406 tests
-cargo test --features counters       # 409: also the counters' own tests
-cargo test --features testbed        # 413: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 407 tests
+cargo test --features counters       # 410: also the counters' own tests
+cargo test --features testbed        # 414: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 ```
@@ -148,7 +148,7 @@ default cap of 512 blocking threads, which thrashes the CPU on low-core SoCs.
 | `src/network/read.rs` | GET |
 | `src/network/repair.rs` | Repair of a served record that failed the caller's check (`repair`): a bounded lookup for the expected position and key, written by the rules of a replica (`install`) |
 | `src/network/status_list.rs` | UPDATE of the Status List (`update_status_list`): the issuer's new list to the replicas, accepted on a strict majority of at most `alpha` |
-| `src/network/maintenance.rs` | The end of a join (`finish_join`: a lookup in each bucket further away than the closest neighbour, then `note_joined` and the synchronization), hourly refresh of lonely buckets and daily republication (`schedule_republish`, through `KademliaProtocol::republish`), recovery tick (which also starts the synchronization of a node with no seeds), stats (`ServerStats`), saved state |
+| `src/network/maintenance.rs` | The end of a join (`finish_join`: a lookup in each bucket further away than the closest neighbour, then `note_joined` and the synchronization), hourly refresh of lonely buckets and daily republication (`schedule_republish`, through `KademliaProtocol::republish`), recovery tick (which also joins and synchronizes a node that no bootstrap joined, once none is running: no seeds, or seeds that did not answer), stats (`ServerStats`), saved state |
 | `src/crawling.rs` | Iterative lookup — `NodeSpiderCrawl` (find nodes) + `ValueSpiderCrawl` (find value; `search` with a deadline tells `NotFound` from `Incomplete`) |
 | `src/routing.rs` | Kademlia routing table + k-buckets (XOR distance, bucket splits); `KBucket` holds a primary LRU list + `replacement_nodes` overflow (§4.1); `find_neighbors` returns the exact local top-k across known primary contacts, skipping failing ones (see Concurrency model), and `healthy_closest` the closest up to any count, for the synchronization at start; `touch_last_updated()` is called only for the bucket containing the lookup target — bucket staleness reflects lookup activity, not node additions |
 | `src/storage.rs` | `ForgetfulStorage` — sharded concurrent TTL KV store (`DashMap`); 14-day TTL and configurable byte budget (default 512 MiB), with lazy expiry on read; times in Unix milliseconds; `insert_if_absent` and `replace_if` (compare and swap under the entry); optionally persistent (`persistent`; `flush_renewals` writes the renewed expiries, not the records); the marker of an expired DID record (`marker`, `record_or_marker`) |
@@ -273,7 +273,9 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
   restarted from its data directory, got nothing until a republication. So
   every node, once per `listen`, once it has joined (`finish_join`, at the
   end of `Server::bootstrap` from a seed that answered, or in the
-  maintenance tick for a node with no seeds once a contact answers), runs
+  maintenance tick once a contact answers and no bootstrap is running
+  (`is_bootstrapping`): a node with no seeds, or whose seeds did not answer
+  while another node reached it, which until then stayed empty), runs
   `start_synchronization`
   on the nodes that answered and its contacts that are not failing
   (`to_ask`, `RoutingTable::healthy_closest`): `spread` picks
@@ -320,7 +322,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 - `schedule_stats_log()` emits a `[stats]` log line every 60 s: routing table size and live contacts, storage record count, used/max storage bytes, and (when enabled) signature cache entries.
 - Every task that holds the protocol (receive loop, workers, refresh, maintenance, stats, save-state, the replication to new nodes, LRU pings) must start through `KademliaProtocol::spawn_task`, never `tokio::spawn`; otherwise it keeps the socket bound after shutdown. The exceptions are the requests of a value lookup (`ValueSpiderCrawl::search`), which run in a `JoinSet` owned by the lookup and are aborted when it returns or is dropped, and the fetches of the network check (`Fetches`), in a `JoinSet` owned by the check, aborted when it returns. `Server::stop` sends `Leave` without waiting for a reply, cancels those tasks, and returns once the socket is released, so `listen` can be called again. Dropping a `Server` cancels them too, without sending `Leave`.
 - **Unresponsive contacts** (Kademlia §4.1, unlike Python): a timeout calls `record_failure`, it does not remove the contact. Each failure sets a `retry_after` with exponential backoff (5 s to 300 s, plus jitter), and failures inside that window are not counted, so a burst of concurrent timeouts counts once. After `STALE_AFTER_FAILURES` (5) in a row a contact is stale: it is removed only if a replacement exists, otherwise it stays flagged, is not advertised (`find_neighbors_to_advertise`), and gives way to a new contact when its bucket is full. Any response clears the failures; a failing contact is cleared only from its registered endpoint, while a stale one also accepts a new endpoint. `find_neighbors` skips failing contacts while at least `read_quorum(alpha)` healthy ones remain, and uses stale ones last. `Leave` still removes the contact immediately.
-- **Recovery** (`schedule_maintenance`): a 1 s tick pings failing contacts whose backoff has elapsed, so user lookups do not pay for them. While no contact is live it also retries the addresses given to `bootstrap` (`seeds`), with backoff up to 60 s, and joins again once reconnected (`finish_join`). It does no network work while the table is healthy. A contact silent for at least `RETURNED_AFTER` goes through `welcome` when it comes back, so it receives the records it missed.
+- **Recovery** (`schedule_maintenance`): a 1 s tick pings failing contacts whose backoff has elapsed, so user lookups do not pay for them. While no contact is live it also retries the addresses given to `bootstrap` (`seeds`), with backoff up to 60 s, and joins again once reconnected (`finish_join`). Once no bootstrap is running, it also joins a node that has not joined or not synchronized, as soon as a contact answers. It does no network work while the table is healthy. A contact silent for at least `RETURNED_AFTER` goes through `welcome` when it comes back, so it receives the records it missed.
 - **Lookups and dead contacts** (Kademlia §2.3, §4.1): a lookup with a deadline (the STORE check) stops waiting at the deadline and marks the peers silent for at least `SILENT_AFTER` (1 s) as failing (`note_no_answer`), since their requests never reached a timeout; the STORE check also leaves failing contacts out entirely. A crawl never re-admits a peer that failed during it, and does not query a reported contact this node knows is failing (`SpiderProtocol::failing_among`), because other nodes that have not tried it keep reporting it. Initial peers are exempt, so `find_neighbors` can still use failing contacts as a last resort. The result holds only peers that responded, so no STORE goes to a dead peer. `set_detailed` counts the others in `unavailable_nodes`, not in `expected_replicas`: `Complete` means every node that responded holds the record. The first lookup after a peer dies still waits `RPC_TIMEOUT` (2.5 s) per round that contains a dead peer, because rounds wait for all their RPCs.
 - **Publication while cut off**: if no remote replica is reachable but the node has known contacts or seeds, `set_detailed` counts one unavailable replica and reports `Degraded`. A node that never had contacts or seeds still reports `Complete 1/1`.
 - **Routing table internals** (`src/routing.rs`): `KBucket.add_node()` does **not** update `last_updated`; only lookups reset the timer. `find_neighbors` touches the bucket containing the lookup target, evaluates every known primary contact with the full 256-bit XOR metric, excludes `target.id` and the optional caller-supplied peer, then returns the exact local top-k. Split condition §4.2: `covers(local_node) OR depth % 5 != 0`.
@@ -531,7 +533,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/quorum_tests.rs` | 16 | Real-UDP DID GET without a vote, multi-hop lookup, local fast-path, Status List quorum and update, retry of a publication, a rotation that fills empty replicas, and the network check of a STORE to an empty replica |
 | `tests/repair_tests.rs` | 3 | Repair over real UDP: the expected record found, stored and served locally; no match without it; no answer |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: a rotation that reaches every replica, the owner restoring empty replicas, refusals of `set` that count only once shown, forged and old genuine records at empty replicas |
-| `tests/sync_tests.rs` | 3 | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps |
+| `tests/sync_tests.rs` | 4 | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps, a node whose seed is silent while another reaches it |
 | `src/**` (inline) | 284 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
 
 All tests are network-clean (loopback only) and run in parallel without interference when port ranges are respected.
@@ -575,8 +577,9 @@ All tests are network-clean (loopback only) and run in parallel without interfer
 | 16042–16048 | persistent replica (`tests/persistence_tests.rs`) |
 | 16049–16057 | synchronization at start (`tests/sync_tests.rs`), on 127.0.0.1 to 127.0.0.3 |
 | 16058–16064 | a node that joins knows nodes far from it (`tests/network_tests.rs`) |
+| 16065–16068 | synchronization of a node whose seed is silent (`tests/sync_tests.rs`), on 127.0.0.1 to 127.0.0.3 |
 
-When adding a new integration test use ports **16065+** and document them here (15900 is reserved below).
+When adding a new integration test use ports **16069+** and document them here (15900 is reserved below).
 
 | 15900 | resilience test: Node A victim (host-exposed UDP, Docker only) |
 

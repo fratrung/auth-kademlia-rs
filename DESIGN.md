@@ -593,8 +593,10 @@ any list the issuer signed, an older one included.
 *Source: [`docs/design/repair.mmd`](docs/design/repair.mmd).*
 
 - **Synchronization at start** (ADR 0007): every node, each time it starts
-  listening, once it has joined (at the end of `bootstrap`, or for a node
-  with no seeds in the recovery once a contact answers), asks its
+  listening, once it has joined (at the end of `bootstrap` from a seed that
+  answered, or, once no bootstrap is running, in the recovery as soon as a
+  contact answers: a node with no seeds, or whose seeds did not answer
+  while another node reached it), asks its
   neighbours for the records it should hold. The join's lookups in the
   buckets further away than its closest neighbour fill its table: after a
   lookup of its own id alone, a node with `k = 3` knew 4 or 5 of the 9

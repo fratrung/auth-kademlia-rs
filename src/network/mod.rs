@@ -212,9 +212,10 @@ impl Server {
     /// (`KademliaProtocol::start_synchronization`).
     pub async fn bootstrap(&self, addrs: Vec<(String, u16)>) -> Vec<Node> {
         log::debug!("Bootstrapping with {} initial contacts", addrs.len());
-        if let Some(proto) = &self.protocol {
+        let _running = self.protocol.as_ref().map(|proto| {
             proto.remember_seeds(&addrs);
-        }
+            proto.start_bootstrap()
+        });
         let mut futs = vec![];
         for addr in addrs {
             futs.push(self.bootstrap_node(addr));

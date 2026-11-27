@@ -4,7 +4,7 @@
 //! bootstraps. The neighbours never noticed it was gone, so none of them
 //! sends it its records on its own. Each node of a test has its own loopback
 //! address (Linux routes all of 127.0.0.0/8 to loopback), so that the node
-//! that starts asks more than one of them. Ports: 16049-16057.
+//! that starts asks more than one of them. Ports: 16049-16057, 16065-16068.
 
 mod common;
 
@@ -179,4 +179,30 @@ async fn a_seed_that_restarts_empty_holds_its_records_once_a_node_reaches_it() {
     b.bootstrap(seed(16055)).await;
 
     assert!(holds_within(&a, &records, REFILLED_WITHIN).await);
+}
+
+/// C crashes and starts again with nothing, while its seed is silent: its
+/// bootstrap reaches nobody, but B, which never noticed C was gone,
+/// bootstraps through it. Once its own bootstrap is over, C looks itself up
+/// from B and holds the records of A and B again.
+#[tokio::test]
+async fn a_node_whose_seed_is_silent_holds_its_records_once_another_reaches_it() {
+    let a = start("127.0.0.1", 16065, 10, in_memory()).await;
+    let b = start("127.0.0.2", 16066, 11, in_memory()).await;
+    let c = start("127.0.0.3", 16067, 12, in_memory()).await;
+    b.bootstrap(seed(16065)).await;
+    c.bootstrap(seed(16065)).await;
+    let records = first_positions(3);
+    hold(&a, &records);
+    hold(&b, &records);
+
+    drop(c);
+    let silent = std::net::UdpSocket::bind("127.0.0.1:16068").expect("silent seed");
+    let c = start("127.0.0.3", 16067, 12, in_memory()).await;
+    let through_c = vec![("127.0.0.3".to_string(), 16067)];
+    let (reached, _) = tokio::join!(c.bootstrap(seed(16068)), b.bootstrap(through_c));
+    assert!(reached.is_empty());
+
+    assert!(holds_within(&c, &records, REFILLED_WITHIN).await);
+    drop(silent);
 }

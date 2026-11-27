@@ -240,11 +240,10 @@ impl Server {
     }
 
     /// Probe failing contacts and, while no contact is responding, retry the
-    /// bootstrap seeds. Once a contact answers again, or first answers a node
-    /// that started with records and has not looked up its own id, or a node
-    /// with no seeds that has not synchronized, look it up, then synchronize
-    /// once per start. Does no network work while the routing table is
-    /// healthy.
+    /// bootstrap seeds. Once a contact answers again, or, with no bootstrap
+    /// running, first answers a node that has not looked up its own id or
+    /// not synchronized, look it up, then synchronize once per start. Does
+    /// no network work while the routing table is healthy.
     pub(super) fn schedule_maintenance(&self) {
         let Some(owner) = &self.protocol else {
             return;
@@ -264,14 +263,18 @@ impl Server {
 
                 if proto.router.read().await.live_contacts() > 0 {
                     seed_delay = MAINTENANCE_TICK;
-                    // A node that started with records and was contacted
-                    // before it looked up its own id, such as a seed with
-                    // no seeds of its own, joins here; and a node with no
-                    // seeds, which never bootstraps, asks its neighbours
-                    // for its records once it has joined: its own id
-                    // looked up, then its far buckets (`finish_join`).
-                    let unsynchronized = !proto.has_synchronized() && proto.seeds().is_empty();
-                    if isolated || !proto.has_joined() || unsynchronized {
+                    // Once no bootstrap is running, which would end the join
+                    // itself, a node that has not joined or not synchronized
+                    // joins here: one that started with records and was
+                    // contacted before it looked up its own id, such as a
+                    // seed with no seeds of its own; one with no seeds,
+                    // which never bootstraps; and one whose seeds did not
+                    // answer while other nodes reached it. It looks up its
+                    // own id, then its far buckets, and asks its neighbours
+                    // for its records (`finish_join`).
+                    let joining = !proto.is_bootstrapping()
+                        && (!proto.has_joined() || !proto.has_synchronized());
+                    if isolated || joining {
                         if isolated {
                             log::info!("Reconnected, refreshing the routing table");
                         }
