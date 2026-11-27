@@ -614,7 +614,9 @@ any list the issuer signed, an older one included.
   closest it knows, the test of the replication to new nodes, with the
   position and SHA-256 of each record, in key order, one datagram of 19
   keys per page; the next request names the last key received. The node
-  takes, per key, the highest position listed, only if it lacks the key or
+  waits for the lists 5 s at most and merges the pages received by then,
+  so a neighbour slow to send its pages holds the fetches back no longer.
+  It takes, per key, the highest position listed, only if it lacks the key or
   holds a lower position, the keys listed by more neighbours first: a key it
   should hold is listed by most of them, a key one neighbour made up by that
   one alone. It fetches the record from a neighbour that listed it
@@ -681,9 +683,9 @@ any list the issuer signed, an older one included.
   disagree. Such writes are rare, a first copy or a rotation; renewals,
   expiries and the daily flush run on the blocking pool.
 - A node that starts asks its neighbours for its records once per start
-  (section 11): at most 64 pages from each, four records fetched at once and
-  two from one neighbour, which has at most 8 messages in reassembly here,
-  and it stops after 30 s, at its storage budget, or when a write cannot be
+  (section 11): at most 64 pages from each, waited for 5 s at most, four
+  records fetched at once and two from one neighbour, which has at most 8
+  messages in reassembly here, and it stops after 30 s, at its storage budget, or when a write cannot be
   made durable; what is left comes with a republication. The deadline is
   for a neighbour that lists keys it never shows, each costing a fetch until
   the timeout of a request. A neighbour builds one page at a time, whoever

@@ -135,7 +135,12 @@ a lower position than the one that exists.
    about 1,200 keys, so that a neighbour listing made-up keys page after
    page fills no more of its memory before the deadline (DID records take
    one or two), drops a page longer than one datagram or whose keys do not
-   follow the last one received, fetches at most four records at once
+   follow the last one received, waits for the lists at most 5 s from its
+   first request and then merges the pages received (a neighbour sending
+   its 64 pages each just before `RPC_TIMEOUT` would otherwise take about
+   160 s, and the 30 s would pass before any fetch: found reading the code
+   on 2026-11-27; 64 pages take about 4.5 s at a round trip of 70 ms),
+   fetches at most four records at once
    and at most two from one neighbour (each neighbour has at most 8
    messages in reassembly), none from a neighbour after two it said it
    does not hold, verifies on the blocking pool capped at the
@@ -309,6 +314,7 @@ tests choose.
 | A neighbour lists hundreds of keys nobody else lists and says it holds none | The keys the others list are written first; after two such answers it is asked for no more records |
 | A neighbour lists hundreds of keys nobody else lists and never answers a fetch | The keys the others list are written first; the synchronization ends at its deadline |
 | A neighbour shows a record other than the one it listed | It is still asked for the other keys it listed |
+| A neighbour sends its pages slowly, always saying more follow | The keys the others list are written once the lists' 5 s are over |
 | No neighbour answers | Nothing is written; the records come with a republication |
 | The storage budget is reached | The synchronization stops; nothing held is evicted |
 | A neighbour lists more keys than fit one datagram | The requester gets them all, page after page, each page one datagram |

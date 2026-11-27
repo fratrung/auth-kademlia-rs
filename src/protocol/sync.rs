@@ -51,6 +51,12 @@ const SYNC_DEADLINE: Duration = Duration::from_secs(30);
 /// with a republication.
 const MAX_PAGES: usize = 64;
 
+/// How long the lists are waited for at most, from the first list request:
+/// those of DIDs take one or two pages, and `MAX_PAGES` take about 4.5 s at
+/// a round trip of 70 ms. A neighbour slow to send its pages holds the
+/// fetches back no longer; what it listed by then is merged.
+const LIST_DEADLINE: Duration = Duration::from_secs(5);
+
 /// Records fetched at once.
 const FETCHES: usize = 4;
 
@@ -212,12 +218,17 @@ impl KademliaProtocol {
 
     /// Ask `neighbours` for the keys this node should hold, and take the
     /// records it lacks or holds at a lower position, the keys listed by more
-    /// neighbours first. Stops when the storage budget is reached or a write
-    /// cannot be made durable.
+    /// neighbours first, once every list is over or `LIST_DEADLINE` has
+    /// passed. Stops when the storage budget is reached or a write cannot be
+    /// made durable.
     async fn synchronize(self: &Arc<Self>, neighbours: &[Node], progress: &Progress) {
-        let lists =
-            futures::future::join_all(neighbours.iter().map(|neighbour| self.list_of(neighbour)))
-                .await;
+        let lists_end = tokio::time::Instant::now() + LIST_DEADLINE;
+        let lists = futures::future::join_all(
+            neighbours
+                .iter()
+                .map(|neighbour| self.list_of(neighbour, lists_end)),
+        )
+        .await;
         let wanted = merge(&lists);
         progress.listed.store(wanted.len(), Ordering::Relaxed);
         let sources: Vec<Source> = neighbours.iter().map(Source::new).collect();
@@ -249,13 +260,23 @@ impl KademliaProtocol {
     }
 
     /// The keys `neighbour` lists for this node, page after page, up to
-    /// `MAX_PAGES`. A page longer than `PAGE_ENTRIES`, or whose keys do not
-    /// follow the last one received in order, ends the list.
-    async fn list_of(&self, neighbour: &Node) -> Vec<KeyEntry> {
+    /// `MAX_PAGES` or until `end`, the pages received by then. A page longer
+    /// than `PAGE_ENTRIES`, or whose keys do not follow the last one received
+    /// in order, ends the list.
+    async fn list_of(&self, neighbour: &Node, end: tokio::time::Instant) -> Vec<KeyEntry> {
         let mut listed: Vec<KeyEntry> = Vec::new();
         for _ in 0..MAX_PAGES {
             let after = listed.last().map(|entry| entry.key);
-            let Some((page, more)) = self.call_list_keys(neighbour, after).await else {
+            let Ok(answer) =
+                tokio::time::timeout_at(end, self.call_list_keys(neighbour, after)).await
+            else {
+                log::warn!(
+                    "{neighbour} was still listing keys when the lists were over: {} taken from it",
+                    listed.len()
+                );
+                break;
+            };
+            let Some((page, more)) = answer else {
                 break;
             };
             if page.len() > PAGE_ENTRIES || !follows(after, &page) {
@@ -1250,16 +1271,22 @@ mod tests {
         }
     }
 
-    /// A neighbour that answers every `ListKeys` with a page of `page_len`
-    /// made-up keys after the cursor, saying more follow, counting the pages
-    /// it sent.
-    fn endless_neighbour(socket: UdpSocket, page_len: usize, pages: Arc<AtomicUsize>) {
+    /// A neighbour that answers every `ListKeys`, `delay` after it arrives,
+    /// with a page of `page_len` made-up keys after the cursor, saying more
+    /// follow, counting the pages it sent. It answers nothing else.
+    fn endless_neighbour(
+        socket: UdpSocket,
+        page_len: usize,
+        delay: Duration,
+        pages: Arc<AtomicUsize>,
+    ) {
         tokio::spawn(async move {
             while let Some((frame, from)) = try_read_message(&socket, Duration::from_secs(10)).await
             {
                 let RpcMessage::ListKeys { after, .. } = frame.message else {
                     continue;
                 };
+                tokio::time::sleep(delay).await;
                 let first = after.map_or(1, |key| {
                     u64::from_be_bytes(key[ID_LEN - 8..].try_into().unwrap()) + 1
                 });
@@ -1287,12 +1314,39 @@ mod tests {
     async fn a_neighbour_is_asked_at_most_max_pages() {
         let (socket, liar) = raw_peer([0x40; ID_LEN]).await;
         let pages = Arc::new(AtomicUsize::new(0));
-        endless_neighbour(socket, PAGE_ENTRIES, Arc::clone(&pages));
+        endless_neighbour(socket, PAGE_ENTRIES, Duration::ZERO, Arc::clone(&pages));
         let node = node([0x10; ID_LEN], &[]).await;
 
-        let listed = node.list_of(&liar).await;
+        let listed = node
+            .list_of(&liar, tokio::time::Instant::now() + Duration::from_secs(60))
+            .await;
         assert_eq!(listed.len(), MAX_PAGES * PAGE_ENTRIES);
         assert_eq!(pages.load(Ordering::Relaxed), MAX_PAGES);
+    }
+
+    /// A neighbour that takes 400 ms for each page would send its
+    /// `MAX_PAGES` pages in about 26 s, and one that answers just before
+    /// `RPC_TIMEOUT` in about 160 s, past the synchronization's deadline:
+    /// the lists are waited for `LIST_DEADLINE` at most, and the record the
+    /// other neighbours listed is taken right after.
+    #[tokio::test]
+    async fn a_neighbour_slow_to_list_holds_the_records_back_no_longer_than_the_lists_deadline() {
+        let owner = TreeOwner::new(1);
+        let v0 = owner.record(0, None);
+        let (socket, slow) = raw_peer([0x40; ID_LEN]).await;
+        let pages = Arc::new(AtomicUsize::new(0));
+        endless_neighbour(socket, PAGE_ENTRIES, Duration::from_millis(400), pages);
+        let a = node([0x20; ID_LEN], &[(owner.key, v0.clone())]).await;
+        let b = node([0x30; ID_LEN], &[(owner.key, v0.clone())]).await;
+        let empty = node([0x10; ID_LEN], &[]).await;
+
+        let neighbours = [slow, a.source_node.clone(), b.source_node.clone()];
+        let wait = LIST_DEADLINE + Duration::from_secs(2);
+        // The slow neighbour's made-up keys come after the key two listed,
+        // and their fetches go unanswered: the synchronization goes on past
+        // the record, so it is read once the wait is over.
+        let _ = tokio::time::timeout(wait, synchronize(&empty, &neighbours)).await;
+        assert_eq!(empty.storage.get(&owner.key), Some(v0));
     }
 
     /// A page longer than one datagram holds, sent in fragments, ends the
@@ -1301,10 +1355,13 @@ mod tests {
     async fn a_page_longer_than_a_datagram_ends_the_list() {
         let (socket, liar) = raw_peer([0x40; ID_LEN]).await;
         let pages = Arc::new(AtomicUsize::new(0));
-        endless_neighbour(socket, PAGE_ENTRIES + 1, Arc::clone(&pages));
+        endless_neighbour(socket, PAGE_ENTRIES + 1, Duration::ZERO, Arc::clone(&pages));
         let node = node([0x10; ID_LEN], &[]).await;
 
-        assert!(node.list_of(&liar).await.is_empty());
+        assert!(node
+            .list_of(&liar, tokio::time::Instant::now() + Duration::from_secs(60))
+            .await
+            .is_empty());
         assert_eq!(pages.load(Ordering::Relaxed), 1);
     }
 

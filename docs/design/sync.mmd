@@ -5,7 +5,7 @@ sequenceDiagram
     participant L as A neighbour that listed<br/>the highest position
     Note over B: join over: a lookup of its own id, then one<br/>in each bucket farther than its closest neighbour.<br/>Of the closest nodes it knows, max(k/2, 10)<br/>spread across the tree, one per IP address
     par to each neighbour asked
-        loop page after page, while more follow
+        loop page after page, while more follow, within 5 s
             B->>N: ListKeys(after the last key received)
             N-->>B: KeyList: key, position, SHA-256 of the keys<br/>B should hold, one datagram
         end

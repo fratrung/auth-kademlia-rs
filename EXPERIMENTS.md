@@ -1000,7 +1000,10 @@ and 787 KiB.
   merges every list before it fetches, and a liar sends 64 pages, the most
   it takes (`MAX_PAGES`), one round trip each, about 0.9 s here whatever the
   number of liars, whose lists come in parallel; at 70 ms per round trip it
-  would be about 4.5 s, which was not run.
+  would be about 4.5 s, which was not run. A liar answering each page just
+  before the timeout of a request, also not run, would have held every
+  fetch past the 30 s of a synchronization: since then the lists are waited
+  for 5 s at most, and the pages received by then are merged.
 - **A liar costs traffic**: about 90 KiB of made-up keys, and about 60 KiB
   for the records it holds and lists under made-up hashes, each fetched
   from it, refused because it does not hash to the entry, and fetched again

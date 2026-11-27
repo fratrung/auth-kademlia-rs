@@ -88,7 +88,9 @@ application.
   across the tree of ids and one per IP address, for the keys it should hold
   with the position and SHA-256 of each record (`ListKeys`, one datagram
   per page), and fetches the records it lacks or holds at a lower position,
-  each verified as any replica verifies it, within 30 s. A node restarted
+  each verified as any replica verifies it, within 30 s; the lists are
+  waited for 5 s at most, so a neighbour slow to send its pages cannot hold
+  the fetches back until the deadline. A node restarted
   empty, or from its data directory after missing rotations, holds its
   records again without waiting for the daily republication. A node answers
   one page at a time. A neighbour that twice answers it holds no record of a
