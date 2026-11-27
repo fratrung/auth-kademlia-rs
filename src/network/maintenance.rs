@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::crawling::NodeSpiderCrawl;
 use crate::node::Node;
+use crate::protocol::KademliaProtocol;
 use crate::routing::with_jitter;
 use crate::storage::IStorage;
 use crate::utils::ID_LEN;
@@ -25,6 +26,43 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(3600);
 /// the 14-day TTL, so that each record, and its renewal on disk, costs one
 /// round a day rather than one an hour.
 const REPUBLISH_INTERVAL: Duration = Duration::from_secs(24 * 3600);
+
+/// A node lookup (`NodeSpiderCrawl`) of each of `ids`, all at once: the
+/// refresh of buckets (Kademlia §2.3). `join_all` keeps polling every lookup,
+/// so one that waits for the routing table cannot stall the others.
+async fn look_up(
+    proto: &Arc<KademliaProtocol>,
+    ids: Vec<[u8; ID_LEN]>,
+    ksize: usize,
+    alpha: usize,
+) {
+    let mut lookups = Vec::with_capacity(ids.len());
+    for id in ids {
+        let target = Node::from_id(id);
+        let neighbors = proto.router.read().await.find_neighbors(&target, None);
+        lookups
+            .push(NodeSpiderCrawl::new(Arc::clone(proto), target, neighbors, ksize, alpha).find());
+    }
+    futures::future::join_all(lookups).await;
+}
+
+/// The end of a join, once the lookup of this node's own id is over: "u
+/// refreshes all k-buckets further away than its closest neighbor"
+/// (Kademlia §2.3), so that the node knows nodes across the key space; then
+/// it sends new nodes the records they should hold (`note_joined`) and asks
+/// its neighbours for its own (`start_synchronization`), among `closest`,
+/// the nodes that answered its lookup, and the contacts the refreshes met.
+pub(super) async fn finish_join(
+    proto: &Arc<KademliaProtocol>,
+    closest: &[Node],
+    ksize: usize,
+    alpha: usize,
+) {
+    let far = proto.join_refresh_ids().await;
+    look_up(proto, far, ksize, alpha).await;
+    proto.note_joined();
+    proto.start_synchronization(closest).await;
+}
 
 /// Operational snapshot suitable for monitoring and language bindings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,7 +257,8 @@ impl Server {
                     // before it looked up its own id, such as a seed with
                     // no seeds of its own, joins here; and a node with no
                     // seeds, which never bootstraps, asks its neighbours
-                    // for its records once it has looked itself up.
+                    // for its records once it has joined: its own id
+                    // looked up, then its far buckets (`finish_join`).
                     let unsynchronized = !proto.has_synchronized() && proto.seeds().is_empty();
                     if isolated || !proto.has_joined() || unsynchronized {
                         if isolated {
@@ -236,8 +275,7 @@ impl Server {
                         )
                         .find()
                         .await;
-                        proto.note_joined();
-                        proto.start_synchronization(&closest).await;
+                        finish_join(&proto, &closest, ksize, alpha).await;
                     }
                     continue;
                 }
@@ -286,17 +324,8 @@ impl Server {
             loop {
                 tokio::time::sleep(REFRESH_INTERVAL).await;
                 log::debug!("Routing table refresh triggered");
-
                 let refresh_ids = proto.get_refresh_ids().await;
-                let mut futs = vec![];
-                for rid in refresh_ids {
-                    let rnode = Node::from_id(rid);
-                    let neighbors = proto.router.read().await.find_neighbors(&rnode, None);
-                    let spider =
-                        NodeSpiderCrawl::new(Arc::clone(&proto), rnode, neighbors, ksize, alpha);
-                    futs.push(spider.find());
-                }
-                futures::future::join_all(futs).await;
+                look_up(&proto, refresh_ids, ksize, alpha).await;
             }
         });
     }

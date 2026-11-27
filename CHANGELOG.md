@@ -79,11 +79,11 @@ application.
   whose record cannot be written gets no answer. Each file ends with the
   SHA-256 of its other bytes, and a file that does not match it is not
   loaded. A node that starts with
-  records sends them to the nodes it meets only once the lookup of its own id
-  is over, so that a restarted replica does not give a superseded record to
-  nodes outside the `k` closest.
+  records sends them to the nodes it meets only once it has joined, so that
+  a restarted replica does not give a superseded record to nodes outside the
+  `k` closest.
 - Synchronization at start: each time a node starts listening, once it has
-  looked up its own id, it asks half of its `k` closest neighbours, and at
+  joined, it asks half of its `k` closest neighbours, and at
   least ten (the ten closest it knows when `k` is small), spread
   across the tree of ids and one per IP address, for the keys it should hold
   with the position and SHA-256 of each record (`ListKeys`, one datagram
@@ -143,6 +143,11 @@ application.
 - A node republishes the records it holds once a day instead of every hour,
   those that no other node sent it during the day; buckets are still
   refreshed every hour.
+- A node that joins, after the lookup of its own id, looks up a random id in
+  each bucket further away than its closest neighbour, as Kademlia's join
+  ends, before it sends records to the nodes it meets and asks its
+  neighbours for its own: it knew only the nodes near its id until the
+  hourly refresh.
 - A receiver takes every fragmented message the sender lets through, up to
   256 KiB: it counted a partly filled last fragment as full and dropped
   messages of 261 801 to 262 144 bytes.

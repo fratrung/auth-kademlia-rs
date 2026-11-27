@@ -45,9 +45,22 @@ a lower position than the one that exists.
 ## Decision
 
 1. **When.** Every node runs one synchronization each time it starts
-   listening, once the lookup of its own id is over: at the end of
-   `bootstrap` from a seed that answered, or in the maintenance tick once a
-   contact answers, the moment `note_joined` marks today. It runs whether
+   listening, once it has joined as Kademlia joins: "u then performs a node
+   lookup for its own node ID. Finally, u refreshes all k-buckets further
+   away than its closest neighbor. During the refreshes, u both populates
+   its own k-buckets and inserts itself into other nodes' k-buckets as
+   necessary", where "refreshing means picking a random ID in the bucket's
+   range and performing a node search for that ID" ([KADEMLIA], section
+   2.3). It looks up its own id, then a random id in each bucket that does
+   not contain its own id, all at once: a node outside the bucket of its own
+   id is farther than any inside it. That is at the end of `bootstrap` from
+   a seed that answered, or in the maintenance tick once a contact answers;
+   `note_joined` marks the same moment. Until 2026-11-27 this
+   implementation looked up its own id only and refreshed its buckets an
+   hour later: in the testbed (10 nodes, `k` = 3) a node restarted empty
+   knew 4 or 5 of the 9 other nodes when it synchronized, and in 2 of 20
+   restarts it did not ask the one honest replica of its record; after
+   lookups of 1, 2 and 4 random ids it knew 6, 8 and 9. It runs whether
    its storage is empty or not: an empty node takes every record it should
    hold, a node restarted from its data directory takes the positions and
    the records published while it was down, and a node with nothing to
@@ -156,7 +169,11 @@ about 14 KB, plus the records it fetches: about twenty, 140 KB, for an
 empty node, and none for a node that missed nothing. Each record travels
 once, whatever the number of neighbours that list it. An empty node's
 synchronization costs about what one republication of one record costs,
-167 KiB (`EXPERIMENTS.md`, R1), once per start.
+167 KiB (`EXPERIMENTS.md`, R1), once per start. The join's refreshes add
+one node lookup per bucket further away than the closest neighbour, a few
+with 127 nodes, once per start, and fill the routing table that the
+synchronization and the welcome replication use, which waited an hour
+before.
 
 A record first published while the node was down went to the `k` closest
 nodes alive, one of them in its place. Once the node has taken it, the
@@ -283,6 +300,7 @@ tests choose.
 | A neighbour lists the position the node holds, under another hash | Nothing is fetched; the record held stays |
 | Twenty nodes answered its lookup | It asks ten: the closest first, then each time the farthest from those chosen |
 | `k` = 3: three nodes answered its lookup, its table holds more | It asks the ten closest it knows |
+| A node joins from a seed that knows nodes far from it, which the lookup of its own id does not meet | Before it synchronizes it knows nodes of the buckets further away than its closest neighbour |
 | Several of the nodes that answered share one IP address | At most one of them is asked |
 | It knows fewer than `max(alpha, ceil(k / 2), 10)` nodes | It asks all of them |
 | A neighbour lists 5, another 6 | 6 is written |

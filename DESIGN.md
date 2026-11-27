@@ -549,9 +549,11 @@ any list the issuer signed, an older one included.
   one at a time (section 12). A node beyond the queue's bound is still added
   to the routing table and gets its records from the next republication.
 - **A node that starts with records**, such as a replica restarted from its
-  data directory (see Restarts below), sends them to nobody until a lookup of
-  its own id is over: the one of `bootstrap`, or the one the recovery runs
-  once a contact answers. Until then its table holds the few nodes met first,
+  data directory (see Restarts below), sends them to nobody until it has
+  joined: a lookup of its own id, then a lookup of a random id in each
+  bucket further away than its closest neighbour, as Kademlia's join ends
+  (section 2.3), at the end of `bootstrap` or in the recovery once a contact
+  answers. Until then its table holds the few nodes met first,
   so it takes itself for one of the closest nodes to keys it is far from, and
   would send records, possibly superseded while it was down, to nodes outside
   the `k` closest. No other node's republication reaches those nodes: they
@@ -591,9 +593,13 @@ any list the issuer signed, an older one included.
 *Source: [`docs/design/repair.mmd`](docs/design/repair.mmd).*
 
 - **Synchronization at start** (ADR 0007): every node, each time it starts
-  listening, once a lookup of its own id is over (the one of `bootstrap`, or
-  for a node with no seeds the one the recovery runs once a contact
-  answers), asks its neighbours for the records it should hold. Of the
+  listening, once it has joined (at the end of `bootstrap`, or for a node
+  with no seeds in the recovery once a contact answers), asks its
+  neighbours for the records it should hold. The join's lookups in the
+  buckets further away than its closest neighbour fill its table: after a
+  lookup of its own id alone, a node with `k = 3` knew 4 or 5 of the 9
+  other nodes of the testbed and missed the one honest replica of a record
+  in 2 of 20 restarts (`EXPERIMENTS.md`, S1). Of the
   nodes it knows, those that answered and its contacts that are not
   failing, it asks `max(alpha, ceil(k/2), 10)` among the `max(k, that
   number)` closest: the closest first, then each time the one farthest, by

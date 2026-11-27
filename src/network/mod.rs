@@ -201,11 +201,13 @@ impl Server {
         proto.shutdown_tasks().await;
     }
 
-    /// Ping each address in `addrs`, then run a `NodeSpiderCrawl` to populate
-    /// the routing table. Returns the k-closest nodes discovered. Once that
-    /// lookup is over, from at least one address that answered, a node that
-    /// started with records sends new nodes the records they should hold
-    /// (`KademliaProtocol::note_joined`), and the node asks some of the
+    /// Ping each address in `addrs`, then run a `NodeSpiderCrawl` of this
+    /// node's own id to populate the routing table. Returns the k-closest
+    /// nodes discovered. Once that lookup is over, from at least one address
+    /// that answered, the node looks up a random id in each bucket further
+    /// away than its closest neighbour, as a Kademlia join ends (§2.3); then a
+    /// node that started with records sends new nodes the records they should
+    /// hold (`KademliaProtocol::note_joined`), and the node asks some of the
     /// closest ones for the records it should hold itself
     /// (`KademliaProtocol::start_synchronization`).
     pub async fn bootstrap(&self, addrs: Vec<(String, u16)>) -> Vec<Node> {
@@ -236,8 +238,7 @@ impl Server {
                 .find()
                 .await;
                 if reached {
-                    proto.note_joined();
-                    proto.start_synchronization(&closest).await;
+                    maintenance::finish_join(proto, &closest, self.ksize, self.alpha).await;
                 }
                 closest
             }

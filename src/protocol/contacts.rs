@@ -86,6 +86,24 @@ impl KademliaProtocol {
         // On success: the Pong, in handle_datagram, already calls schedule_welcome_if_new.
     }
 
+    /// A random id in each bucket that does not contain this node's own id,
+    /// for the refreshes that end a join (Kademlia §2.3): "u refreshes all
+    /// k-buckets further away than its closest neighbor". A node outside the
+    /// bucket of this node's id is farther from it than any inside, so these
+    /// are the buckets further away than its closest neighbour, and at most
+    /// a few empty ones nearer.
+    pub async fn join_refresh_ids(&self) -> Vec<[u8; ID_LEN]> {
+        let own = self.source_node.long_id;
+        self.router
+            .read()
+            .await
+            .buckets()
+            .iter()
+            .filter(|bucket| !bucket.covers(own))
+            .map(|bucket| random_id_in(&bucket.range))
+            .collect()
+    }
+
     /// Return a random ID for each lonely bucket, constrained to that bucket's
     /// keyspace range (§2.3), as Python's `random.randint(*bucket.range)`.
     pub async fn get_refresh_ids(&self) -> Vec<[u8; ID_LEN]> {
@@ -143,5 +161,37 @@ mod tests {
         let moved = contact_at([9; ID_LEN], 7001);
         assert!(protocol.note_alive(&moved).await.is_some());
         assert!(!protocol.router.read().await.has_failures(&registered.id));
+    }
+
+    /// Twenty contacts at each of four distances split the table into the
+    /// bucket of this node's id and three others: the join looks up one id
+    /// in each of the three, none in its own.
+    #[tokio::test]
+    async fn a_join_looks_up_one_id_in_each_bucket_but_its_own() {
+        let protocol = test_protocol(Arc::new(TestHandler::new(true, true)), false).await;
+        {
+            let mut router = protocol.router.write().await;
+            for top in [0x80, 0x40, 0x20, 0x10] {
+                for low in 0..20u8 {
+                    let mut id = [0; ID_LEN];
+                    id[0] = top;
+                    id[ID_LEN - 1] = low;
+                    router.add_contact(contact_at(id, 7000));
+                }
+            }
+        }
+        let own = protocol.source_node.long_id;
+        let ids = protocol.join_refresh_ids().await;
+        let router = protocol.router.read().await;
+        let others: Vec<_> = router
+            .buckets()
+            .iter()
+            .filter(|bucket| !bucket.covers(own))
+            .collect();
+        assert_eq!(others.len(), 3, "{} buckets", router.buckets().len());
+        assert_eq!(ids.len(), others.len());
+        for (id, bucket) in ids.iter().zip(&others) {
+            assert!(bucket.covers(Node::from_id(*id).long_id));
+        }
     }
 }

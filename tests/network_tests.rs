@@ -15,6 +15,7 @@
 //!   7. DID identifier binding — a record cannot occupy another DID's key.
 //!   8. Shutdown — `stop` and `drop` terminate the node and release its port.
 //!   9. Recovery — contacts survive an outage and nodes rejoin on their own.
+//!  10. Join — a node that joins knows nodes far from it once it has joined.
 //!
 //! Port allocation (each test uses a dedicated range to allow parallel execution):
 //!   - test 1: 15700–15701
@@ -28,6 +29,7 @@
 //!   - shutdown: 15898-15899, 15901-15903
 //!   - recovery: 15906-15912
 //!   - dead peer during publication: 15924-15927
+//!   - a node that joins knows nodes far from it: 16058-16064
 
 mod common;
 
@@ -621,4 +623,69 @@ async fn test_node_that_never_had_contacts_publishes_completely() {
     let (key, record) = new_record();
     let outcome = node.set_detailed(&key, record).await;
     assert!(matches!(outcome, SetOutcome::Complete(_)), "{outcome:?}");
+}
+
+/// A node of `k` = 2 with the id whose first byte is `top` and last byte
+/// `low`, listening on `port`.
+async fn start_small_k(port: u16, top: u8, low: u8) -> auth_kademlia_rs::network::Server {
+    use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
+    use auth_kademlia_rs::storage::{ForgetfulStorage, DEFAULT_TTL};
+    let mut id = [0; ID_LEN];
+    id[0] = top;
+    id[ID_LEN - 1] = low;
+    let handler = Arc::new(DIDSignatureVerifierHandler::new(std::path::Path::new(
+        "unused",
+    )));
+    let storage = Arc::new(ForgetfulStorage::new(DEFAULT_TTL));
+    let mut server =
+        auth_kademlia_rs::network::Server::new(handler, 2, 3, Some(id), Some(storage), false);
+    server
+        .listen(port, "127.0.0.1")
+        .await
+        .expect("listen failed");
+    server
+}
+
+/// The seed knows nodes far from the node that joins, which the lookup of
+/// that node's own id does not meet: the seed answers it with the nodes
+/// closest to it. The join ends with a lookup in each bucket further away
+/// than its closest neighbour (Kademlia §2.3), so it knows them once its
+/// bootstrap returns.
+#[tokio::test]
+async fn test_a_node_that_joins_knows_nodes_far_from_it() {
+    let seed = start_small_k(16058, 0x10, 0).await;
+    let mut others = Vec::new();
+    for (port, top, low) in [
+        (16059, 0x00, 1),
+        (16060, 0x00, 2),
+        (16061, 0x00, 3),
+        (16062, 0x80, 0),
+        (16063, 0xc0, 0),
+    ] {
+        let node = start_small_k(port, top, low).await;
+        node.bootstrap(vec![("127.0.0.1".to_string(), 16058)]).await;
+        others.push(node);
+    }
+    let joining = start_small_k(16064, 0x00, 0).await;
+
+    joining
+        .bootstrap(vec![("127.0.0.1".to_string(), 16058)])
+        .await;
+
+    let router = joining
+        .protocol
+        .as_ref()
+        .expect("listening")
+        .router
+        .read()
+        .await;
+    let far: Vec<_> = others[3..]
+        .iter()
+        .filter(|node| router.get_contact(&node.node.id).is_some())
+        .collect();
+    assert!(
+        !far.is_empty(),
+        "the joining node knows no node far from it"
+    );
+    drop(seed);
 }
