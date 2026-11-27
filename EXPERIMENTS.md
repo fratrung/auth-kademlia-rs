@@ -15,10 +15,20 @@ and no rule counts votes. Each experiment compares them with the earlier
 format (ADR 0005: a chain of versions, checked at empty replicas by a quorum
 of answers) and, where it was measured, with `main` before it (ADR 0004).
 
+Since ADR 0007 a node that starts asks its neighbours for the records it
+should hold. The whole campaign was run again on that code (2026-11-26):
+each experiment gives its results next to those of ADR 0006, and S1
+measures the synchronization itself. A replica restarted empty now refills
+itself within about 65 ms in WAN Europe, before the rotation or the attack
+that followed its restart in E4, A1, A4 and A5: those runs no longer
+exercise the check of an empty replica at a later position, and the results
+of that check under attack are those of ADR 0006 (section 1).
+
 Each experiment states the question it answers, how it is run, what is
 measured, the results and how to read them. The raw data of the current runs
-is in `experiments/2026-11-23-adr0006/` (section 1); that of the comparisons
-in `experiments/2026-11-11-adr0005/` and `experiments/2026-11-11-owner-outage/`.
+is in `experiments/2026-11-26-adr0007/` and `experiments/2026-11-23-adr0006/`
+(section 1); that of the comparisons in `experiments/2026-11-11-adr0005/`
+and `experiments/2026-11-11-owner-outage/`.
 
 ## Contents
 
@@ -38,8 +48,9 @@ in `experiments/2026-11-11-adr0005/` and `experiments/2026-11-11-owner-outage/`.
 14. [L3. What readers get in the worst case](#14-l3-what-readers-get-in-the-worst-case)
 15. [D1. Crashes with records on disk](#15-d1-crashes-with-records-on-disk)
 16. [R1. Memory, disk and writes of a node](#16-r1-memory-disk-and-writes-of-a-node)
-17. [Summary](#17-summary)
-18. [How to reproduce](#18-how-to-reproduce)
+17. [S1. Synchronization of a node that starts](#17-s1-synchronization-of-a-node-that-starts)
+18. [Summary](#18-summary)
+19. [How to reproduce](#19-how-to-reproduce)
 
 ## 1. Environment
 
@@ -53,6 +64,17 @@ count. All runs on 2026-11-23. The comparisons are the runs of 2026-11-11:
 ADR 0005 (images `adr0005-final`, and `adr0005-push` for L2 and L3) and
 `main` at `424b76f` (ADR 0004: UUID DIDs, updates authorized by an
 `auth_signature`).
+
+ADR 0007, the same branch at `9faef5c`, image `auth-kademlia-testbed:adr0007`
+built from a clean copy of that commit: every step of the ADR 0006 runs,
+D1 included, and S1, from 2026-11-26 23:45 to 2026-11-27 02:27. Since the
+ADR 0006 runs the code also changed the empty-replica check (`644d205`: each
+claimed record is fetched as soon as it is claimed, not after the lookup),
+the custody and the storage (`e399e63`, `1593353`, `f183e76`, R1). On ADR
+0007 the check of `644d205` ran in the first publications: without liars in
+E2 and E3, and against the liars of A4 and the spoofed answers of A5, where
+every publication stored 20 replicas. At a replica restarted empty, sent a
+later position while a liar holds a real record, it has not run in Docker.
 
 **Records.** ML-DSA-65 (ADR 0003), 256-bit ids and keys (ADR 0004). A record
 of ADR 0006 carries the proof of its key: the activation code (32 bytes), the
@@ -70,8 +92,9 @@ per-CPU receive backlog (`net.core.netdev_max_backlog` = 16384). With the
 default backlog the host drops datagrams between containers without any
 emulated loss; every run records the drops of the host (second column of
 `/proc/net/softnet_stat`, before and after the run) in `runner.log`. Two steps
-had drops: the traffic run under loss of E2 (508) and the outage run of the
-first run of D1 (398); every other step had none.
+had drops on ADR 0006: the traffic run under loss of E2 (508) and the outage
+run of the first run of D1 (398); one on ADR 0007, L3 under the persistent
+attacker (387); every other step had none.
 
 **Network.** One node per container. `tc netem` delays each container's
 egress, so a request and its answer cross two delays.
@@ -102,6 +125,8 @@ time, `run_data_dir.sh` for D1 (run before and after its fix, in
 `data-dir/before-fix/` and `data-dir/`), their logs with the host drops of
 each step, and for each step what it printed and the data of every round
 (JSON). Its `README.md` explains the file names.
+`experiments/2026-11-26-adr0007/` holds the same for ADR 0007, D1 and S1
+included, in one `run_experiments.sh`.
 
 ## 2. What is measured
 
@@ -133,24 +158,29 @@ format change it?
 (40 with loss), on each profile.
 
 **Results.** Every read right after found the record. Every publication was
-`complete`, but one of the 40 under loss: `degraded`, one replica of 20 did
-not answer its STORE within `RPC_TIMEOUT` (2.5 s); every one of the 126 other
-nodes read the record right after.
+`complete`, but one of the 40 under loss on ADR 0006: `degraded`, one replica
+of 20 did not answer its STORE within `RPC_TIMEOUT` (2.5 s); every one of the
+126 other nodes read the record right after. On ADR 0007 all 40 were
+`complete`.
 
 | Profile | Format | Publication, median (p95) | First watcher, median (p95) | Reads right after | Remote read, median (p95) |
 |---|---|---|---|---|---|
 | LAN | `main` | 7.8 ms (10.4) | 6.0 ms (7.8) | 2520/2520 | 1.7 ms (6.9) |
 | LAN | ADR 0005 | 9.0 ms (11.0) | 6.3 ms (8.1) | 2520/2520 | 1.9 ms (7.0) |
-| LAN | **ADR 0006** | 9.1 ms (11.2) | 7.3 ms (9.2) | 2520/2520 | 2.0 ms (7.2) |
+| LAN | ADR 0006 | 9.1 ms (11.2) | 7.3 ms (9.2) | 2520/2520 | 2.0 ms (7.2) |
+| LAN | **ADR 0007** | 9.1 ms (11.2) | 7.3 ms (11.4) | 2520/2520 | 1.9 ms (7.6) |
 | WAN Europe | `main` | 88.4 ms (93.5) | 62.3 ms (69.8) | 2520/2520 | 15.6 ms (45.3) |
 | WAN Europe | ADR 0005 | 90.8 ms (97.9) | 64.5 ms (80.4) | 2520/2520 | 16.1 ms (46.3) |
-| WAN Europe | **ADR 0006** | 90.8 ms (93.7) | 63.1 ms (74.5) | 2520/2520 | 15.8 ms (43.9) |
+| WAN Europe | ADR 0006 | 90.8 ms (93.7) | 63.1 ms (74.5) | 2520/2520 | 15.8 ms (43.9) |
+| WAN Europe | **ADR 0007** | 91.2 ms (97.5) | 62.6 ms (70.3) | 2520/2520 | 15.7 ms (45.2) |
 | WAN Trans-Atlantic | `main` | 419 ms (440) | 300 ms (308) | 2520/2520 | 72.2 ms (215) |
 | WAN Trans-Atlantic | ADR 0005 | 433 ms (438) | 306 ms (319) | 2520/2520 | 72.5 ms (216) |
-| WAN Trans-Atlantic | **ADR 0006** | 436 ms (439) | 302 ms (352) | 2520/2520 | 72.4 ms (216) |
+| WAN Trans-Atlantic | ADR 0006 | 436 ms (439) | 302 ms (352) | 2520/2520 | 72.4 ms (216) |
+| WAN Trans-Atlantic | **ADR 0007** | 434 ms (440) | 302 ms (355) | 2520/2520 | 72.5 ms (215) |
 | WAN Europe, 0.5% loss, 40 rounds | `main` | 158 ms (592, max 1080) | 68.5 ms (119) | 5040/5040 | 15.6 ms (26.7) |
 | WAN Europe, 0.5% loss, 40 rounds | ADR 0005 | 177 ms (625, max 1095) | 69.3 ms (173) | 5040/5040 | 15.8 ms (22.2) |
-| WAN Europe, 0.5% loss, 40 rounds | **ADR 0006** | 161 ms (717, max 2532) | 68.5 ms (120) | 5040/5040 | 15.8 ms (43.7) |
+| WAN Europe, 0.5% loss, 40 rounds | ADR 0006 | 161 ms (717, max 2532) | 68.5 ms (120) | 5040/5040 | 15.8 ms (43.7) |
+| WAN Europe, 0.5% loss, 40 rounds | **ADR 0007** | 156 ms (1080, max 1562) | 68.7 ms (113) | 5040/5040 | 15.8 ms (44.6) |
 
 **Reading.**
 - A first publication takes as long as with ADR 0005, within a few
@@ -166,6 +196,9 @@ nodes read the record right after.
   maximum, 2532 ms: a STORE of 6 fragments and its resends that did not get
   through. The traffic run under loss (E2) had 40 of 40 `complete`; one
   degraded publication in 80 is too few to attribute to the sixth fragment.
+- ADR 0007 changes nothing in a first publication: the synchronization runs
+  once, when a node starts. Its numbers are those of ADR 0006 within the
+  spread of a run.
 
 ## 4. E2. Traffic per publication and per read
 
@@ -196,6 +229,7 @@ The totals of the earlier formats, with the same setup:
 | `main` | 620 KiB, 980 | 630 KiB, 980 | 629 KiB, 993 | 128.8 KiB, 100 |
 | ADR 0005 | 615 KiB, 980 | 632 KiB, 982 | 632 KiB, 994 | 130.8 KiB, 100 |
 | ADR 0006 | 617 KiB, 1000 | 642 KiB, 1000 | 640 KiB, 1016 | 140.2 KiB, 120 |
+| ADR 0007 | 615 KiB, 1000 | 642 KiB, 1001 | 639 KiB, 1018 | 140.2 KiB, 120 |
 
 A remote read, averaged over about 2100 reads per run (4200 with loss):
 
@@ -204,6 +238,7 @@ A remote read, averaged over about 2100 reads per run (4200 with loss):
 | `main` | 18.2 KiB, 17.1 datagrams | 18.1 KiB, 17.0 | 18.9 KiB, 17.6 |
 | ADR 0005 | 18.5 KiB, 17.1 | 18.6 KiB, 17.2 | 19.1 KiB, 17.6 |
 | ADR 0006 | 20.1 KiB, 20.2 | 19.3 KiB, 19.5 | 20.4 KiB, 20.4 |
+| ADR 0007 | 19.8 KiB, 19.9 | 19.2 KiB, 19.4 | 20.4 KiB, 20.4 |
 
 A read served from a local copy sends nothing.
 
@@ -240,9 +275,21 @@ later position at a replica restarted empty), on every profile.
 | Mean duration | 4.7 ms | 3.9 ms | 27.6 ms | 29.3 ms | 41.0 ms | 45.1 ms |
 | Resends to measured / never measured peers | 0 / 0 | 0 / 0 | 15 / 0 | 73 / 0 | 454 / 4 | 521 / 0 |
 
+On ADR 0007, whose check fetches each claimed record as soon as it is
+claimed (`644d205`):
+
+| | LAN | WAN Europe | 0.5% loss |
+|---|---|---|---|
+| Checks, all `accepted` | 398 | 395 | 796 |
+| Lookup in 1 round / 2 rounds / more | 374 / 24 / 0 | 377 / 18 / 0 | 780 / 16 / 0 |
+| Mean duration | 3.7 ms | 30.4 ms | 45.9 ms |
+| Resends to measured / never measured peers | 0 / 0 | 76 / 0 | 611 / 1 |
+
 **Results: a later position, the counter runs of E4.** Each round one
 replica restarted empty checks the position the owner's rotation sends it. 10
-rounds per profile.
+rounds per profile, ADR 0006. On ADR 0007 the restarted replica held the
+position before when the rotation came, taken from its neighbours (S1), and
+no check ran.
 
 | | LAN | WAN Europe | WAN Trans-Atlantic | WAN Europe, 0.5% loss |
 |---|---|---|---|---|
@@ -260,6 +307,13 @@ rounds per profile.
   when a node still held it (6 of 40 checks); now it fetches only a record
   claimed at a higher position (A4). It fits within `STORE_LOOKUP_TIMEOUT` on
   every profile: about 3 round trips across the Atlantic.
+- On ADR 0007 the check of a position 0 takes as long, with its fetches made
+  as each claim arrives: no node claimed a higher position, so none was
+  made. The check of a later position ran in none of its runs: a replica
+  restarted empty takes the position before from its neighbours (S1) before
+  the rotation reaches it. It still runs at a replica that the
+  synchronization could not fill, and at a node that becomes a replica of a
+  key it never held.
 
 ## 6. E4. Rotation and a replica restarted empty
 
@@ -279,23 +333,27 @@ restart and every read by the other 126 nodes had the new position.
 |---|---|---|---|---|
 | LAN | `main` | 6.4 ms (7.4) | 16/20 | 7/10 |
 | LAN | ADR 0005 | 5.7 ms (6.8) | 20/20 | 10/10 |
-| LAN | **ADR 0006** | 5.2 ms (6.4) | **20/20** | **10/10** |
+| LAN | ADR 0006 | 5.2 ms (6.4) | 20/20 | 10/10 |
+| LAN | **ADR 0007** | 3.8 ms (4.5) | **20/20** | **10/10** |
 | WAN Europe | `main` | 122 ms (127) | 18/20 | 6/10 |
 | WAN Europe | ADR 0005 | 109 ms (122) | 20/20 | 10/10 |
-| WAN Europe | **ADR 0006** | 92.4 ms (98.1) | **20/20** | **10/10** |
+| WAN Europe | ADR 0006 | 92.4 ms (98.1) | 20/20 | 10/10 |
+| WAN Europe | **ADR 0007** | 46.2 ms (47.3) | **20/20** | **10/10** |
 | WAN Trans-Atlantic | `main` | 579 ms (583) | 19/20 | 8/10 |
 | WAN Trans-Atlantic | ADR 0005 | 509 ms (579) | 20/20 | 10/10 |
-| WAN Trans-Atlantic | **ADR 0006** | 436 ms (440) | **20/20** | **10/10** |
+| WAN Trans-Atlantic | ADR 0006 | 436 ms (440) | 20/20 | 10/10 |
+| WAN Trans-Atlantic | **ADR 0007** | 219 ms (219) | **20/20** | **10/10** |
 | WAN Europe, 0.5% loss | `main` | 122 ms (211) | 9/20 | 3/10 |
 | WAN Europe, 0.5% loss | ADR 0005 | 178 ms (255) | 20/20 | 10/10 |
-| WAN Europe, 0.5% loss | **ADR 0006** | 123 ms (578) | **20/20** | **10/10** |
+| WAN Europe, 0.5% loss | ADR 0006 | 123 ms (578) | 20/20 | 10/10 |
+| WAN Europe, 0.5% loss | **ADR 0007** | 92.1 ms (208) | **20/20** | **10/10** |
 
 Traffic per rotation, counter runs, medians, all nodes together:
 
-| | `main` | ADR 0005 | ADR 0006 |
-|---|---|---|---|
-| The record to the replicas | `Update`, 194.3 KiB, 160 datagrams | `Update`, 131.9 KiB, 100 | `Store`, 141.2 KiB, 120 |
-| **Total**, LAN / WAN Europe / Trans-Atlantic / 0.5% loss | 247 / 248 / 247 / 253 KiB | 170 / 170 / 168 / 171 KiB | 172 / 172 / 171 / 178 KiB |
+| | `main` | ADR 0005 | ADR 0006 | ADR 0007 |
+|---|---|---|---|---|
+| The record to the replicas | `Update`, 194.3 KiB, 160 datagrams | `Update`, 131.9 KiB, 100 | `Store`, 141.2 KiB, 120 | `Store`, 141.2 KiB, 120 |
+| **Total**, LAN / WAN Europe / Trans-Atlantic / 0.5% loss | 247 / 248 / 247 / 253 KiB | 170 / 170 / 168 / 171 KiB | 172 / 172 / 171 / 178 KiB | 166 / 166 / 166 / 173 KiB |
 
 **Reading.**
 - **A replica that restarted empty gets the new position every time**, as
@@ -311,6 +369,12 @@ Traffic per rotation, counter runs, medians, all nodes together:
   restarted replica's check.
 - Under loss the median is 55 ms shorter than with ADR 0005, the p95 longer:
   the tail is made of resends of a longer record.
+- **On ADR 0007 a rotation takes half as long on WAN** (46 instead of 92 ms
+  in Europe, 219 instead of 436 across the Atlantic) and sends 166 KiB
+  instead of 172: the restarted replica took the position before from its
+  neighbours within about 65 ms of answering again (S1), so it replaced
+  that position at once, without the check of an empty replica, and the
+  rotation waited for no lookup.
 
 ## 7. A1. Race and burst attacks on a restarted replica
 
@@ -360,6 +424,18 @@ STORE 0.4 to 1.8 ms (median) after seeing the rotation.
   version first (`Conflict`).
 - The restarted replica always gets the owner's record, as with ADR 0005.
 
+**On ADR 0007.** The restarted replica was empty before the rotation in no
+round (0/20 in every run, against 20/20 above): it had taken the position
+before from its neighbours (S1). The attacker raced the owner to a replica
+that held a lower position, and lost every round. The replica held the
+owner's record in every round; the other replicas were intact (34/34,
+32/32, 37/37 and 35/35 at 10 nodes, 376/376 and 374/374 at 127); no plain
+read returned a forged record; every forged STORE got `InvalidRecord` (54,
+52 and 57 in race at 10 nodes, 3520 in burst, 302 in race and 19,008 in
+burst at 127). A forged record is refused by its form before the rules ask
+what the replica holds, so the result would be the same at an empty
+replica, which these runs no longer reach.
+
 ## 8. A2. Persistent attacker and restarts
 
 **Question.** What does an attacker achieve that sends forged records for
@@ -386,12 +462,15 @@ for the answers:
 | 127 nodes, no attacker | 0 / 0 / 20 | complete 20/20 | 0/2520 | 0/60 |
 | 127 nodes, persistent attacker | 0 / 0 / 20 | complete 20/20 | 0/2520 | 0/60 |
 
+On ADR 0007 the restarted replica held the owner's record in every round,
+20/20 in the four runs, with no forged record on any node and none read.
+
 What the attacker's forged STOREs got:
 
-| Network | ADR 0005 | ADR 0006 |
-|---|---|---|
-| 10 nodes | `Conflict` 29,826, no answer 3075 | `InvalidRecord` 35,701, no answer 188 |
-| 127 nodes | `Conflict` 168,281, no answer 167,871 | `InvalidRecord` 365,435, no answer 146 |
+| Network | ADR 0005 | ADR 0006 | ADR 0007 |
+|---|---|---|---|
+| 10 nodes | `Conflict` 29,826, no answer 3075 | `InvalidRecord` 35,701, no answer 188 | `InvalidRecord` 35,435, no answer 204 |
+| 127 nodes | `Conflict` 168,281, no answer 167,871 | `InvalidRecord` 365,435, no answer 146 | `InvalidRecord` 322,220, no answer 167,409 |
 
 **Reading.**
 - No node took a forged record. A forged position 0 does not bind to the DID,
@@ -402,12 +481,22 @@ What the attacker's forged STOREs got:
   STOREs at 127 nodes. A record whose form fails starts no lookup, so the
   nodes answered every forged STORE but 146: 365,435, twice as many as ADR
   0005 answered in all.
-- Without a rotation, the restarted replica is still empty after 3 s in every
-  round: its neighbours do not notice a node that comes back within about a
-  second, so they send it nothing. The holders' republication (hourly when
-  this was run, daily since `f183e76`, R1), or the owner's next rotation or
-  republication, fills it (L1). With its records on disk it
-  comes back with them (D1).
+- On ADR 0006, without a rotation, the restarted replica is still empty
+  after 3 s in every round: its neighbours do not notice a node that comes
+  back within about a second, so they send it nothing. The holders'
+  republication (hourly when this was run, daily since `f183e76`, R1), or
+  the owner's next rotation or republication, fills it (L1). With its
+  records on disk it comes back with them (D1).
+- **On ADR 0007 it holds the owner's record within the 3 s**, attacker or
+  not: it asks its neighbours for its records once it has looked itself up.
+- At 127 nodes the attacker sent a third more forged STOREs than on ADR
+  0006, and 167,409 got no answer, against 146. Why it sent more and where
+  the answers were lost were not measured: this run keeps no log of the
+  attacker. It sends, every period, one STORE per DID it saw in a STORE
+  during the last `--did-ttl` seconds to every node, so it sends more when it
+  sees STOREs of its DIDs more often; in L3, whose log is kept, it took up
+  the same 20 DIDs again 67 times instead of 36. Every answer comes back to
+  its one socket.
 
 ## 9. A3. A forged position 1 right after position 0
 
@@ -428,9 +517,11 @@ return. No replica restarts.
 | Network | Format | Forged positions 1 sent | Answered | Nodes holding a forged record | Plain reads returning it | Owner's publication |
 |---|---|---|---|---|---|---|
 | 10 nodes, `k` = 3 | ADR 0005 | 55 | all `Conflict` | 0/180 | 0/60 | complete 20/20 |
-| 10 nodes, `k` = 3 | **ADR 0006** | 55 | all `InvalidRecord` | 0/180 | 0/60 | complete 20/20 |
+| 10 nodes, `k` = 3 | ADR 0006 | 55 | all `InvalidRecord` | 0/180 | 0/60 | complete 20/20 |
+| 10 nodes, `k` = 3 | **ADR 0007** | 52 | all `InvalidRecord` | 0/180 | 0/60 | complete 20/20 |
 | 127 nodes, `k` = 20 | ADR 0005 | 367 | all `Conflict` | 0/2520 | 0/60 | complete 20/20 |
-| 127 nodes, `k` = 20 | **ADR 0006** | 353 | all `InvalidRecord` | 0/2520 | 0/60 | complete 20/20 |
+| 127 nodes, `k` = 20 | ADR 0006 | 353 | all `InvalidRecord` | 0/2520 | 0/60 | complete 20/20 |
+| 127 nodes, `k` = 20 | **ADR 0007** | 339 | all `InvalidRecord` | 0/2520 | 0/60 | complete 20/20 |
 
 **Reading.** The forged position 1 was sent about 1 ms after the owner's
 position 0, and no node took it, whether it held position 0 or nothing: the
@@ -475,6 +566,18 @@ replica ended `accepted`. With ADR 0005, under the same setup, 1 and 12
 liars kept the restarted replica empty in 20 of 20 rounds, and 13 refused
 every first publication (`NewerVersion`), leaving every honest replica empty.
 
+These are the runs of ADR 0006. On ADR 0007 the same runs gave, for 0, 1,
+12, 13 and 18 liars, a restarted replica holding the new position 20/20,
+reads 2520/2520, a rotation of 46 ms in the median and 166 KiB, and no
+check at the restarted replica: it had taken the position before from its
+neighbours (S1), which answer `ListKeys` honestly here, so it was not empty
+when the rotation came. The liars were asked by the checks of the first
+publications, where they hold nothing and claim a position far ahead: every
+publication of position 0 stored 20 replicas, with up to 18 liars, under
+the check of `644d205`. At a later position, where a liar holds and serves
+a real record, the check has not run against liars in Docker since
+`644d205`.
+
 **Reading.**
 - **Liars block nothing**, up to every replica but the one checking: the
   single liar's veto and the quorum veto of ADR 0005 are gone.
@@ -508,7 +611,11 @@ nodes, `k` = 20, WAN Europe, the procedure of E4 with counters.
 | the ids read on the wire (control) | ADR 0005 | `accepted` 5, `newer_claimed` 45 | | 5/20 |
 | the ids read on the wire (control) | **ADR 0006** | `accepted` 20 | 53 | **20/20** |
 
-Every first publication was `complete`.
+Every first publication was `complete`. These are the runs of ADR 0006. On
+ADR 0007 the restarted replica was not empty when the rotation came (S1)
+and ran no check; the attacker answered the checks of the first
+publications, every one of which stored 20 replicas, and the restarted
+replica held the new position 20/20 in both runs.
 
 **Reading.**
 - Under random ids no spoofed answer was taken.
@@ -534,18 +641,22 @@ nodes, `k` = 20, WAN Europe.
 samples. Copies of the current position on the replicas other than the owner
 (20, or 19 when the owner is one of the `k` closest):
 
-| Liars | ADR 0005: copies, median (min, max) | ADR 0005: samples below 13 | ADR 0006: copies, median (min, max) | ADR 0006: samples below 13 |
-|---|---|---|---|---|
-| 0 | 18 (15, 20) | 0/120 | 18 (15, 20) | 0/120 |
-| 1 | 15 (10, 20) | 26/120 | 18 (15, 20) | 0/120 |
-| 13 | 13 (13, 13), all on the liars | 0/120, but no honest copy | 18 (15, 20) | 0/120 |
+| Liars | ADR 0005: copies, median (min, max) | ADR 0005: samples below 13 | ADR 0006: copies, median (min, max) | ADR 0006: samples below 13 | ADR 0007: copies, median (min, max) |
+|---|---|---|---|---|---|
+| 0 | 18 (15, 20) | 0/120 | 18 (15, 20) | 0/120 | 20 (19, 20) |
+| 1 | 15 (10, 20) | 26/120 | 18 (15, 20) | 0/120 | 20 (19, 20) |
+| 13 | 13 (13, 13), all on the liars | 0/120, but no honest copy | 18 (15, 20) | 0/120 | 20 (19, 20) |
 
 Every republication was `complete`.
 
 **Reading.**
-- Each crash takes a copy away and nothing fills it until the owner's
-  republication, which fills every empty replica at once: the copies go from
-  20 down to 15 and back every minute. The holders' republication, hourly
+- On ADR 0006 each crash takes a copy away and nothing fills it until the
+  owner's republication, which fills every empty replica at once: the copies
+  go from 20 down to 15 and back every minute.
+- **On ADR 0007 a crashed replica fills itself** once it has looked itself
+  up (S1): a sample every 5 s finds at most one copy missing, the replica
+  that is restarting. The liars here lie in `FindHash`, which the
+  synchronization does not use. The holders' republication, hourly
   then, did not run: the records were younger than an hour.
 - **The liars change nothing**: the copies follow the same cycle with 0, 1 or
   13 of them. Under ADR 0005 one liar kept the record below 13 copies a fifth
@@ -574,19 +685,25 @@ a new DID each, 127 nodes, `k` = 20, WAN Europe. No host drops.
 after the holders' republication (copies then, median of 5; 20 replicas, or
 19 when the owner is one of the `k` closest):
 
-| Replicas lost | Holders left | `main` | ADR 0005 | ADR 0006 | ADR 0006, after the owner's return |
-|---|---|---|---|---|---|
-| 4 | 15–16 | 5/5 (20) | 5/5 (20) | 5/5 (20) | 5/5 |
-| 7 | 12–13 | 5/5 (20) | 4/5 (20) | 5/5 (20) | 5/5 |
-| 8 | 11–12 | 5/5 (20) | 0/5 (12) | 5/5 (19) | 5/5 |
-| 12 | 7–8 | 5/5 (20) | 0/5 (8) | 5/5 (20) | 5/5 |
-| 16 | 3–4 | 5/5 (20) | 0/5 (4) | 5/5 (20) | 5/5 |
+| Replicas lost | Holders left | `main` | ADR 0005 | ADR 0006 | ADR 0006, after the owner's return | ADR 0007 | ADR 0007: copies before the holders' republication, median (min) |
+|---|---|---|---|---|---|---|---|
+| 4 | 15–16 | 5/5 (20) | 5/5 (20) | 5/5 (20) | 5/5 | 5/5 (20) | 20 (19), against 16 on ADR 0006 |
+| 7 | 12–13 | 5/5 (20) | 4/5 (20) | 5/5 (20) | 5/5 | 5/5 (20) | 20 (18), against 13 |
+| 8 | 11–12 | 5/5 (20) | 0/5 (12) | 5/5 (19) | 5/5 | 5/5 (20) | 20 (19), against 11 |
+| 12 | 7–8 | 5/5 (20) | 0/5 (8) | 5/5 (20) | 5/5 | 5/5 (20) | 20 (18), against 8 |
+| 16 | 3–4 | 5/5 (20) | 0/5 (4) | 5/5 (20) | 5/5 | 5/5 (20) | 20 (16), against 4 |
+
+On ADR 0007 every round was restored after the owner's return too.
 
 **Reading.**
 - **The holders refill every empty replica**, down to 4 holders left, as on
   `main`: an empty replica stores the verified record a holder sends unless a
   node shows it a higher one. Under ADR 0005 an empty replica needed a quorum
   of holders, and below it the copies waited for the owner.
+- **On ADR 0007 the replicas lost refill themselves before any
+  republication**: as they come back they ask the holders left for their
+  records (S1), down to 4 holders left, with the owner offline. The
+  holders' republication then finds them full.
 - Unlike `main`, an empty replica takes no forged record when no holder is
   left to contradict it (L3).
 - A record whose holders all lose their copy waits for the owner, who
@@ -615,19 +732,20 @@ empty at once, 5 rounds each, then the holders' republication. In addition:
 A read is classified by the key that signed what it got: one of the owner's
 positions, the forged key that the attacker logged for that DID, or nothing.
 No read got a record signed by any other key. The host dropped no datagram
-during the ADR 0006 run, against 4,089 on `main` and 1,931 on ADR 0005.
+during the ADR 0006 run, against 4,089 on `main`, 1,931 on ADR 0005 and 387
+on ADR 0007.
 
 **Results.** All 20 rounds; reads written owner's / forged / nothing:
 
-| | `main` | ADR 0005 | ADR 0006 |
-|---|---|---|---|
-| Forged STOREs the nodes stored | 29,865 | 0 | **0** |
-| Reads by the nodes in the network | 1,172 / 1,228 / 120 | 1,328 / 0 / 1,192 | 1,890 / **0** / 630 |
-| Reads by the nodes that joined | 27 / 32 / 1 | 24 / 0 / 36 | 45 / **0** / 15 |
-| Reads after the owner's return | | 2,097 / 0 / 423 | **2,520** / 0 / 0 |
-| First publications complete / degraded / failed | 11 / 4 / 5 | 10 / 6 / 4 | **20 / 0 / 0** |
+| | `main` | ADR 0005 | ADR 0006 | ADR 0007 |
+|---|---|---|---|---|
+| Forged STOREs the nodes stored | 29,865 | 0 | **0** | **0** |
+| Reads by the nodes in the network | 1,172 / 1,228 / 120 | 1,328 / 0 / 1,192 | 1,890 / **0** / 630 | 1,890 / **0** / 630 |
+| Reads by the nodes that joined | 27 / 32 / 1 | 24 / 0 / 36 | 45 / **0** / 15 | 45 / **0** / 15 |
+| Reads after the owner's return | | 2,097 / 0 / 423 | **2,520** / 0 / 0 | **2,520** / 0 / 0 |
+| First publications complete / degraded / failed | 11 / 4 / 5 | 10 / 6 / 4 | **20 / 0 / 0** | **20 / 0 / 0** |
 
-ADR 0006, by replicas lost:
+ADR 0006 and ADR 0007, the same, by replicas lost:
 
 | Replicas lost | Reads in the network | Reads by joiners | After the owner's return |
 |---|---|---|---|
@@ -640,11 +758,21 @@ The attacker sent 270,446 forged STOREs: 89,870 were answered
 `InvalidRecord` and 180,576 got no answer, in the same proportion as under
 ADR 0005 (221,624, of which 163,005 unanswered). They come from one address,
 in bursts of up to 15,000 in 5 s, and a node keeps at most 8 partial messages
-per sender (`MAX_REASSEMBLY_ENTRIES_PER_PEER`).
+per sender (`MAX_REASSEMBLY_ENTRIES_PER_PEER`). On ADR 0007 it sent 492,452
+(126,009 `InvalidRecord`, 366,443 unanswered), in bursts of up to 35,817
+in 5 s, and the host dropped 387 datagrams: it learned the same 20 DIDs, but
+took them up again 67 times instead of 36, so it kept more of them under
+attack at once. A DID leaves its targets 60 s after it was learned and comes
+back with the next STORE of it the attacker sees. Which STOREs it saw was
+not logged; a likely source is the replication to the nodes a replica meets
+(`replicate_to`), since the replicas that come back now hold the DIDs of
+earlier rounds.
 
 **Reading.**
 - **No node stored a forged record and no reader got one**, in the network or
-  just joined.
+  just joined, on ADR 0006 and on ADR 0007, whose readers got exactly the
+  same. On ADR 0007 the lost replicas held the record again before the
+  holders' republication (L2).
 - **While one holder remains, every reader gets the owner's record**, and
   the holders refill every empty replica (L2). With every replica lost the
   readers get nothing until the owner returns, and then every read gets its
@@ -680,14 +808,17 @@ host drops in the second run; 398 during L2 in the first.
 
 **Results.**
 
-| Experiment | Records in memory | Records on disk, first run | Records on disk, with the fix |
-|---|---|---|---|
-| A2: a replica restarted without a rotation holds the owner's record | 0/20 | 20/20 | **20/20** |
-| A2, persistent attacker: the same | 0/20 | 20/20, no forged record on any node | **20/20**, no forged record on any node |
-| E4: the restarted replica holds the new position | 20/20 | 20/20 | 20/20 |
-| E4: reads by every other node get the current position | 2520/2520 | 2059/2520, 461 the position before | **2520/2520** |
-| L1: copies of the current position, median (min, max) | 18 (15, 20), of 20 | 19 (19, 19), of 19 | **20 (20, 20)**, of 20 |
-| L2: copies right after M replicas crashed at once, M = 4 to 20 | 20 − M | all, also with M = 20 | **all**, also with M = 20 |
+| Experiment | Records in memory | Records on disk, first run | Records on disk, with the fix | Records on disk, ADR 0007 |
+|---|---|---|---|---|
+| A2: a replica restarted without a rotation holds the owner's record | 0/20 | 20/20 | **20/20** | **20/20** |
+| A2, persistent attacker: the same | 0/20 | 20/20, no forged record on any node | **20/20**, no forged record on any node | **20/20**, no forged record on any node |
+| E4: the restarted replica holds the new position | 20/20 | 20/20 | 20/20 | 20/20 |
+| E4: reads by every other node get the current position | 2520/2520 | 2059/2520, 461 the position before | **2520/2520** | **2520/2520** |
+| L1: copies of the current position, median (min, max) | 18 (15, 20), of 20 | 19 (19, 19), of 19 | **20 (20, 20)**, of 20 | **20 (20, 20)**, of 20 |
+| L2: copies right after M replicas crashed at once, M = 4 to 20 | 20 − M | all, also with M = 20 | **all**, also with M = 20 | **all**, also with M = 20 |
+
+The column "Records in memory" is ADR 0006; on ADR 0007 a replica restarted
+in memory refills itself from its neighbours (A2, L1, L2).
 
 In L1 the owner was one of the `k` closest in the first run, so 19 other
 replicas; in L2 a round with 19 copies is one where the owner is one of
@@ -721,6 +852,10 @@ them.
   memory (146, 2 min 29 s). The extra STOREs of the restarted replicas are
   the only difference between the two runs; how they made the nodes leave
   the forged STOREs unanswered was not measured.
+- On ADR 0007 every result is that of the fix: a rotation took 52.8 ms in
+  the median (54.8 ms), and 29,378 forged STOREs got no answer (238), out of
+  400,235 (444,391). As in A2, the attacker's log was not kept, and where
+  the answers were lost was not measured.
 
 ## 16. R1. Memory, disk and writes of a node
 
@@ -816,28 +951,117 @@ The custody: each of its three files is 32 bytes longer (`tree` 2,134,
   is not counted; nor is the Python interpreter of a node run through the
   binding.
 
-## 17. Summary
+## 17. S1. Synchronization of a node that starts
 
-Validated on the code of ADR 0006:
+**Question.** Since ADR 0007 a node that starts asks its neighbours for the
+records it should hold. How long until a replica restarted empty holds its
+record again, what does it cost, and what can neighbours that lie in
+`ListKeys` do?
+
+**Setup.** `measure.py sync`: each round the owner publishes a new DID and
+rotates once; then a replica holding the current position crashes and
+comes back empty, with no rotation after it, so that only its
+synchronization can fill it. With `--liars N`, the `N` nodes closest to the
+replica, never the owner, lie in `ListKeys` (`ctl <node> lie list`): they
+list the keys they hold at a position far ahead under made-up hashes, then
+made-up keys page after page, always saying more follow, and answer
+`FindValue` honestly. From when the replica answers again, the script reads
+its storage every 100 ms, up to 35 s, beyond the 30 s of a
+synchronization; the counters of every node are read around each restart.
+20 rounds each: 127 nodes, `k` = 20, WAN Europe, with 0, 1, 5, 10 and 19
+liars, then 10 nodes, `k` = 3, WAN Europe, with 0 and 2.
+
+**Results.** No restarted replica held a lower position or a record of
+another key. Traffic is the median per restart, all nodes together.
+
+| Network | Liars | Holds the current position | Time to hold it, median (p95, max) | Sent per restart | `ListKeys` sent | Fetches of a listed key not held (`FindValueNodes`) |
+|---|---|---|---|---|---|---|
+| 127 nodes, `k` = 20 | 0 | 20/20 | 65 ms (71, 79) | 47 KiB, 88 datagrams | 10 | 0 |
+| 127 nodes, `k` = 20 | 1 | 20/20 | 956 ms (973, 984) | 209 KiB, 284 | 73 | 3 |
+| 127 nodes, `k` = 20 | 5 | 20/20 | 962 ms (1002, 1142) | 491 KiB, 636 | 199 | 7 |
+| 127 nodes, `k` = 20 | 10 | 20/20 | 1122 ms (1334, 1340) | 942 KiB, 1136 | 325 | 12 |
+| 127 nodes, `k` = 20 | 19 | 7/20, 13 empty | 1163 ms (1345, 1345), of 7 | 1804 KiB, 2152 | 577 | 22 |
+| 10 nodes, `k` = 3 | 0 | 20/20 | 66 ms (75, 75) | 34.5 KiB, 56 | 5 | 0 |
+| 10 nodes, `k` = 3 | 2 | 14/20, 6 empty | 955 ms (991, 1010), of 14 | 352 KiB, 451 | 131 | 6 |
+
+Without liars, at 127 nodes, a restart sends the replica's lookup of its
+own id (27 KiB), one page from each of 10 neighbours (2.1 KiB) and the
+records it fetches (17.5 KiB). The records the liars show under a hash
+other than the one they listed (`FindValueHit`) take 80, 192, 490 and 885
+KiB with 1, 5, 10 and 19 liars, their pages of made-up keys 90, 264, 440
+and 787 KiB.
+
+**Reading.**
+- **A replica restarted empty holds its record again in about 65 ms** in
+  WAN Europe, about 5 round trips: the lookup of its own id, one page from
+  each neighbour, the fetch. ADR 0007 estimated 0.1 s.
+- **Liars cannot make it write a wrong record**: in 140 rounds no replica
+  held a lower position or a made-up key. A liar makes it wait: the replica
+  merges every list before it fetches, and a liar sends 64 pages, the most
+  it takes (`MAX_PAGES`), one round trip each, about 0.9 s here whatever the
+  number of liars, whose lists come in parallel; at 70 ms per round trip it
+  would be about 4.5 s, which was not run.
+- **A liar costs traffic**: about 90 KiB of made-up keys, and about 60 KiB
+  for the records it holds and lists under made-up hashes, each fetched
+  from it, refused because it does not hash to the entry, and fetched again
+  from another neighbour. A record other than the one listed does not stop
+  the fetches from a neighbour, since its list may predate a rotation;
+  2 answers that it does not hold a key it listed do (`NOT_HELD_LIMIT`), so
+  a liar's made-up keys cost 2 or 3 fetches, against about 1,200 before
+  `9faef5c` (`testbed/README.md`).
+- **With 19 liars of the 20 closest**, every neighbour asked but at most
+  one lies, and 13 of 20 restarts stayed empty: the limit of ADR 0007,
+  neighbours that all lie can hide a record, never make the replica write
+  one. The record comes with the next republication.
+- **With `k` = 3 and 2 liars, 6 of 20 restarts stayed empty.** In 4 the
+  liars were the only other replicas of the key. In 2 an honest replica held
+  it, but the restarted node did not ask it: it sent 5 `ListKeys` per
+  restart, to every node it knew. A check after the campaign, on the same
+  network: right after its join a restarted node knew 4 or 5 of the 9 other
+  nodes, the nodes never restarted 5 or 6, the seeds 9; after lookups of 1,
+  2 and 4 random ids, the restarted node knew 6, 8 and 9. The join of this
+  implementation looks up the node's own id and refreshes the buckets an
+  hour later; Kademlia's join refreshes "all k-buckets further away than its
+  closest neighbor" at once (Maymounkov and Mazières, "Kademlia: A
+  Peer-to-peer Information System Based on the XOR Metric", IPTPS 2002,
+  section 2.3). Open.
+
+## 18. Summary
+
+Validated on the code of ADR 0006, and again with the synchronization at
+start of ADR 0007:
 - **Publication and availability.** 100 first publications in a network of
   127 nodes (`k` = 20), in LAN, WAN Europe, WAN Trans-Atlantic and WAN Europe
   with 0.5% loss: 99 `complete` and one `degraded` under loss (a replica of
   20 did not answer in time), and all 12,600 reads right after found the
-  record. Latency as with ADR 0005; traffic 1.5% higher (about 640 KiB per
-  publication), reads 4 to 9% higher, for a record one fragment longer.
+  record; on ADR 0007 100 `complete`. Latency as with ADR 0005; traffic 1.5%
+  higher (about 640 KiB per publication), reads 4 to 9% higher, for a record
+  one fragment longer.
 - **Rotation.** A replica restarted empty gets the new position 120 times of
   120. A rotation is 15% faster than with ADR 0005 on WAN and sends as much
-  (172 KiB, 30% less than `main`).
+  (172 KiB, 30% less than `main`). On ADR 0007 the restarted replica has
+  taken the position before from its neighbours when the rotation comes,
+  and a rotation takes half as long on WAN (46 ms in Europe, 219 ms across
+  the Atlantic).
+- **Synchronization at start** (S1). A replica restarted empty holds its
+  records again in about 65 ms in WAN Europe, for about 47 KiB in all at 127
+  nodes. Neighbours that lie in `ListKeys` made no replica write a wrong
+  record in 140 rounds; a liar delays it by about 0.9 s and costs about 160
+  KiB.
 - **Forged records.** None stored in 160 rounds of race, burst and
   persistent attacks at 10 and 127 nodes, nor in 40 rounds of a forged
   position 1 right after position 0: every forged STORE that got an answer
   got `InvalidRecord`, without a network check.
 - **Liars and spoofed answers.** Up to 18 liars of 19 replicas, and spoofed
   answers under the ids read on the wire, blocked no publication and no
-  filling of a restarted replica. A liar costs a fetch of about 7 KiB.
+  filling of a restarted replica. A liar costs a fetch of about 7 KiB. On
+  ADR 0007 they met only the checks of first publications, every one of
+  which stored 20 replicas.
 - **Replicas lost with the owner offline.** The holders refill every empty
   replica down to 4 holders left; with every replica lost the copies wait for
-  the owner. With records on disk a crash loses no copy, and a restarted
+  the owner. On ADR 0007 the lost replicas refill themselves as they come
+  back, before any republication, and under churn the copies stay at 19 or
+  20 of 20 (L1). With records on disk a crash loses no copy, and a restarted
   replica sends its records to nobody until it has joined: every read gets
   the current position (D1).
 - **Readers in the worst case**, with the owner offline, replicas lost and a
@@ -846,12 +1070,19 @@ Validated on the code of ADR 0006:
 
 Measured costs and limits:
 - **A replica that restarts empty without a rotation** stayed empty until a
-  republication when these runs were made (the empty column of the
-  persistent attacker's table): its neighbours do not notice a node that
-  comes back within a second. Since the synchronization at start (ADR 0007)
-  it asks them for its records once it has looked itself up; the scenario
-  has not been run again since. With records on disk it does not restart
-  empty.
+  republication on ADR 0006: its neighbours do not notice a node that comes
+  back within a second. On ADR 0007 it holds its records again within the
+  3 s of A2, in every round.
+- **Neighbours that all lie in `ListKeys`** keep a restarted replica empty
+  until a republication: 13 of 20 restarts with 19 liars at `k` = 20.
+- **A node's table right after its join** (S1): with `k` = 3 a restarted
+  node knew 4 or 5 of 9 nodes and asked only those, and 2 of 20 restarts
+  missed an honest replica. The join refreshes no bucket until an hour
+  later, unlike Kademlia's. Open.
+- **The check of an empty replica at a later position**, under liars and
+  spoofed answers, has not run on the check of `644d205`: on ADR 0007 a
+  restarted replica is refilled before the rotation reaches it. Its results
+  are those of ADR 0006. Open.
 - **An attacker that reads the traffic** can answer for other nodes, with the
   power of a liar: it can hide a higher record from an empty replica, not
   refuse the current one.
@@ -865,7 +1096,7 @@ Measured costs and limits:
   republication costs about 167 KiB per record in the network, once a day
   instead of every hour.
 
-## 18. How to reproduce
+## 19. How to reproduce
 
 Host limits, once per boot:
 
@@ -887,6 +1118,15 @@ Every experiment, one network at a time, as run on 2026-11-23:
 ```bash
 experiments/2026-11-23-adr0006/run_experiments.sh all   # or: compare, attacks, outage
 experiments/2026-11-23-adr0006/run_data_dir.sh
+```
+
+And on ADR 0007, as run on 2026-11-26, D1 and S1 included, with the image
+built from a clean copy of `9faef5c`:
+
+```bash
+git archive 9faef5c | tar -x -C <clean dir>
+testbed/testbed.py build --tag auth-kademlia-testbed:adr0007 --context <clean dir>
+experiments/2026-11-26-adr0007/run_experiments.sh all   # or: compare, attacks, sync, outage, data
 ```
 
 L3 is analysed with the two scripts of the 2026-11-11 campaign:

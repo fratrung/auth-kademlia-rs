@@ -1,0 +1,218 @@
+{
+  "config": {
+    "nodes": 127,
+    "k": 20,
+    "alpha": 3,
+    "seeds": 3,
+    "subnet": "10.213",
+    "profile": "wan-eu",
+    "delay_ms": 6.8,
+    "jitter_ms": 0.0,
+    "loss_pct": 0.0,
+    "cpus": null,
+    "image": "auth-kademlia-testbed:adr0007",
+    "data_dir": false
+  },
+  "rounds": [
+    {
+      "victim": "node-5",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-7",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 18,
+      "others": 18,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-25",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-38",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 18,
+      "others": 18,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-22",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-48",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 18,
+      "others": 18,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-56",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-63",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-72",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-81",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-86",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 18,
+      "others": 18,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-65",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-98",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 18,
+      "others": 18,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-85",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-88",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-92",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-88",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-115",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-126",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 18,
+      "others": 18,
+      "forged_reads": 0,
+      "reads": 3
+    },
+    {
+      "victim": "node-125",
+      "before": "old",
+      "update": "complete",
+      "after": "owner",
+      "others_owner": 19,
+      "others": 19,
+      "forged_reads": 0,
+      "reads": 3
+    }
+  ]
+}

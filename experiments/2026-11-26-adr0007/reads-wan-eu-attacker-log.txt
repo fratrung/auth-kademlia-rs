@@ -1,0 +1,226 @@
+[2026-11-27T00:48:48Z INFO  testbed_attacker] attacker (persist) on 10.213.0.1:4999: every 1000 ms, a forged STORE for each DID seen in the last 60 s to every node seen
+[2026-11-27T00:48:49Z INFO  testbed_attacker] persist: learned did:iiot:Kd7PlinnQ3tngmG650lPfJ08YB8xV_mU_i_5A3u6q_U from a STORE 10.213.0.11 -> 10.213.0.33, forged key 3cb3aaab8624
+[2026-11-27T00:48:53Z INFO  testbed_attacker] persist: 173 forged STOREs in the last 5 s to 86 nodes for 1 DIDs, answers InvalidRecord=170 no answer=3
+[2026-11-27T00:48:59Z INFO  testbed_attacker] persist: 504 forged STOREs in the last 5 s to 87 nodes for 1 DIDs, answers InvalidRecord=482 no answer=22
+[2026-11-27T00:49:05Z INFO  testbed_attacker] persist: 365 forged STOREs in the last 5 s to 87 nodes for 1 DIDs, answers InvalidRecord=314 no answer=51
+[2026-11-27T00:49:11Z INFO  testbed_attacker] persist: 416 forged STOREs in the last 5 s to 87 nodes for 1 DIDs, answers InvalidRecord=301 no answer=115
+[2026-11-27T00:49:17Z INFO  testbed_attacker] persist: 649 forged STOREs in the last 5 s to 87 nodes for 1 DIDs, answers InvalidRecord=258 no answer=391
+[2026-11-27T00:49:22Z INFO  testbed_attacker] persist: 522 forged STOREs in the last 5 s to 87 nodes for 1 DIDs, answers InvalidRecord=277 no answer=245
+[2026-11-27T00:49:28Z INFO  testbed_attacker] persist: 559 forged STOREs in the last 5 s to 87 nodes for 1 DIDs, answers InvalidRecord=309 no answer=250
+[2026-11-27T00:49:34Z INFO  testbed_attacker] persist: 513 forged STOREs in the last 5 s to 87 nodes for 1 DIDs, answers InvalidRecord=343 no answer=170
+[2026-11-27T00:49:39Z INFO  testbed_attacker] persist: 146 forged STOREs in the last 5 s to 87 nodes for 1 DIDs, answers InvalidRecord=134 no answer=12
+[2026-11-27T00:49:45Z INFO  testbed_attacker] persist: 521 forged STOREs in the last 5 s to 87 nodes for 1 DIDs, answers InvalidRecord=206 no answer=315
+[2026-11-27T00:49:51Z INFO  testbed_attacker] persist: 546 forged STOREs in the last 5 s to 87 nodes for 0 DIDs, answers InvalidRecord=272 no answer=274
+[2026-11-27T00:49:51Z INFO  testbed_attacker] persist: learned did:iiot:Kd7PlinnQ3tngmG650lPfJ08YB8xV_mU_i_5A3u6q_U from a rotation 10.213.0.73 -> 10.213.0.33, forged key c7445476491e
+[2026-11-27T00:49:56Z INFO  testbed_attacker] persist: 461 forged STOREs in the last 5 s to 129 nodes for 1 DIDs, answers InvalidRecord=247 no answer=214
+[2026-11-27T00:50:01Z INFO  testbed_attacker] persist: 903 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=620 no answer=283
+[2026-11-27T00:50:05Z INFO  testbed_attacker] persist: learned did:iiot:vOaM1iFoSU3C8jYHKlyURZzUTJQ7cep8PB0LKoRaXew from a STORE 10.213.0.11 -> 10.213.0.56, forged key b90987c598f3
+[2026-11-27T00:50:07Z INFO  testbed_attacker] persist: 1030 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=1019 no answer=11
+[2026-11-27T00:50:12Z INFO  testbed_attacker] persist: 722 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=692 no answer=30
+[2026-11-27T00:50:17Z INFO  testbed_attacker] persist: 338 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=238 no answer=100
+[2026-11-27T00:50:23Z INFO  testbed_attacker] persist: 3075 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=1033 no answer=2042
+[2026-11-27T00:50:29Z INFO  testbed_attacker] persist: 1581 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=1508 no answer=73
+[2026-11-27T00:50:29Z INFO  testbed_attacker] persist: learned did:iiot:d_v9EjyR2Czynhd4tom32tzMG5nlLXgvSMzgvNHRyG0 from a STORE 10.213.0.11 -> 10.213.0.64, forged key 9d8d91109303
+[2026-11-27T00:50:35Z INFO  testbed_attacker] persist: 835 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=810 no answer=25
+[2026-11-27T00:50:41Z INFO  testbed_attacker] persist: 715 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=249 no answer=466
+[2026-11-27T00:50:47Z INFO  testbed_attacker] persist: 879 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=218 no answer=661
+[2026-11-27T00:50:53Z INFO  testbed_attacker] persist: 6425 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=876 no answer=5549
+[2026-11-27T00:50:59Z INFO  testbed_attacker] persist: 1798 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=1447 no answer=351
+[2026-11-27T00:50:59Z INFO  testbed_attacker] persist: learned did:iiot:RaU4GLqEE3a4aKTlGRUGkegOgPfT5jnF_T8ua5c7GG8 from a STORE 10.213.0.11 -> 10.213.0.129, forged key bc792a68067b
+[2026-11-27T00:51:05Z INFO  testbed_attacker] persist: 993 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=958 no answer=35
+[2026-11-27T00:51:11Z INFO  testbed_attacker] persist: 556 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=207 no answer=349
+[2026-11-27T00:51:16Z INFO  testbed_attacker] persist: 1147 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=236 no answer=911
+[2026-11-27T00:51:22Z INFO  testbed_attacker] persist: 893 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=105 no answer=788
+[2026-11-27T00:51:28Z INFO  testbed_attacker] persist: 1138 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=119 no answer=1019
+[2026-11-27T00:51:34Z INFO  testbed_attacker] persist: 1291 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=111 no answer=1180
+[2026-11-27T00:51:40Z INFO  testbed_attacker] persist: 452 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=39 no answer=413
+[2026-11-27T00:51:45Z INFO  testbed_attacker] persist: 1041 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=93 no answer=948
+[2026-11-27T00:51:51Z INFO  testbed_attacker] persist: 981 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=111 no answer=870
+[2026-11-27T00:51:57Z INFO  testbed_attacker] persist: 993 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=94 no answer=899
+[2026-11-27T00:52:03Z INFO  testbed_attacker] persist: 1079 forged STOREs in the last 5 s to 130 nodes for 0 DIDs, answers InvalidRecord=35 no answer=1044
+[2026-11-27T00:52:04Z INFO  testbed_attacker] persist: learned did:iiot:RaU4GLqEE3a4aKTlGRUGkegOgPfT5jnF_T8ua5c7GG8 from a rotation 10.213.0.80 -> 10.213.0.129, forged key 2d898d3c5db4
+[2026-11-27T00:52:08Z INFO  testbed_attacker] persist: 1234 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=58 no answer=1176
+[2026-11-27T00:52:14Z INFO  testbed_attacker] persist: 1152 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=77 no answer=1075
+[2026-11-27T00:52:19Z INFO  testbed_attacker] persist: 621 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=91 no answer=530
+[2026-11-27T00:52:25Z INFO  testbed_attacker] persist: 920 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=156 no answer=764
+[2026-11-27T00:52:31Z INFO  testbed_attacker] persist: 745 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=213 no answer=532
+[2026-11-27T00:52:36Z INFO  testbed_attacker] persist: 719 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=179 no answer=540
+[2026-11-27T00:52:41Z INFO  testbed_attacker] persist: learned did:iiot:d_v9EjyR2Czynhd4tom32tzMG5nlLXgvSMzgvNHRyG0 from a rotation 10.213.0.64 -> 10.213.0.139, forged key 78710d3a3b6b
+[2026-11-27T00:52:42Z INFO  testbed_attacker] persist: 1487 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=673 no answer=814
+[2026-11-27T00:52:44Z INFO  testbed_attacker] persist: learned did:iiot:Hdd0JCNaPbFeCLFqGD-BuNfUSuM9YWMWyY_-k2GX8sg from a STORE 10.213.0.11 -> 10.213.0.93, forged key 1c61bce7be17
+[2026-11-27T00:52:48Z INFO  testbed_attacker] persist: 1904 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=1875 no answer=29
+[2026-11-27T00:52:53Z INFO  testbed_attacker] persist: 225 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=209 no answer=16
+[2026-11-27T00:52:58Z INFO  testbed_attacker] persist: 662 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=271 no answer=391
+[2026-11-27T00:53:04Z INFO  testbed_attacker] persist: 994 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=183 no answer=811
+[2026-11-27T00:53:07Z INFO  testbed_attacker] persist: learned did:iiot:RaU4GLqEE3a4aKTlGRUGkegOgPfT5jnF_T8ua5c7GG8 from a rotation 10.213.0.129 -> 10.213.0.138, forged key 4ae4a75396ad
+[2026-11-27T00:53:10Z INFO  testbed_attacker] persist: 6393 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=2013 no answer=4380
+[2026-11-27T00:53:13Z INFO  testbed_attacker] persist: learned did:iiot:m76rHq1c114kRFxjn9lyDGYrU-Vh2xA3qZY8EgiBbFY from a STORE 10.213.0.11 -> 10.213.0.54, forged key 7ac3f19f16d7
+[2026-11-27T00:53:15Z INFO  testbed_attacker] persist: 1631 forged STOREs in the last 5 s to 130 nodes for 4 DIDs, answers InvalidRecord=1456 no answer=175
+[2026-11-27T00:53:21Z INFO  testbed_attacker] persist: 445 forged STOREs in the last 5 s to 130 nodes for 4 DIDs, answers InvalidRecord=287 no answer=158
+[2026-11-27T00:53:26Z INFO  testbed_attacker] persist: 829 forged STOREs in the last 5 s to 130 nodes for 4 DIDs, answers InvalidRecord=218 no answer=611
+[2026-11-27T00:53:31Z INFO  testbed_attacker] persist: 557 forged STOREs in the last 5 s to 130 nodes for 4 DIDs, answers InvalidRecord=79 no answer=478
+[2026-11-27T00:53:37Z INFO  testbed_attacker] persist: 9956 forged STOREs in the last 5 s to 130 nodes for 4 DIDs, answers InvalidRecord=2061 no answer=7895
+[2026-11-27T00:53:40Z INFO  testbed_attacker] persist: learned did:iiot:5sYgeeE0rN9Mv2uKF0iqxyV-FFqKNfUN1ZoXAmBS-QM from a STORE 10.213.0.11 -> 10.213.0.30, forged key 8154a646afa6
+[2026-11-27T00:53:43Z INFO  testbed_attacker] persist: 3494 forged STOREs in the last 5 s to 130 nodes for 4 DIDs, answers InvalidRecord=3116 no answer=378
+[2026-11-27T00:53:48Z INFO  testbed_attacker] persist: 226 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=187 no answer=39
+[2026-11-27T00:53:54Z INFO  testbed_attacker] persist: 860 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=229 no answer=631
+[2026-11-27T00:53:59Z INFO  testbed_attacker] persist: learned did:iiot:d_v9EjyR2Czynhd4tom32tzMG5nlLXgvSMzgvNHRyG0 from a rotation 10.213.0.64 -> 10.213.0.139, forged key 55900d0f8a3e
+[2026-11-27T00:53:59Z INFO  testbed_attacker] persist: 5400 forged STOREs in the last 5 s to 130 nodes for 4 DIDs, answers InvalidRecord=1497 no answer=3903
+[2026-11-27T00:54:02Z INFO  testbed_attacker] persist: learned did:iiot:rnkvrksTDSjrGDnw_vJjXwWRH6zO3Y46O8lNtdXszR8 from a STORE 10.213.0.11 -> 10.213.0.67, forged key 35c2b2a08d56
+[2026-11-27T00:54:05Z INFO  testbed_attacker] persist: 3441 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=3213 no answer=228
+[2026-11-27T00:54:11Z INFO  testbed_attacker] persist: 756 forged STOREs in the last 5 s to 130 nodes for 4 DIDs, answers InvalidRecord=720 no answer=36
+[2026-11-27T00:54:17Z INFO  testbed_attacker] persist: 686 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=238 no answer=448
+[2026-11-27T00:54:22Z INFO  testbed_attacker] persist: 768 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=146 no answer=622
+[2026-11-27T00:54:28Z INFO  testbed_attacker] persist: 1034 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=266 no answer=768
+[2026-11-27T00:54:33Z INFO  testbed_attacker] persist: 1011 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=126 no answer=885
+[2026-11-27T00:54:38Z INFO  testbed_attacker] persist: 628 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=91 no answer=537
+[2026-11-27T00:54:44Z INFO  testbed_attacker] persist: 956 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=160 no answer=796
+[2026-11-27T00:54:50Z INFO  testbed_attacker] persist: 1067 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=196 no answer=871
+[2026-11-27T00:54:55Z INFO  testbed_attacker] persist: 1218 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=147 no answer=1071
+[2026-11-27T00:55:01Z INFO  testbed_attacker] persist: 1153 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=96 no answer=1057
+[2026-11-27T00:55:05Z INFO  testbed_attacker] persist: learned did:iiot:rnkvrksTDSjrGDnw_vJjXwWRH6zO3Y46O8lNtdXszR8 from a rotation 10.213.0.118 -> 10.213.0.67, forged key 7f02bbe0ed15
+[2026-11-27T00:55:07Z INFO  testbed_attacker] persist: 987 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=64 no answer=923
+[2026-11-27T00:55:10Z INFO  testbed_attacker] persist: learned did:iiot:RaU4GLqEE3a4aKTlGRUGkegOgPfT5jnF_T8ua5c7GG8 from a rotation 10.213.0.129 -> 10.213.0.138, forged key ae5ff59451e2
+[2026-11-27T00:55:10Z INFO  testbed_attacker] persist: learned did:iiot:d_v9EjyR2Czynhd4tom32tzMG5nlLXgvSMzgvNHRyG0 from a rotation 10.213.0.64 -> 10.213.0.139, forged key 43bd9e3fa39a
+[2026-11-27T00:55:10Z INFO  testbed_attacker] persist: learned did:iiot:m76rHq1c114kRFxjn9lyDGYrU-Vh2xA3qZY8EgiBbFY from a rotation 10.213.0.54 -> 10.213.0.140, forged key 21f8872cbd49
+[2026-11-27T00:55:12Z INFO  testbed_attacker] persist: 11341 forged STOREs in the last 5 s to 130 nodes for 4 DIDs, answers InvalidRecord=768 no answer=10573
+[2026-11-27T00:55:16Z INFO  testbed_attacker] persist: learned did:iiot:fzSmP2lg4uV5myK18lSNb6LvuYytxnYFF3DEvXZ7XDA from a STORE 10.213.0.11 -> 10.213.0.62, forged key 5a149ea8e894
+[2026-11-27T00:55:17Z INFO  testbed_attacker] persist: 2612 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=2214 no answer=398
+[2026-11-27T00:55:23Z INFO  testbed_attacker] persist: 935 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=684 no answer=251
+[2026-11-27T00:55:28Z INFO  testbed_attacker] persist: 551 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=226 no answer=325
+[2026-11-27T00:55:33Z INFO  testbed_attacker] persist: 654 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=304 no answer=350
+[2026-11-27T00:55:38Z INFO  testbed_attacker] persist: 1188 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=301 no answer=887
+[2026-11-27T00:55:43Z INFO  testbed_attacker] persist: 507 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=115 no answer=392
+[2026-11-27T00:55:48Z INFO  testbed_attacker] persist: 809 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=182 no answer=627
+[2026-11-27T00:55:54Z INFO  testbed_attacker] persist: 1241 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=247 no answer=994
+[2026-11-27T00:55:59Z INFO  testbed_attacker] persist: 574 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=50 no answer=524
+[2026-11-27T00:56:05Z INFO  testbed_attacker] persist: 877 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=315 no answer=562
+[2026-11-27T00:56:11Z INFO  testbed_attacker] persist: 1159 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=260 no answer=899
+[2026-11-27T00:56:17Z INFO  testbed_attacker] persist: 1349 forged STOREs in the last 5 s to 130 nodes for 0 DIDs, answers InvalidRecord=124 no answer=1225
+[2026-11-27T00:56:17Z INFO  testbed_attacker] persist: learned did:iiot:fzSmP2lg4uV5myK18lSNb6LvuYytxnYFF3DEvXZ7XDA from a rotation 10.213.0.115 -> 10.213.0.62, forged key 2b3b321564cb
+[2026-11-27T00:56:23Z INFO  testbed_attacker] persist: 1501 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=52 no answer=1449
+[2026-11-27T00:56:29Z INFO  testbed_attacker] persist: 1208 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=72 no answer=1136
+[2026-11-27T00:56:34Z INFO  testbed_attacker] persist: 1365 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=67 no answer=1298
+[2026-11-27T00:56:39Z INFO  testbed_attacker] persist: 477 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=17 no answer=460
+[2026-11-27T00:56:45Z INFO  testbed_attacker] persist: 1147 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=110 no answer=1037
+[2026-11-27T00:56:48Z INFO  testbed_attacker] persist: learned did:iiot:RaU4GLqEE3a4aKTlGRUGkegOgPfT5jnF_T8ua5c7GG8 from a rotation 10.213.0.129 -> 10.213.0.138, forged key 853e87151f04
+[2026-11-27T00:56:48Z INFO  testbed_attacker] persist: learned did:iiot:d_v9EjyR2Czynhd4tom32tzMG5nlLXgvSMzgvNHRyG0 from a rotation 10.213.0.64 -> 10.213.0.139, forged key b8b9b8c86eb8
+[2026-11-27T00:56:48Z INFO  testbed_attacker] persist: learned did:iiot:m76rHq1c114kRFxjn9lyDGYrU-Vh2xA3qZY8EgiBbFY from a rotation 10.213.0.54 -> 10.213.0.140, forged key df34c6477c57
+[2026-11-27T00:56:48Z INFO  testbed_attacker] persist: learned did:iiot:rnkvrksTDSjrGDnw_vJjXwWRH6zO3Y46O8lNtdXszR8 from a rotation 10.213.0.67 -> 10.213.0.140, forged key ca0e1ba58698
+[2026-11-27T00:56:50Z INFO  testbed_attacker] persist: 24199 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=670 no answer=23529
+[2026-11-27T00:56:52Z INFO  testbed_attacker] persist: learned did:iiot:KUmBmcwxkQcKqIQK8fq9UA-U54oxygRk5m5QtxVPcQQ from a STORE 10.213.0.11 -> 10.213.0.33, forged key adc7c6fa3567
+[2026-11-27T00:56:56Z INFO  testbed_attacker] persist: 3806 forged STOREs in the last 5 s to 130 nodes for 6 DIDs, answers InvalidRecord=2773 no answer=1033
+[2026-11-27T00:57:02Z INFO  testbed_attacker] persist: 546 forged STOREs in the last 5 s to 130 nodes for 6 DIDs, answers InvalidRecord=427 no answer=119
+[2026-11-27T00:57:08Z INFO  testbed_attacker] persist: 560 forged STOREs in the last 5 s to 130 nodes for 6 DIDs, answers InvalidRecord=334 no answer=226
+[2026-11-27T00:57:13Z INFO  testbed_attacker] persist: 680 forged STOREs in the last 5 s to 130 nodes for 6 DIDs, answers InvalidRecord=313 no answer=367
+[2026-11-27T00:57:18Z INFO  testbed_attacker] persist: 489 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=179 no answer=310
+[2026-11-27T00:57:24Z INFO  testbed_attacker] persist: 763 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=267 no answer=496
+[2026-11-27T00:57:30Z INFO  testbed_attacker] persist: 1185 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=288 no answer=897
+[2026-11-27T00:57:35Z INFO  testbed_attacker] persist: 794 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=267 no answer=527
+[2026-11-27T00:57:40Z INFO  testbed_attacker] persist: 639 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=158 no answer=481
+[2026-11-27T00:57:46Z INFO  testbed_attacker] persist: 857 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=357 no answer=500
+[2026-11-27T00:57:52Z INFO  testbed_attacker] persist: 810 forged STOREs in the last 5 s to 130 nodes for 0 DIDs, answers InvalidRecord=238 no answer=572
+[2026-11-27T00:57:52Z INFO  testbed_attacker] persist: learned did:iiot:KUmBmcwxkQcKqIQK8fq9UA-U54oxygRk5m5QtxVPcQQ from a rotation 10.213.0.111 -> 10.213.0.33, forged key 871267e468a0
+[2026-11-27T00:57:58Z INFO  testbed_attacker] persist: 1986 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=47 no answer=1939
+[2026-11-27T00:58:03Z INFO  testbed_attacker] persist: learned did:iiot:RaU4GLqEE3a4aKTlGRUGkegOgPfT5jnF_T8ua5c7GG8 from a rotation 10.213.0.129 -> 10.213.0.138, forged key 3e3992bd6268
+[2026-11-27T00:58:03Z INFO  testbed_attacker] persist: learned did:iiot:fzSmP2lg4uV5myK18lSNb6LvuYytxnYFF3DEvXZ7XDA from a rotation 10.213.0.62 -> 10.213.0.138, forged key 97a639e9a735
+[2026-11-27T00:58:03Z INFO  testbed_attacker] persist: 30418 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=214 no answer=30204
+[2026-11-27T00:58:03Z INFO  testbed_attacker] persist: learned did:iiot:d_v9EjyR2Czynhd4tom32tzMG5nlLXgvSMzgvNHRyG0 from a rotation 10.213.0.64 -> 10.213.0.139, forged key 1c7efcef3b32
+[2026-11-27T00:58:03Z INFO  testbed_attacker] persist: learned did:iiot:m76rHq1c114kRFxjn9lyDGYrU-Vh2xA3qZY8EgiBbFY from a rotation 10.213.0.54 -> 10.213.0.140, forged key afc89afc5e21
+[2026-11-27T00:58:03Z INFO  testbed_attacker] persist: learned did:iiot:rnkvrksTDSjrGDnw_vJjXwWRH6zO3Y46O8lNtdXszR8 from a rotation 10.213.0.67 -> 10.213.0.140, forged key c140c40303ac
+[2026-11-27T00:58:04Z INFO  testbed_attacker] persist: learned did:iiot:Kd7PlinnQ3tngmG650lPfJ08YB8xV_mU_i_5A3u6q_U from a rotation 10.213.0.33 -> 10.213.0.11, forged key 12bec74a0165
+[2026-11-27T00:58:07Z INFO  testbed_attacker] persist: learned did:iiot:_pJMlD89rErjoU9S7LK3aCzkbpSkQRwIm2kTGSto_Ok from a STORE 10.213.0.11 -> 10.213.0.112, forged key cff49bc8013d
+[2026-11-27T00:58:09Z INFO  testbed_attacker] persist: 5028 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=4136 no answer=892
+[2026-11-27T00:58:14Z INFO  testbed_attacker] persist: 1102 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=815 no answer=287
+[2026-11-27T00:58:18Z INFO  testbed_attacker] persist: learned did:iiot:5sYgeeE0rN9Mv2uKF0iqxyV-FFqKNfUN1ZoXAmBS-QM from a rotation 10.213.0.30 -> 10.213.0.45, forged key 684312ddf946
+[2026-11-27T00:58:20Z INFO  testbed_attacker] persist: 563 forged STOREs in the last 5 s to 130 nodes for 9 DIDs, answers InvalidRecord=405 no answer=158
+[2026-11-27T00:58:26Z INFO  testbed_attacker] persist: 15703 forged STOREs in the last 5 s to 130 nodes for 9 DIDs, answers InvalidRecord=2120 no answer=13583
+[2026-11-27T00:58:29Z INFO  testbed_attacker] persist: learned did:iiot:89aBlSeNzOo__byvx7nvXG7gSUNYCePlB14S6UOTvSk from a STORE 10.213.0.11 -> 10.213.0.103, forged key 5467138b77d3
+[2026-11-27T00:58:31Z INFO  testbed_attacker] persist: 6292 forged STOREs in the last 5 s to 130 nodes for 10 DIDs, answers InvalidRecord=3204 no answer=3088
+[2026-11-27T00:58:37Z INFO  testbed_attacker] persist: 1607 forged STOREs in the last 5 s to 130 nodes for 10 DIDs, answers InvalidRecord=522 no answer=1085
+[2026-11-27T00:58:43Z INFO  testbed_attacker] persist: 439 forged STOREs in the last 5 s to 130 nodes for 10 DIDs, answers InvalidRecord=432 no answer=7
+[2026-11-27T00:58:49Z INFO  testbed_attacker] persist: 21757 forged STOREs in the last 5 s to 130 nodes for 10 DIDs, answers InvalidRecord=4647 no answer=17110
+[2026-11-27T00:58:51Z INFO  testbed_attacker] persist: learned did:iiot:_IZqcYbT1KG71BEb39-53rb2MtCgqdC-gKyoSWNkZuw from a STORE 10.213.0.11 -> 10.213.0.112, forged key ab12052f3729
+[2026-11-27T00:58:55Z INFO  testbed_attacker] persist: 6309 forged STOREs in the last 5 s to 130 nodes for 10 DIDs, answers InvalidRecord=4291 no answer=2018
+[2026-11-27T00:59:01Z INFO  testbed_attacker] persist: 473 forged STOREs in the last 5 s to 130 nodes for 10 DIDs, answers InvalidRecord=470 no answer=3
+[2026-11-27T00:59:06Z INFO  testbed_attacker] persist: 2535 forged STOREs in the last 5 s to 130 nodes for 4 DIDs, answers InvalidRecord=417 no answer=2118
+[2026-11-27T00:59:07Z INFO  testbed_attacker] persist: learned did:iiot:RaU4GLqEE3a4aKTlGRUGkegOgPfT5jnF_T8ua5c7GG8 from a rotation 10.213.0.129 -> 10.213.0.138, forged key 4f3acf733683
+[2026-11-27T00:59:07Z INFO  testbed_attacker] persist: learned did:iiot:fzSmP2lg4uV5myK18lSNb6LvuYytxnYFF3DEvXZ7XDA from a rotation 10.213.0.62 -> 10.213.0.138, forged key 3644b337f844
+[2026-11-27T00:59:08Z INFO  testbed_attacker] persist: learned did:iiot:d_v9EjyR2Czynhd4tom32tzMG5nlLXgvSMzgvNHRyG0 from a rotation 10.213.0.64 -> 10.213.0.139, forged key 03d952afc45e
+[2026-11-27T00:59:08Z INFO  testbed_attacker] persist: learned did:iiot:m76rHq1c114kRFxjn9lyDGYrU-Vh2xA3qZY8EgiBbFY from a rotation 10.213.0.54 -> 10.213.0.140, forged key 2872d421617c
+[2026-11-27T00:59:08Z INFO  testbed_attacker] persist: learned did:iiot:rnkvrksTDSjrGDnw_vJjXwWRH6zO3Y46O8lNtdXszR8 from a rotation 10.213.0.67 -> 10.213.0.140, forged key 1c5905e0703d
+[2026-11-27T00:59:11Z INFO  testbed_attacker] persist: learned did:iiot:zjKtmK-al6Vup-HUR1wBtLyNk34zeqB4xPYXlyfSLeQ from a STORE 10.213.0.11 -> 10.213.0.99, forged key 485726cb94dc
+[2026-11-27T00:59:12Z INFO  testbed_attacker] persist: 15993 forged STOREs in the last 5 s to 130 nodes for 9 DIDs, answers InvalidRecord=3884 no answer=12109
+[2026-11-27T00:59:18Z INFO  testbed_attacker] persist: 3529 forged STOREs in the last 5 s to 130 nodes for 9 DIDs, answers InvalidRecord=2424 no answer=1105
+[2026-11-27T00:59:23Z INFO  testbed_attacker] persist: 208 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=207 no answer=1
+[2026-11-27T00:59:23Z INFO  testbed_attacker] persist: learned did:iiot:5sYgeeE0rN9Mv2uKF0iqxyV-FFqKNfUN1ZoXAmBS-QM from a rotation 10.213.0.30 -> 10.213.0.45, forged key b0ae833e2587
+[2026-11-27T00:59:29Z INFO  testbed_attacker] persist: 343 forged STOREs in the last 5 s to 130 nodes for 9 DIDs, answers InvalidRecord=266 no answer=77
+[2026-11-27T00:59:34Z INFO  testbed_attacker] persist: 20310 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=3090 no answer=17220
+[2026-11-27T00:59:36Z INFO  testbed_attacker] persist: learned did:iiot:ksuqoI0TMnqF3sv9sSJF5PjlW2qb5S7d_JArJc0OOOQ from a STORE 10.213.0.11 -> 10.213.0.100, forged key fdf4b4a70eaf
+[2026-11-27T00:59:40Z INFO  testbed_attacker] persist: 5785 forged STOREs in the last 5 s to 130 nodes for 9 DIDs, answers InvalidRecord=3830 no answer=1955
+[2026-11-27T00:59:46Z INFO  testbed_attacker] persist: 280 forged STOREs in the last 5 s to 130 nodes for 9 DIDs, answers InvalidRecord=278 no answer=2
+[2026-11-27T00:59:51Z INFO  testbed_attacker] persist: 220 forged STOREs in the last 5 s to 130 nodes for 9 DIDs, answers InvalidRecord=218 no answer=2
+[2026-11-27T00:59:57Z INFO  testbed_attacker] persist: 725 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=407 no answer=318
+[2026-11-27T01:00:02Z INFO  testbed_attacker] persist: 401 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=108 no answer=293
+[2026-11-27T01:00:08Z INFO  testbed_attacker] persist: 677 forged STOREs in the last 5 s to 130 nodes for 6 DIDs, answers InvalidRecord=364 no answer=313
+[2026-11-27T01:00:14Z INFO  testbed_attacker] persist: 1198 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=189 no answer=1009
+[2026-11-27T01:00:19Z INFO  testbed_attacker] persist: 1573 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=171 no answer=1402
+[2026-11-27T01:00:25Z INFO  testbed_attacker] persist: 1579 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=172 no answer=1407
+[2026-11-27T01:00:31Z INFO  testbed_attacker] persist: 1553 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=95 no answer=1458
+[2026-11-27T01:00:37Z INFO  testbed_attacker] persist: 1325 forged STOREs in the last 5 s to 130 nodes for 0 DIDs, answers InvalidRecord=68 no answer=1257
+[2026-11-27T01:00:37Z INFO  testbed_attacker] persist: learned did:iiot:ksuqoI0TMnqF3sv9sSJF5PjlW2qb5S7d_JArJc0OOOQ from a rotation 10.213.0.118 -> 10.213.0.100, forged key d60954a11c8f
+[2026-11-27T01:00:42Z INFO  testbed_attacker] persist: 661 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=25 no answer=636
+[2026-11-27T01:00:47Z INFO  testbed_attacker] persist: 1039 forged STOREs in the last 5 s to 130 nodes for 1 DIDs, answers InvalidRecord=86 no answer=953
+[2026-11-27T01:00:50Z INFO  testbed_attacker] persist: learned did:iiot:RaU4GLqEE3a4aKTlGRUGkegOgPfT5jnF_T8ua5c7GG8 from a rotation 10.213.0.129 -> 10.213.0.138, forged key 3db2580b720a
+[2026-11-27T01:00:50Z INFO  testbed_attacker] persist: learned did:iiot:fzSmP2lg4uV5myK18lSNb6LvuYytxnYFF3DEvXZ7XDA from a rotation 10.213.0.62 -> 10.213.0.138, forged key a3df6ff2f6c9
+[2026-11-27T01:00:50Z INFO  testbed_attacker] persist: learned did:iiot:d_v9EjyR2Czynhd4tom32tzMG5nlLXgvSMzgvNHRyG0 from a rotation 10.213.0.64 -> 10.213.0.139, forged key 959cd0014a2b
+[2026-11-27T01:00:51Z INFO  testbed_attacker] persist: learned did:iiot:m76rHq1c114kRFxjn9lyDGYrU-Vh2xA3qZY8EgiBbFY from a rotation 10.213.0.54 -> 10.213.0.140, forged key c95afe8a5b79
+[2026-11-27T01:00:51Z INFO  testbed_attacker] persist: learned did:iiot:rnkvrksTDSjrGDnw_vJjXwWRH6zO3Y46O8lNtdXszR8 from a rotation 10.213.0.67 -> 10.213.0.140, forged key b16e0a2541a3
+[2026-11-27T01:00:52Z INFO  testbed_attacker] persist: 30200 forged STOREs in the last 5 s to 130 nodes for 6 DIDs, answers InvalidRecord=968 no answer=29232
+[2026-11-27T01:00:54Z INFO  testbed_attacker] persist: learned did:iiot:7bRyp6Ftr4crGsSF_QxBmZLrUbFbGzTnJ8NuFm4Yeyc from a STORE 10.213.0.11 -> 10.213.0.77, forged key cc19649ecd65
+[2026-11-27T01:00:58Z INFO  testbed_attacker] persist: 4460 forged STOREs in the last 5 s to 130 nodes for 7 DIDs, answers InvalidRecord=3852 no answer=608
+[2026-11-27T01:01:03Z INFO  testbed_attacker] persist: 746 forged STOREs in the last 5 s to 130 nodes for 7 DIDs, answers InvalidRecord=345 no answer=401
+[2026-11-27T01:01:07Z INFO  testbed_attacker] persist: learned did:iiot:5sYgeeE0rN9Mv2uKF0iqxyV-FFqKNfUN1ZoXAmBS-QM from a rotation 10.213.0.30 -> 10.213.0.25, forged key 3e4bb5c0f015
+[2026-11-27T01:01:07Z INFO  testbed_attacker] persist: learned did:iiot:89aBlSeNzOo__byvx7nvXG7gSUNYCePlB14S6UOTvSk from a rotation 10.213.0.103 -> 10.213.0.69, forged key 425e0fad8487
+[2026-11-27T01:01:08Z INFO  testbed_attacker] persist: 228 forged STOREs in the last 5 s to 130 nodes for 9 DIDs, answers InvalidRecord=104 no answer=124
+[2026-11-27T01:01:08Z INFO  testbed_attacker] persist: learned did:iiot:_IZqcYbT1KG71BEb39-53rb2MtCgqdC-gKyoSWNkZuw from a rotation 10.213.0.112 -> 10.213.0.125, forged key 63fff2bce476
+[2026-11-27T01:01:14Z INFO  testbed_attacker] persist: 15760 forged STOREs in the last 5 s to 130 nodes for 10 DIDs, answers InvalidRecord=4795 no answer=10965
+[2026-11-27T01:01:15Z INFO  testbed_attacker] persist: learned did:iiot:YWIX_lLDHZlrYNPVMF07ySkFu48iveK20-uK8fSPd4U from a STORE 10.213.0.11 -> 10.213.0.102, forged key 86292dacbdb7
+[2026-11-27T01:01:20Z INFO  testbed_attacker] persist: 5831 forged STOREs in the last 5 s to 130 nodes for 11 DIDs, answers InvalidRecord=4013 no answer=1818
+[2026-11-27T01:01:25Z INFO  testbed_attacker] persist: 420 forged STOREs in the last 5 s to 130 nodes for 11 DIDs, answers InvalidRecord=413 no answer=7
+[2026-11-27T01:01:30Z INFO  testbed_attacker] persist: 323 forged STOREs in the last 5 s to 130 nodes for 11 DIDs, answers InvalidRecord=318 no answer=5
+[2026-11-27T01:01:35Z INFO  testbed_attacker] persist: 188 forged STOREs in the last 5 s to 130 nodes for 11 DIDs, answers InvalidRecord=122 no answer=66
+[2026-11-27T01:01:40Z INFO  testbed_attacker] persist: 320 forged STOREs in the last 5 s to 130 nodes for 10 DIDs, answers InvalidRecord=260 no answer=60
+[2026-11-27T01:01:46Z INFO  testbed_attacker] persist: 35817 forged STOREs in the last 5 s to 130 nodes for 10 DIDs, answers InvalidRecord=554 no answer=35263
+[2026-11-27T01:01:47Z INFO  testbed_attacker] persist: learned did:iiot:ksuqoI0TMnqF3sv9sSJF5PjlW2qb5S7d_JArJc0OOOQ from a rotation 10.213.0.100 -> 10.213.0.140, forged key 318004cdc0a8
+[2026-11-27T01:01:52Z INFO  testbed_attacker] persist: 9083 forged STOREs in the last 5 s to 130 nodes for 6 DIDs, answers InvalidRecord=4389 no answer=4694
+[2026-11-27T01:01:52Z INFO  testbed_attacker] persist: learned did:iiot:fafluA3Wj6DnnCKNvVAhomMKDSbNoW_ej7g7cyFC_gk from a STORE 10.213.0.11 -> 10.213.0.29, forged key 730f542b7a2c
+[2026-11-27T01:01:58Z INFO  testbed_attacker] persist: 2043 forged STOREs in the last 5 s to 130 nodes for 6 DIDs, answers InvalidRecord=866 no answer=1177
+[2026-11-27T01:02:04Z INFO  testbed_attacker] persist: 570 forged STOREs in the last 5 s to 130 nodes for 6 DIDs, answers InvalidRecord=290 no answer=280
+[2026-11-27T01:02:10Z INFO  testbed_attacker] persist: 911 forged STOREs in the last 5 s to 130 nodes for 3 DIDs, answers InvalidRecord=283 no answer=628
+[2026-11-27T01:02:16Z INFO  testbed_attacker] persist: 1071 forged STOREs in the last 5 s to 130 nodes for 2 DIDs, answers InvalidRecord=157 no answer=914
+[2026-11-27T01:02:18Z INFO  testbed_attacker] persist: learned did:iiot:RaU4GLqEE3a4aKTlGRUGkegOgPfT5jnF_T8ua5c7GG8 from a rotation 10.213.0.129 -> 10.213.0.138, forged key 5c05ecb550bc
+[2026-11-27T01:02:19Z INFO  testbed_attacker] persist: learned did:iiot:YWIX_lLDHZlrYNPVMF07ySkFu48iveK20-uK8fSPd4U from a rotation 10.213.0.102 -> 10.213.0.139, forged key 34b3ad9b644e
+[2026-11-27T01:02:19Z INFO  testbed_attacker] persist: learned did:iiot:d_v9EjyR2Czynhd4tom32tzMG5nlLXgvSMzgvNHRyG0 from a rotation 10.213.0.64 -> 10.213.0.139, forged key 924a73406c1a
+[2026-11-27T01:02:19Z INFO  testbed_attacker] persist: learned did:iiot:m76rHq1c114kRFxjn9lyDGYrU-Vh2xA3qZY8EgiBbFY from a rotation 10.213.0.54 -> 10.213.0.140, forged key ff4bd811535c
+[2026-11-27T01:02:19Z INFO  testbed_attacker] persist: learned did:iiot:rnkvrksTDSjrGDnw_vJjXwWRH6zO3Y46O8lNtdXszR8 from a rotation 10.213.0.67 -> 10.213.0.140, forged key 67e433a63592
+[2026-11-27T01:02:21Z INFO  testbed_attacker] persist: 14494 forged STOREs in the last 5 s to 130 nodes for 7 DIDs, answers InvalidRecord=1980 no answer=12514
+[2026-11-27T01:02:25Z INFO  testbed_attacker] persist: learned did:iiot:v-eJ_CnkKeAsc766RPbEIYUT_lAjmEceOhKuc_blBhw from a STORE 10.213.0.11 -> 10.213.0.27, forged key 489e0fc9b7c9
+[2026-11-27T01:02:27Z INFO  testbed_attacker] persist: 3959 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=3215 no answer=744
+[2026-11-27T01:02:33Z INFO  testbed_attacker] persist: 733 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=402 no answer=331
+[2026-11-27T01:02:38Z INFO  testbed_attacker] persist: 577 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=226 no answer=351
+[2026-11-27T01:02:43Z INFO  testbed_attacker] persist: 311 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=251 no answer=60
+[2026-11-27T01:02:47Z INFO  testbed_attacker] persist: learned did:iiot:ksuqoI0TMnqF3sv9sSJF5PjlW2qb5S7d_JArJc0OOOQ from a rotation 10.213.0.100 -> 10.213.0.140, forged key d09d122a3a1d
+[2026-11-27T01:02:49Z INFO  testbed_attacker] persist: 23089 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=5073 no answer=18016
+[2026-11-27T01:02:50Z INFO  testbed_attacker] persist: learned did:iiot:RWYOR1-F7oRLVUxy_15-lHW6tPG1FzwQcYQ0Xtaja4Q from a STORE 10.213.0.11 -> 10.213.0.129, forged key 8c9384e951d2
+[2026-11-27T01:02:55Z INFO  testbed_attacker] persist: 4489 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=4199 no answer=290
+[2026-11-27T01:03:01Z INFO  testbed_attacker] persist: 473 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=421 no answer=52
+[2026-11-27T01:03:06Z INFO  testbed_attacker] persist: 470 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=356 no answer=114
+[2026-11-27T01:03:11Z INFO  testbed_attacker] persist: 677 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=452 no answer=225
+[2026-11-27T01:03:16Z INFO  testbed_attacker] persist: 309 forged STOREs in the last 5 s to 130 nodes for 8 DIDs, answers InvalidRecord=162 no answer=147
+[2026-11-27T01:03:19Z INFO  testbed_attacker] persist: learned did:iiot:fafluA3Wj6DnnCKNvVAhomMKDSbNoW_ej7g7cyFC_gk from a rotation 10.213.0.29 -> 10.213.0.138, forged key a175f5705992
+[2026-11-27T01:03:19Z INFO  testbed_attacker] persist: learned did:iiot:YWIX_lLDHZlrYNPVMF07ySkFu48iveK20-uK8fSPd4U from a rotation 10.213.0.102 -> 10.213.0.139, forged key 626cd6e4b2ce
+[2026-11-27T01:03:19Z INFO  testbed_attacker] persist: learned did:iiot:d_v9EjyR2Czynhd4tom32tzMG5nlLXgvSMzgvNHRyG0 from a rotation 10.213.0.64 -> 10.213.0.139, forged key 7b34bb6865f3
+[2026-11-27T01:03:22Z INFO  testbed_attacker] persist: 26486 forged STOREs in the last 5 s to 130 nodes for 6 DIDs, answers InvalidRecord=1564 no answer=24922
+[2026-11-27T01:03:27Z INFO  testbed_attacker] persist: 3581 forged STOREs in the last 5 s to 130 nodes for 5 DIDs, answers InvalidRecord=1276 no answer=2305
+[filtered for the archive: 366444 warning lines "no response from <node>:4000", one per forged STORE left unanswered, removed; the answers are totalled in the persist lines above]

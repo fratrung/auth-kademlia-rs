@@ -1,0 +1,214 @@
+=== 2026-11-26 23:45:17 start (all) on auth-kademlia-testbed:adr0007
+=== 2026-11-26 23:45:17 adr0007-lan-up: up lan 127 20 0
+=== 2026-11-26 23:45:39 adr0007-lan-up: exit 0, host drops 0
+=== 2026-11-26 23:45:39 adr0007-lan-e1: testbed/measure.py publish --rounds 20
+=== 2026-11-26 23:46:17 adr0007-lan-e1: exit 0, host drops 0
+=== 2026-11-26 23:46:17 adr0007-lan-update: testbed/measure.py update --rounds 20 --restart 1
+=== 2026-11-26 23:47:21 adr0007-lan-update: exit 0, host drops 0
+=== 2026-11-26 23:47:21 adr0007-lan-e2: testbed/measure.py publish --rounds 20 --watchers 0 --counters
+=== 2026-11-26 23:49:22 adr0007-lan-e2: exit 0, host drops 0
+=== 2026-11-26 23:49:22 adr0007-lan-update-counters: testbed/measure.py update --rounds 10 --restart 1 --counters
+=== 2026-11-26 23:50:22 adr0007-lan-update-counters: exit 0, host drops 0
+=== 2026-11-26 23:50:22 adr0007-lan-down: testbed/testbed.py down
+=== 2026-11-26 23:50:31 adr0007-lan-down: exit 0, host drops 0
+=== 2026-11-26 23:50:31 adr0007-wan-eu-up: up wan-eu 127 20 0
+=== 2026-11-26 23:50:53 adr0007-wan-eu-up: exit 0, host drops 0
+=== 2026-11-26 23:50:53 adr0007-wan-eu-e1: testbed/measure.py publish --rounds 20
+=== 2026-11-26 23:51:34 adr0007-wan-eu-e1: exit 0, host drops 0
+=== 2026-11-26 23:51:34 adr0007-wan-eu-update: testbed/measure.py update --rounds 20 --restart 1
+=== 2026-11-26 23:52:44 adr0007-wan-eu-update: exit 0, host drops 0
+=== 2026-11-26 23:52:44 adr0007-wan-eu-e2: testbed/measure.py publish --rounds 20 --watchers 0 --counters
+=== 2026-11-26 23:54:47 adr0007-wan-eu-e2: exit 0, host drops 0
+=== 2026-11-26 23:54:47 adr0007-wan-eu-update-counters: testbed/measure.py update --rounds 10 --restart 1 --counters
+=== 2026-11-26 23:55:52 adr0007-wan-eu-update-counters: exit 0, host drops 0
+=== 2026-11-26 23:55:52 adr0007-wan-eu-down: testbed/testbed.py down
+=== 2026-11-26 23:56:00 adr0007-wan-eu-down: exit 0, host drops 0
+=== 2026-11-26 23:56:00 adr0007-wan-atlantic-up: up wan-atlantic 127 20 0
+=== 2026-11-26 23:56:21 adr0007-wan-atlantic-up: exit 0, host drops 0
+=== 2026-11-26 23:56:21 adr0007-wan-atlantic-e1: testbed/measure.py publish --rounds 20
+=== 2026-11-26 23:57:10 adr0007-wan-atlantic-e1: exit 0, host drops 0
+=== 2026-11-26 23:57:10 adr0007-wan-atlantic-update: testbed/measure.py update --rounds 20 --restart 1
+=== 2026-11-26 23:58:40 adr0007-wan-atlantic-update: exit 0, host drops 0
+=== 2026-11-26 23:58:40 adr0007-wan-atlantic-update-counters: testbed/measure.py update --rounds 10 --restart 1 --counters
+=== 2026-11-26 23:59:54 adr0007-wan-atlantic-update-counters: exit 0, host drops 0
+=== 2026-11-26 23:59:54 adr0007-wan-atlantic-down: testbed/testbed.py down
+=== 2026-11-27 00:00:02 adr0007-wan-atlantic-down: exit 0, host drops 0
+=== 2026-11-27 00:00:02 adr0007-wan-eu-loss0.5-up: up wan-eu 127 20 0.5
+=== 2026-11-27 00:00:27 adr0007-wan-eu-loss0.5-up: exit 0, host drops 0
+=== 2026-11-27 00:00:27 adr0007-wan-eu-loss0.5-e1: testbed/measure.py publish --rounds 40
+=== 2026-11-27 00:02:01 adr0007-wan-eu-loss0.5-e1: exit 0, host drops 0
+=== 2026-11-27 00:02:01 adr0007-wan-eu-loss0.5-update: testbed/measure.py update --rounds 20 --restart 1
+=== 2026-11-27 00:03:23 adr0007-wan-eu-loss0.5-update: exit 0, host drops 0
+=== 2026-11-27 00:03:23 adr0007-wan-eu-loss0.5-e2: testbed/measure.py publish --rounds 40 --watchers 0 --counters
+=== 2026-11-27 00:07:38 adr0007-wan-eu-loss0.5-e2: exit 0, host drops 0
+=== 2026-11-27 00:07:38 adr0007-wan-eu-loss0.5-update-counters: testbed/measure.py update --rounds 10 --restart 1 --counters
+=== 2026-11-27 00:08:44 adr0007-wan-eu-loss0.5-update-counters: exit 0, host drops 0
+=== 2026-11-27 00:08:44 adr0007-wan-eu-loss0.5-down: testbed/testbed.py down
+=== 2026-11-27 00:08:52 adr0007-wan-eu-loss0.5-down: exit 0, host drops 0
+=== 2026-11-27 00:08:52 k3-lan-up: up lan 10 3 0
+=== 2026-11-27 00:08:54 k3-lan-up: exit 0, host drops 0
+=== 2026-11-27 00:08:54 k3-lan-race-start: testbed/attack.py start --mode race
+=== 2026-11-27 00:08:55 k3-lan-race-start: exit 0, host drops 0
+=== 2026-11-27 00:08:55 k3-lan-race: testbed/attack.py race --rounds 20
+=== 2026-11-27 00:09:35 k3-lan-race: exit 0, host drops 0
+=== 2026-11-27 00:09:35 k3-lan-race-stop: testbed/attack.py stop
+=== 2026-11-27 00:09:35 k3-lan-race-stop: exit 0, host drops 0
+=== 2026-11-27 00:09:35 k3-lan-down: testbed/testbed.py down
+=== 2026-11-27 00:09:36 k3-lan-down: exit 0, host drops 0
+=== 2026-11-27 00:09:36 k3-wan-eu-up: up wan-eu 10 3 0
+=== 2026-11-27 00:09:38 k3-wan-eu-up: exit 0, host drops 0
+=== 2026-11-27 00:09:38 k3-wan-eu-race-start: testbed/attack.py start --mode race
+=== 2026-11-27 00:09:39 k3-wan-eu-race-start: exit 0, host drops 0
+=== 2026-11-27 00:09:39 k3-wan-eu-race: testbed/attack.py race --rounds 20
+=== 2026-11-27 00:10:24 k3-wan-eu-race: exit 0, host drops 0
+=== 2026-11-27 00:10:24 k3-wan-eu-race-stop: testbed/attack.py stop
+=== 2026-11-27 00:10:25 k3-wan-eu-race-stop: exit 0, host drops 0
+=== 2026-11-27 00:10:25 k3-wan-eu-burst-start: testbed/attack.py start --mode burst
+=== 2026-11-27 00:10:26 k3-wan-eu-burst-start: exit 0, host drops 0
+=== 2026-11-27 00:10:26 k3-wan-eu-burst: testbed/attack.py race --rounds 20
+=== 2026-11-27 00:11:11 k3-wan-eu-burst: exit 0, host drops 0
+=== 2026-11-27 00:11:11 k3-wan-eu-burst-stop: testbed/attack.py stop
+=== 2026-11-27 00:11:11 k3-wan-eu-burst-stop: exit 0, host drops 0
+=== 2026-11-27 00:11:11 k3-wan-eu-restart-control: testbed/attack.py restart --rounds 20
+=== 2026-11-27 00:12:42 k3-wan-eu-restart-control: exit 0, host drops 0
+=== 2026-11-27 00:12:42 k3-wan-eu-persist-start: testbed/attack.py start --mode persist
+=== 2026-11-27 00:12:44 k3-wan-eu-persist-start: exit 0, host drops 0
+=== 2026-11-27 00:12:44 k3-wan-eu-persist: testbed/attack.py restart --rounds 20
+=== 2026-11-27 00:14:15 k3-wan-eu-persist: exit 0, host drops 0
+=== 2026-11-27 00:14:15 k3-wan-eu-persist-stop: testbed/attack.py stop
+=== 2026-11-27 00:14:15 k3-wan-eu-persist-stop: exit 0, host drops 0
+=== 2026-11-27 00:14:15 k3-wan-eu-successor-start: testbed/attack.py start --mode successor
+=== 2026-11-27 00:14:16 k3-wan-eu-successor-start: exit 0, host drops 0
+=== 2026-11-27 00:14:16 k3-wan-eu-successor: testbed/attack.py restart --rounds 20 --no-crash
+=== 2026-11-27 00:15:36 k3-wan-eu-successor: exit 0, host drops 0
+=== 2026-11-27 00:15:36 k3-wan-eu-successor-stop: testbed/attack.py stop
+=== 2026-11-27 00:15:36 k3-wan-eu-successor-stop: exit 0, host drops 0
+=== 2026-11-27 00:15:36 k3-wan-eu-down: testbed/testbed.py down
+=== 2026-11-27 00:15:37 k3-wan-eu-down: exit 0, host drops 0
+=== 2026-11-27 00:15:37 k3-wan-atlantic-up: up wan-atlantic 10 3 0
+=== 2026-11-27 00:15:41 k3-wan-atlantic-up: exit 0, host drops 0
+=== 2026-11-27 00:15:41 k3-wan-atlantic-race-start: testbed/attack.py start --mode race
+=== 2026-11-27 00:15:43 k3-wan-atlantic-race-start: exit 0, host drops 0
+=== 2026-11-27 00:15:43 k3-wan-atlantic-race: testbed/attack.py race --rounds 20
+=== 2026-11-27 00:16:40 k3-wan-atlantic-race: exit 0, host drops 0
+=== 2026-11-27 00:16:40 k3-wan-atlantic-race-stop: testbed/attack.py stop
+=== 2026-11-27 00:16:41 k3-wan-atlantic-race-stop: exit 0, host drops 0
+=== 2026-11-27 00:16:41 k3-wan-atlantic-down: testbed/testbed.py down
+=== 2026-11-27 00:16:41 k3-wan-atlantic-down: exit 0, host drops 0
+=== 2026-11-27 00:16:42 k20-wan-eu-up: up wan-eu 127 20 0
+=== 2026-11-27 00:17:03 k20-wan-eu-up: exit 0, host drops 0
+=== 2026-11-27 00:17:03 k20-wan-eu-race-start: testbed/attack.py start --mode race
+=== 2026-11-27 00:17:05 k20-wan-eu-race-start: exit 0, host drops 0
+=== 2026-11-27 00:17:05 k20-wan-eu-race: testbed/attack.py race --rounds 20
+=== 2026-11-27 00:18:18 k20-wan-eu-race: exit 0, host drops 0
+=== 2026-11-27 00:18:18 k20-wan-eu-race-stop: testbed/attack.py stop
+=== 2026-11-27 00:18:18 k20-wan-eu-race-stop: exit 0, host drops 0
+=== 2026-11-27 00:18:18 k20-wan-eu-burst-start: testbed/attack.py start --mode burst
+=== 2026-11-27 00:18:20 k20-wan-eu-burst-start: exit 0, host drops 0
+=== 2026-11-27 00:18:20 k20-wan-eu-burst: testbed/attack.py race --rounds 20
+=== 2026-11-27 00:19:34 k20-wan-eu-burst: exit 0, host drops 0
+=== 2026-11-27 00:19:34 k20-wan-eu-burst-stop: testbed/attack.py stop
+=== 2026-11-27 00:19:34 k20-wan-eu-burst-stop: exit 0, host drops 0
+=== 2026-11-27 00:19:34 k20-wan-eu-restart-control: testbed/attack.py restart --rounds 20
+=== 2026-11-27 00:21:54 k20-wan-eu-restart-control: exit 0, host drops 0
+=== 2026-11-27 00:21:54 k20-wan-eu-persist-start: testbed/attack.py start --mode persist
+=== 2026-11-27 00:21:55 k20-wan-eu-persist-start: exit 0, host drops 0
+=== 2026-11-27 00:21:55 k20-wan-eu-persist: testbed/attack.py restart --rounds 20
+=== 2026-11-27 00:24:39 k20-wan-eu-persist: exit 0, host drops 0
+=== 2026-11-27 00:24:39 k20-wan-eu-persist-stop: testbed/attack.py stop
+=== 2026-11-27 00:24:39 k20-wan-eu-persist-stop: exit 0, host drops 0
+=== 2026-11-27 00:24:40 k20-wan-eu-successor-start: testbed/attack.py start --mode successor
+=== 2026-11-27 00:24:41 k20-wan-eu-successor-start: exit 0, host drops 0
+=== 2026-11-27 00:24:41 k20-wan-eu-successor: testbed/attack.py restart --rounds 20 --no-crash
+=== 2026-11-27 00:26:49 k20-wan-eu-successor: exit 0, host drops 0
+=== 2026-11-27 00:26:49 k20-wan-eu-successor-stop: testbed/attack.py stop
+=== 2026-11-27 00:26:49 k20-wan-eu-successor-stop: exit 0, host drops 0
+=== 2026-11-27 00:26:49 k20-wan-eu-liars0: testbed/measure.py update --rounds 20 --restart 1 --counters --liars 0
+=== 2026-11-27 00:28:57 k20-wan-eu-liars0: exit 0, host drops 0
+=== 2026-11-27 00:28:57 k20-wan-eu-liars1: testbed/measure.py update --rounds 20 --restart 1 --counters --liars 1
+=== 2026-11-27 00:31:08 k20-wan-eu-liars1: exit 0, host drops 0
+=== 2026-11-27 00:31:08 k20-wan-eu-liars12: testbed/measure.py update --rounds 20 --restart 1 --counters --liars 12
+=== 2026-11-27 00:33:49 k20-wan-eu-liars12: exit 0, host drops 0
+=== 2026-11-27 00:33:49 k20-wan-eu-liars13: testbed/measure.py update --rounds 20 --restart 1 --counters --liars 13
+=== 2026-11-27 00:36:33 k20-wan-eu-liars13: exit 0, host drops 0
+=== 2026-11-27 00:36:33 k20-wan-eu-liars18: testbed/measure.py update --rounds 20 --restart 1 --counters --liars 18
+=== 2026-11-27 00:39:30 k20-wan-eu-liars18: exit 0, host drops 0
+=== 2026-11-27 00:39:30 k20-wan-eu-spoof-guessed-start: testbed/attack.py start --mode spoof --spoof-ids guessed
+=== 2026-11-27 00:39:31 k20-wan-eu-spoof-guessed-start: exit 0, host drops 0
+=== 2026-11-27 00:39:31 k20-wan-eu-spoof-guessed: testbed/measure.py update --rounds 20 --restart 1 --counters
+=== 2026-11-27 00:41:40 k20-wan-eu-spoof-guessed: exit 0, host drops 0
+=== 2026-11-27 00:41:40 k20-wan-eu-spoof-guessed-stop: testbed/attack.py stop
+=== 2026-11-27 00:41:40 k20-wan-eu-spoof-guessed-stop: exit 0, host drops 0
+=== 2026-11-27 00:41:40 k20-wan-eu-spoof-observed-start: testbed/attack.py start --mode spoof --spoof-ids observed
+=== 2026-11-27 00:41:41 k20-wan-eu-spoof-observed-start: exit 0, host drops 0
+=== 2026-11-27 00:41:42 k20-wan-eu-spoof-observed: testbed/measure.py update --rounds 20 --restart 1 --counters
+=== 2026-11-27 00:43:51 k20-wan-eu-spoof-observed: exit 0, host drops 0
+=== 2026-11-27 00:43:51 k20-wan-eu-spoof-observed-stop: testbed/attack.py stop
+=== 2026-11-27 00:43:51 k20-wan-eu-spoof-observed-stop: exit 0, host drops 0
+=== 2026-11-27 00:43:51 k20-wan-eu-churn-liars0: testbed/measure.py churn --duration 600 --liars 0
+=== 2026-11-27 00:53:52 k20-wan-eu-churn-liars0: exit 0, host drops 0
+=== 2026-11-27 00:53:52 k20-wan-eu-churn-liars1: testbed/measure.py churn --duration 600 --liars 1
+=== 2026-11-27 01:03:53 k20-wan-eu-churn-liars1: exit 0, host drops 0
+=== 2026-11-27 01:03:53 k20-wan-eu-churn-liars13: testbed/measure.py churn --duration 600 --liars 13
+=== 2026-11-27 01:13:56 k20-wan-eu-churn-liars13: exit 0, host drops 0
+=== 2026-11-27 01:13:56 k20-wan-eu-down: testbed/testbed.py down
+=== 2026-11-27 01:14:12 k20-wan-eu-down: exit 0, host drops 0
+=== 2026-11-27 01:14:12 sync-wan-eu-up: up wan-eu 127 20 0
+=== 2026-11-27 01:14:38 sync-wan-eu-up: exit 0, host drops 0
+=== 2026-11-27 01:14:38 sync-wan-eu-liars0: testbed/measure.py sync --rounds 20 --liars 0 --counters
+=== 2026-11-27 01:16:17 sync-wan-eu-liars0: exit 0, host drops 0
+=== 2026-11-27 01:16:17 sync-wan-eu-liars1: testbed/measure.py sync --rounds 20 --liars 1 --counters
+=== 2026-11-27 01:18:14 sync-wan-eu-liars1: exit 0, host drops 0
+=== 2026-11-27 01:18:14 sync-wan-eu-liars5: testbed/measure.py sync --rounds 20 --liars 5 --counters
+=== 2026-11-27 01:20:21 sync-wan-eu-liars5: exit 0, host drops 0
+=== 2026-11-27 01:20:21 sync-wan-eu-liars10: testbed/measure.py sync --rounds 20 --liars 10 --counters
+=== 2026-11-27 01:22:45 sync-wan-eu-liars10: exit 0, host drops 0
+=== 2026-11-27 01:22:45 sync-wan-eu-liars19: testbed/measure.py sync --rounds 20 --liars 19 --counters
+=== 2026-11-27 01:32:54 sync-wan-eu-liars19: exit 0, host drops 0
+=== 2026-11-27 01:32:54 sync-wan-eu-down: testbed/testbed.py down
+=== 2026-11-27 01:33:02 sync-wan-eu-down: exit 0, host drops 0
+=== 2026-11-27 01:33:02 sync-k3-wan-eu-up: up wan-eu 10 3 0
+=== 2026-11-27 01:33:04 sync-k3-wan-eu-up: exit 0, host drops 0
+=== 2026-11-27 01:33:04 sync-k3-wan-eu-liars0: testbed/measure.py sync --rounds 20 --liars 0 --counters
+=== 2026-11-27 01:33:50 sync-k3-wan-eu-liars0: exit 0, host drops 0
+=== 2026-11-27 01:33:50 sync-k3-wan-eu-liars2: testbed/measure.py sync --rounds 20 --liars 2 --counters
+=== 2026-11-27 01:38:22 sync-k3-wan-eu-liars2: exit 0, host drops 0
+=== 2026-11-27 01:38:22 sync-k3-wan-eu-down: testbed/testbed.py down
+=== 2026-11-27 01:38:23 sync-k3-wan-eu-down: exit 0, host drops 0
+=== 2026-11-27 01:38:23 outage-wan-eu-up: up wan-eu 127 20 0
+=== 2026-11-27 01:38:45 outage-wan-eu-up: exit 0, host drops 0
+=== 2026-11-27 01:38:45 outage-wan-eu-outage: testbed/measure.py outage --lost 4 7 8 12 16 --rounds 5 --owner-returns
+=== 2026-11-27 01:48:17 outage-wan-eu-outage: exit 0, host drops 0
+=== 2026-11-27 01:48:17 outage-wan-eu-down: testbed/testbed.py down
+=== 2026-11-27 01:48:25 outage-wan-eu-down: exit 0, host drops 0
+=== 2026-11-27 01:48:25 reads-wan-eu-up: up wan-eu 130 20 0
+=== 2026-11-27 01:48:47 reads-wan-eu-up: exit 0, host drops 0
+=== 2026-11-27 01:48:47 reads-wan-eu-attacker-start: testbed/attack.py start --mode persist --period 1000 --did-ttl 60
+=== 2026-11-27 01:48:49 reads-wan-eu-attacker-start: exit 0, host drops 0
+=== 2026-11-27 01:48:49 reads-wan-eu-outage-reads: testbed/measure.py outage --lost 8 12 16 20 --rounds 5 --reads --joiners 3 --owner-returns
+=== 2026-11-27 02:03:27 reads-wan-eu-outage-reads: exit 0, host drops 387
+=== 2026-11-27 02:03:27 reads-wan-eu-attacker-log: testbed/attack.py logs
+=== 2026-11-27 02:03:29 reads-wan-eu-attacker-log: exit 0, host drops 0
+=== 2026-11-27 02:03:29 reads-wan-eu-attacker-stop: testbed/attack.py stop
+=== 2026-11-27 02:03:29 reads-wan-eu-attacker-stop: exit 0, host drops 0
+=== 2026-11-27 02:03:29 reads-wan-eu-down: testbed/testbed.py down
+=== 2026-11-27 02:03:38 reads-wan-eu-down: exit 0, host drops 0
+=== 2026-11-27 02:03:38 data-wan-eu-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-eu --data-dir --image auth-kademlia-testbed:adr0007 --no-build
+=== 2026-11-27 02:04:00 data-wan-eu-up: exit 0, host drops 0
+=== 2026-11-27 02:04:00 data-wan-eu-restart-control: testbed/attack.py restart --rounds 20
+=== 2026-11-27 02:06:20 data-wan-eu-restart-control: exit 0, host drops 0
+=== 2026-11-27 02:06:20 data-wan-eu-persist-start: testbed/attack.py start --mode persist
+=== 2026-11-27 02:06:21 data-wan-eu-persist-start: exit 0, host drops 0
+=== 2026-11-27 02:06:21 data-wan-eu-persist: testbed/attack.py restart --rounds 20
+=== 2026-11-27 02:08:55 data-wan-eu-persist: exit 0, host drops 0
+=== 2026-11-27 02:08:55 data-wan-eu-persist-stop: testbed/attack.py stop
+=== 2026-11-27 02:08:55 data-wan-eu-persist-stop: exit 0, host drops 0
+=== 2026-11-27 02:08:55 data-wan-eu-update: testbed/measure.py update --rounds 20 --restart 1
+=== 2026-11-27 02:10:08 data-wan-eu-update: exit 0, host drops 0
+=== 2026-11-27 02:10:08 data-wan-eu-churn: testbed/measure.py churn --duration 600 --liars 0
+=== 2026-11-27 02:20:09 data-wan-eu-churn: exit 0, host drops 0
+=== 2026-11-27 02:20:09 data-wan-eu-outage: testbed/measure.py outage --lost 4 8 12 16 20 --rounds 5 --owner-returns
+=== 2026-11-27 02:27:38 data-wan-eu-outage: exit 0, host drops 0
+=== 2026-11-27 02:27:39 data-wan-eu-down: testbed/testbed.py down
+=== 2026-11-27 02:27:47 data-wan-eu-down: exit 0, host drops 0
+=== 2026-11-27 02:27:47 done

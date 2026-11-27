@@ -1,0 +1,31 @@
+publish: 20 rounds, owner node-1, 127 nodes, k=20, profile wan-atlantic, image auth-kademlia-testbed:adr0007
+round  outcome      publish  first read  reads after
+    1  complete    437.1 ms    312.8 ms  126/126
+    2  complete    436.0 ms    303.8 ms  126/126
+    3  complete    435.1 ms    364.5 ms  126/126
+    4  complete    402.6 ms    294.8 ms  126/126
+    5  complete    292.4 ms    301.7 ms  126/126
+    6  complete    440.3 ms    354.8 ms  126/126
+    7  complete    435.4 ms    303.1 ms  126/126
+    8  complete    434.3 ms    304.1 ms  126/126
+    9  complete    445.7 ms    302.7 ms  126/126
+   10  complete    432.6 ms    301.5 ms  126/126
+   11  complete    295.0 ms    294.7 ms  126/126
+   12  complete    293.5 ms    309.3 ms  126/126
+   13  complete    400.3 ms    293.6 ms  126/126
+   14  complete    435.6 ms    308.0 ms  126/126
+   15  complete    399.8 ms    291.8 ms  126/126
+   16  complete    400.4 ms    308.2 ms  126/126
+   17  complete    293.7 ms    293.4 ms  126/126
+   18  complete    437.6 ms    295.4 ms  126/126
+   19  complete    399.0 ms    236.3 ms  126/126
+   20  complete    435.8 ms    291.6 ms  126/126
+
+summary
+  outcomes: complete 20
+  publication time: median 433.5 ms, p95 440.3 ms, max 445.7 ms (n=20)
+  readable by the first watcher, from the start of the publication: median 302.2 ms, p95 354.8 ms, max 364.5 ms (n=20)
+  watchers that found it within 10000 ms: 60/60
+  reads by every other node right after the publication: 2520/2520 found
+  remote read time: median 72.5 ms, p95 215.4 ms, max 291.8 ms (n=2123)
+  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/publish-wan-atlantic-20261126-235710.json

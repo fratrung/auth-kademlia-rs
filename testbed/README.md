@@ -417,6 +417,16 @@ testbed/attack.py start --mode persist --period 500 --did-ttl 120
 testbed/measure.py outage --lost 8 12 16 20 --rounds 5 --reads --joiners 3 [--owner-returns]
 ```
 
+`--reads` adds what readers get at that moment: every node but the owner
+reads the DID once while the owner is offline, after the holders'
+republication, and once more after the owner's return. `--joiners N` keeps the
+last `N` nodes of the network out of it (stopped, so they send `Leave`) and
+has them join at that same moment, with an empty routing table: each reads
+the DID once its bootstrap from the seeds is done, then leaves again. A read
+is counted as the current version, an older one, another record (signed by a
+key of no version of the DID: a forgery) or nothing. With the persistent
+attacker running, forged records are sent to every node throughout.
+
 ```
 testbed/measure.py sync --rounds 20 [--liars 5] [--counters]
 ```
@@ -432,15 +442,17 @@ takes to hold the current position (it polls its storage every 100 ms, up
 to `--wait`, 35 s, beyond the 30 s of a synchronization), and how many
 records it holds then: a made-up key is never shown, so never stored.
 
-`--reads` adds what readers get at that moment: every node but the owner
-reads the DID once while the owner is offline, after the holders'
-republication, and once more after the owner's return. `--joiners N` keeps the
-last `N` nodes of the network out of it (stopped, so they send `Leave`) and
-has them join at that same moment, with an empty routing table: each reads
-the DID once its bootstrap from the seeds is done, then leaves again. A read
-is counted as the current version, an older one, another record (signed by a
-key of no version of the DID: a forgery) or nothing. With the persistent
-attacker running, forged records are sent to every node throughout.
+Measured on 2026-11-26 before `9faef5c`, 10 nodes, `k` = 3, LAN, an image
+of the working tree: a replica restarted empty among honest neighbours
+stayed without its record in 1 of 3 restarts (`attack.py restart`), since
+with `k` = 3 it asked only its 3 closest nodes; with 2 liars in `ListKeys`
+2 of 5 restarts stayed empty, the liars being the only other replicas, and
+each restart sent about 2,430 `FindValue`, about 1,200 per liar, one for
+each key it made up. `9faef5c` asks at least 10 nodes, and fetches nothing
+more from a neighbour that has twice answered that it does not hold a key
+it listed. The campaign of `experiments/2026-11-26-adr0007/` ran after it
+(`EXPERIMENTS.md`, S1).
+
 
 The results below come before two changes to the check: the DID binding is
 checked before asking the network (`e383d17`), and a replica asks all the
@@ -538,6 +550,22 @@ where it applies, with `main` before both; their raw data is in
 | L2. Owner offline, replicas lost | How the record recovers when several replicas lose their copy at once while the owner is offline | `measure.py outage`, `ctl NODE push` | The holders refill every empty replica down to 4 holders left (25 of 25 rounds); the owner's return restores the rest | L2 | `outage-wan-eu-outage` |
 | L3. Readers in the worst case | What a reader gets, the owner's record, a forgery or nothing, with the owner offline, replicas lost and a persistent attacker; a node in the network all along and a node that joins at that moment | `measure.py outage --reads --joiners 3`, `attack.py start --mode persist` | No forged record stored or read; every first publication complete; while a holder remains readers get the owner's record, with none left nothing until the owner returns | L3 | `reads-wan-eu-*` |
 | D1. Crashes with records on disk | A2, E4, L1 and L2 with every node keeping its records on disk | `up --data-dir`, the modes above | A restarted replica holds its record 20 of 20 times, also under attack; no copy lost in churn or with all 20 replicas crashed at once. The first run found restarted replicas giving the position before to nodes outside the `k` closest (461 of 2520 reads); with the fix 2520 of 2520 | D1 | `data-dir/` |
+
+**ADR 0007** (a node asks its neighbours for its records when it starts):
+the same experiments on `9faef5c`, and S1, run on 2026-11-26; raw data in
+`experiments/2026-11-26-adr0007/`, whose step names begin `adr0007-` where
+the table above has `adr0006-`. What changed:
+
+| Experiment | Result on ADR 0007 | Details | Raw data (`experiments/2026-11-26-adr0007/`) |
+|---|---|---|---|
+| E1, E2 | As on ADR 0006; 100 of 100 publications `complete` | E1, E2 | `adr0007-*-e1`, `adr0007-*-e2` |
+| E3, E4 | The restarted replica had taken the position before when the rotation came: no check at it; rotation 46 ms in WAN Europe, 219 ms across the Atlantic, half of ADR 0006; 166 KiB | E3, E4 | `adr0007-*-update*` |
+| A1, A4, A5 | No forged record, liars and spoofed answers blocked nothing; the restarted replica was no longer empty (0/20), so the check of a later position did not run: its results under attack are those of ADR 0006 | A1, A4, A5 | `k3-*`, `k20-wan-eu-*` |
+| A2 | The restarted replica holds the owner's record 20 of 20 times (0 of 20 on ADR 0006) | A2 | `*-restart-control`, `*-persist` |
+| L1 | 20 copies in the median (19 to 20) with 0, 1 or 13 liars | L1 | `k20-wan-eu-churn-liars*` |
+| L2, L3 | The lost replicas refill themselves before any republication; readers get exactly what they got on ADR 0006 | L2, L3 | `outage-wan-eu-*`, `reads-wan-eu-*` |
+| D1 | As on ADR 0006 with the fix | D1 | `data-wan-eu-*` |
+| S1. Synchronization at start (new, `measure.py sync --liars N`) | A replica restarted empty holds its records again in 65 ms in WAN Europe, for 47 KiB; no wrong record in 140 rounds with neighbours lying in `ListKeys`; a liar adds about 0.9 s; neighbours all lying keep it empty (13 of 20 with 19 liars), and with `k` = 3 a node that knows few nodes after its join missed an honest replica in 2 of 20 | S1 | `sync-*` |
 
 **Earlier builds**, 2026-11-03 and 2026-11-04, while the check of empty
 replicas, the resends of lost requests and the futurelock fix were developed:

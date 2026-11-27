@@ -1,0 +1,51 @@
+publish: 40 rounds, owner node-1, 127 nodes, k=20, profile wan-eu, image auth-kademlia-testbed:adr0007
+round  outcome      publish  first read  reads after
+    1  complete    578.0 ms     69.6 ms  126/126
+    2  complete    163.0 ms     61.6 ms  126/126
+    3  complete   1080.3 ms    565.3 ms  126/126
+    4  complete    170.4 ms     68.6 ms  126/126
+    5  complete    592.7 ms     45.6 ms  126/126
+    6  complete    200.0 ms    113.4 ms  126/126
+    7  complete   1148.6 ms     65.5 ms  126/126
+    8  complete    132.8 ms     63.1 ms  126/126
+    9  complete    150.3 ms     70.3 ms  126/126
+   10  complete    621.2 ms     68.3 ms  126/126
+   11  complete    150.7 ms     62.9 ms  126/126
+   12  complete    623.8 ms     63.6 ms  126/126
+   13  complete    148.7 ms     71.1 ms  126/126
+   14  complete    152.9 ms     73.4 ms  126/126
+   15  complete    155.9 ms     71.9 ms  126/126
+   16  complete    172.2 ms     49.6 ms  126/126
+   17  complete    128.6 ms     74.7 ms  126/126
+   18  complete    155.2 ms     64.5 ms  126/126
+   19  complete    106.3 ms     63.5 ms  126/126
+   20  complete    562.1 ms     72.1 ms  126/126
+   21  complete    156.4 ms     68.9 ms  126/126
+   22  complete    148.3 ms     64.3 ms  126/126
+   23  complete    130.9 ms     70.3 ms  126/126
+   24  complete    182.7 ms     68.8 ms  126/126
+   25  complete    152.9 ms     49.6 ms  126/126
+   26  complete    165.5 ms     58.0 ms  126/126
+   27  complete    198.6 ms    116.4 ms  126/126
+   28  complete   1561.7 ms     72.2 ms  126/126
+   29  complete    131.0 ms     71.1 ms  126/126
+   30  complete    578.1 ms     66.0 ms  126/126
+   31  complete    139.0 ms     47.4 ms  126/126
+   32  complete    134.3 ms     70.6 ms  126/126
+   33  complete    130.4 ms     78.5 ms  126/126
+   34  complete    125.5 ms     63.2 ms  126/126
+   35  complete    119.8 ms     64.4 ms  126/126
+   36  complete    122.6 ms    109.8 ms  126/126
+   37  complete    103.9 ms     60.6 ms  126/126
+   38  complete    164.6 ms     90.8 ms  126/126
+   39  complete    215.6 ms    107.5 ms  126/126
+   40  complete    622.3 ms     63.0 ms  126/126
+
+summary
+  outcomes: complete 40
+  publication time: median 156.2 ms, p95 1080.3 ms, max 1561.7 ms (n=40)
+  readable by the first watcher, from the start of the publication: median 68.7 ms, p95 113.4 ms, max 565.3 ms (n=40)
+  watchers that found it within 10000 ms: 120/120
+  reads by every other node right after the publication: 5040/5040 found
+  remote read time: median 15.8 ms, p95 44.6 ms, max 548.5 ms (n=4248)
+  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/publish-wan-eu-20261127-000201.json

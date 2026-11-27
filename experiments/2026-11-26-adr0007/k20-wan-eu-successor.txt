@@ -1,0 +1,33 @@
+restart: 20 rounds, owner node-1, 127 nodes, k=20, profile wan-eu, image auth-kademlia-testbed:adr0007
+round  victim   publish    after     forged copies  forged reads
+    1  node-4   complete   owner     0/126          0/3
+    2  node-10  complete   owner     0/126          0/3
+    3  node-19  complete   owner     0/126          0/3
+    4  node-25  complete   owner     0/126          0/3
+    5  node-28  complete   owner     0/126          0/3
+    6  node-56  complete   owner     0/126          0/3
+    7  node-37  complete   owner     0/126          0/3
+    8  node-33  complete   owner     0/126          0/3
+    9  node-72  complete   owner     0/126          0/3
+   10  node-78  complete   owner     0/126          0/3
+   11  node-66  complete   owner     0/126          0/3
+   12  node-70  complete   owner     0/126          0/3
+   13  node-84  complete   owner     0/126          0/3
+   14  node-64  complete   owner     0/126          0/3
+   15  node-76  complete   owner     0/126          0/3
+   16  node-95  complete   owner     0/126          0/3
+   17  node-117 complete   owner     0/126          0/3
+   18  node-106 complete   owner     0/126          0/3
+   19  node-108 complete   owner     0/126          0/3
+   20  node-126 complete   owner     0/126          0/3
+
+summary
+  restarted replica holds owner: 20/20
+  restarted replica holds attacker: 0/20
+  restarted replica holds empty: 0/20
+  owner's publication: complete 20
+  nodes holding a forged record: 0/2520 (all nodes but the owner, every round)
+  plain reads returning the forged record: 0/60
+  attacker: 339 attacks, sent 1.1 ms (median) after seeing the request
+  attacker's answers: Some(InvalidRecord) 339
+  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/restart-wan-eu-20261127-002649.json

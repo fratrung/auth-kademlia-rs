@@ -1,0 +1,69 @@
+publish: 40 rounds, owner node-1, 127 nodes, k=20, profile wan-eu, image auth-kademlia-testbed:adr0007
+round  outcome      publish  first read  reads after
+    1  complete    154.7 ms       never  126/126
+    2  complete    210.3 ms       never  126/126
+    3  complete    158.1 ms       never  126/126
+    4  complete    166.1 ms       never  126/126
+    5  complete   1119.6 ms       never  126/126
+    6  complete    183.8 ms       never  126/126
+    7  complete    207.1 ms       never  126/126
+    8  complete    190.8 ms       never  126/126
+    9  complete   1208.3 ms       never  126/126
+   10  complete    192.2 ms       never  126/126
+   11  complete    133.2 ms       never  126/126
+   12  complete    192.1 ms       never  126/126
+   13  complete    142.5 ms       never  126/126
+   14  complete    193.5 ms       never  126/126
+   15  complete    125.7 ms       never  126/126
+   16  complete    146.6 ms       never  126/126
+   17  complete    141.3 ms       never  126/126
+   18  complete    121.3 ms       never  126/126
+   19  complete    162.2 ms       never  126/126
+   20  complete    175.2 ms       never  126/126
+   21  complete    123.3 ms       never  126/126
+   22  complete    187.3 ms       never  126/126
+   23  complete    132.0 ms       never  126/126
+   24  complete   1219.1 ms       never  126/126
+   25  complete    123.8 ms       never  126/126
+   26  complete    148.2 ms       never  126/126
+   27  complete    131.4 ms       never  126/126
+   28  complete    145.6 ms       never  126/126
+   29  complete    129.0 ms       never  126/126
+   30  complete    228.9 ms       never  126/126
+   31  complete    145.4 ms       never  126/126
+   32  complete    177.0 ms       never  126/126
+   33  complete   1097.8 ms       never  126/126
+   34  complete   1199.5 ms       never  126/126
+   35  complete    136.6 ms       never  126/126
+   36  complete    144.9 ms       never  126/126
+   37  complete    185.2 ms       never  126/126
+   38  complete    141.9 ms       never  126/126
+   39  complete    209.0 ms       never  126/126
+   40  complete    121.0 ms       never  126/126
+
+summary
+  outcomes: complete 40
+  publication time: median 160.1 ms, p95 1199.5 ms, max 1219.1 ms (n=40)
+  readable by the first watcher, from the start of the publication: no samples
+  watchers that found it within 10000 ms: 0/0
+  reads by every other node right after the publication: 5040/5040 found
+  remote read time: median 16.4 ms, p95 31.3 ms, max 1083.4 ms (n=4244)
+  sent by all nodes per publication (median of 40): 639.2 KiB, 1018 datagrams
+    FindHash             33.6 KiB    405 datagrams
+    FindHashHit           1.1 KiB     18 datagrams
+    FindNode              1.7 KiB     20 datagrams
+    FindNodeResult       22.2 KiB     20 datagrams
+    FindValueNodes      434.0 KiB    391 datagrams
+    Received              0.4 KiB     20 datagrams
+    Store               147.2 KiB    126 datagrams
+    StoreResult           0.5 KiB     20 datagrams
+  resends in all rounds: 611 to measured peers, 1 to peers never measured
+  checks in all rounds: accepted 796, accepted_with_silence 0, superseded 0, unshown_claims 0, nobody_to_ask 0, invalid 0
+  check lookups by rounds: 1: 780, 2: 16, 3: 0, 4: 0, 5+: 0
+  check lookups by duration: <=25 ms: 256, <=50 ms: 321, <=100 ms: 202, <=200 ms: 13, <=2000 ms: 4
+  check lookup mean duration: 45.9 ms
+  sent by all nodes per remote read (mean of 4244; local reads send nothing): 20.4 KiB, 20.4 datagrams
+    FindValue            0.25 KiB    3.0 datagrams
+    FindValueHit        20.05 KiB   17.3 datagrams
+    FindValueNodes       0.11 KiB    0.1 datagrams
+  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/publish-wan-eu-20261127-000738.json

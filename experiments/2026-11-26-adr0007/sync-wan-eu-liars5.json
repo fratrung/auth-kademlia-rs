@@ -1,0 +1,2009 @@
+{
+  "config": {
+    "nodes": 127,
+    "k": 20,
+    "alpha": 3,
+    "seeds": 3,
+    "subnet": "10.213",
+    "profile": "wan-eu",
+    "delay_ms": 6.8,
+    "jitter_ms": 0.0,
+    "loss_pct": 0.0,
+    "cpus": null,
+    "image": "auth-kademlia-testbed:adr0007",
+    "data_dir": false
+  },
+  "args": {
+    "command": "sync",
+    "owner": "node-1",
+    "rounds": 20,
+    "rotations": 1,
+    "liars": 5,
+    "counters": true,
+    "settle": 0.3,
+    "wait": 35,
+    "func": null
+  },
+  "rounds": [
+    {
+      "did": "did:iiot:rbFe5l_SrUfuTw1AWdhVd9C_KFu8ogQnaOxfx4ZpGkI",
+      "victim": "node-57",
+      "liars": [
+        "node-13",
+        "node-45",
+        "node-47",
+        "node-50",
+        "node-79"
+      ],
+      "versions": [
+        "293eb57fc1db",
+        "489b2d1f9e4e"
+      ],
+      "holds": "current",
+      "refilled_ms": 960.4000219987938,
+      "records_held": 5,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 22,
+            "bytes": 1870
+          },
+          "FindNodeResult": {
+            "datagrams": 22,
+            "bytes": 24943
+          },
+          "FindValueNodes": {
+            "datagrams": 6,
+            "bytes": 6792
+          },
+          "KeyList": {
+            "datagrams": 136,
+            "bytes": 181560
+          },
+          "ListKeys": {
+            "datagrams": 136,
+            "bytes": 11376
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 90,
+            "bytes": 107490
+          },
+          "FindValue": {
+            "datagrams": 21,
+            "bytes": 1785
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:H4l2myfJWSYUSFn9L6WtRhoHI_sUGst2j5XW3ltr-vo",
+      "victim": "node-72",
+      "liars": [
+        "node-49",
+        "node-84",
+        "node-91",
+        "node-83",
+        "node-36"
+      ],
+      "versions": [
+        "67f381757c2e",
+        "f7ee61ab5ab0"
+      ],
+      "holds": "current",
+      "refilled_ms": 956.6484770002717,
+      "records_held": 6,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26123
+          },
+          "FindValueNodes": {
+            "datagrams": 5,
+            "bytes": 5680
+          },
+          "KeyList": {
+            "datagrams": 136,
+            "bytes": 181704
+          },
+          "ListKeys": {
+            "datagrams": 136,
+            "bytes": 11376
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 108,
+            "bytes": 128988
+          },
+          "FindValue": {
+            "datagrams": 23,
+            "bytes": 1955
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:w03CZhgsTMb5gR3RlzBsalsTaM7GvvYDS0rR7pe9Zgs",
+      "victim": "node-95",
+      "liars": [
+        "node-8",
+        "node-59",
+        "node-9",
+        "node-89",
+        "node-115"
+      ],
+      "versions": [
+        "17de0954d1e9",
+        "dfbed79634bf"
+      ],
+      "holds": "current",
+      "refilled_ms": 963.61278400218,
+      "records_held": 15,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26055
+          },
+          "FindValueNodes": {
+            "datagrams": 7,
+            "bytes": 7943
+          },
+          "KeyList": {
+            "datagrams": 199,
+            "bytes": 274098
+          },
+          "ListKeys": {
+            "datagrams": 199,
+            "bytes": 16794
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 336,
+            "bytes": 401296
+          },
+          "FindValue": {
+            "datagrams": 63,
+            "bytes": 5355
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:mysFPbpMlzt6DmLJJ3C3Pi652oxcysN_oLkDwAtTqCY",
+      "victim": "node-43",
+      "liars": [
+        "node-44",
+        "node-28",
+        "node-81",
+        "node-5",
+        "node-12"
+      ],
+      "versions": [
+        "5311d387861c",
+        "d2cde206491b"
+      ],
+      "holds": "current",
+      "refilled_ms": 806.5639910018945,
+      "records_held": 7,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26187
+          },
+          "FindValueNodes": {
+            "datagrams": 3,
+            "bytes": 3417
+          },
+          "KeyList": {
+            "datagrams": 73,
+            "bytes": 93846
+          },
+          "ListKeys": {
+            "datagrams": 73,
+            "bytes": 5958
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 84,
+            "bytes": 100324
+          },
+          "FindValue": {
+            "datagrams": 17,
+            "bytes": 1445
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:GmUahdujrjD6aolGYzz6cZ3wBhF8FxwXeIMnQVOOSCQ",
+      "victim": "node-83",
+      "liars": [
+        "node-72",
+        "node-49",
+        "node-84",
+        "node-91",
+        "node-36"
+      ],
+      "versions": [
+        "12f6f7eb3b7b",
+        "f02f0670025a"
+      ],
+      "holds": "current",
+      "refilled_ms": 968.9541110019491,
+      "records_held": 7,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26123
+          },
+          "FindValueNodes": {
+            "datagrams": 6,
+            "bytes": 6816
+          },
+          "KeyList": {
+            "datagrams": 136,
+            "bytes": 182208
+          },
+          "ListKeys": {
+            "datagrams": 136,
+            "bytes": 11376
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 126,
+            "bytes": 150486
+          },
+          "FindValue": {
+            "datagrams": 27,
+            "bytes": 2295
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:K_s-Re4CgESsqs0b9Vi2Yo793fctuMTi5qGitZj8Q_s",
+      "victim": "node-103",
+      "liars": [
+        "node-39",
+        "node-86",
+        "node-38",
+        "node-117",
+        "node-23"
+      ],
+      "versions": [
+        "de96fe5df65a",
+        "bb6c2c47da64"
+      ],
+      "holds": "current",
+      "refilled_ms": 952.3450019987649,
+      "records_held": 7,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 22,
+            "bytes": 1870
+          },
+          "FindNodeResult": {
+            "datagrams": 22,
+            "bytes": 24984
+          },
+          "FindValueNodes": {
+            "datagrams": 10,
+            "bytes": 11378
+          },
+          "KeyList": {
+            "datagrams": 262,
+            "bytes": 360084
+          },
+          "ListKeys": {
+            "datagrams": 262,
+            "bytes": 22212
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 174,
+            "bytes": 207814
+          },
+          "FindValue": {
+            "datagrams": 39,
+            "bytes": 3315
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:0__z7WBZwnwBEOFUDT3tg8zy0Ka2BB_0WOwlkso-NTo",
+      "victim": "node-112",
+      "liars": [
+        "node-22",
+        "node-40",
+        "node-100",
+        "node-15",
+        "node-18"
+      ],
+      "versions": [
+        "cb35c0c3dbf9",
+        "e5f125ff4843"
+      ],
+      "holds": "current",
+      "refilled_ms": 978.9772949989128,
+      "records_held": 15,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26121
+          },
+          "FindValueNodes": {
+            "datagrams": 8,
+            "bytes": 9072
+          },
+          "KeyList": {
+            "datagrams": 199,
+            "bytes": 274026
+          },
+          "ListKeys": {
+            "datagrams": 199,
+            "bytes": 16794
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 342,
+            "bytes": 408462
+          },
+          "FindValue": {
+            "datagrams": 65,
+            "bytes": 5525
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:mVOUsVWgnFCOV0xAHQXfVUUe_3Beze2To1rO5KrYUo4",
+      "victim": "node-14",
+      "liars": [
+        "node-12",
+        "node-123",
+        "node-5",
+        "node-118",
+        "node-43"
+      ],
+      "versions": [
+        "a864f7096adb",
+        "ba2a5c3c113d"
+      ],
+      "holds": "current",
+      "refilled_ms": 967.4563100015803,
+      "records_held": 8,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26187
+          },
+          "FindValueNodes": {
+            "datagrams": 6,
+            "bytes": 6831
+          },
+          "KeyList": {
+            "datagrams": 136,
+            "bytes": 183288
+          },
+          "ListKeys": {
+            "datagrams": 136,
+            "bytes": 11376
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 144,
+            "bytes": 171984
+          },
+          "FindValue": {
+            "datagrams": 30,
+            "bytes": 2550
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:6jKFddZ5_kE8ypaMZbUJ-NSXaGPonzPFG4WRdAwkLAs",
+      "victim": "node-68",
+      "liars": [
+        "node-127",
+        "node-102",
+        "node-93",
+        "node-26",
+        "node-21"
+      ],
+      "versions": [
+        "02d6930b4560",
+        "0a91526ece78"
+      ],
+      "holds": "current",
+      "refilled_ms": 957.3459919993184,
+      "records_held": 10,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26098
+          },
+          "FindValueNodes": {
+            "datagrams": 9,
+            "bytes": 10212
+          },
+          "KeyList": {
+            "datagrams": 199,
+            "bytes": 272010
+          },
+          "ListKeys": {
+            "datagrams": 199,
+            "bytes": 16794
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 210,
+            "bytes": 250810
+          },
+          "FindValue": {
+            "datagrams": 44,
+            "bytes": 3740
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:XpvKT8dTIdqI52fEW2eEL2fxHBtaa3N9Nt2Y2bn_dbo",
+      "victim": "node-24",
+      "liars": [
+        "node-27",
+        "node-96",
+        "node-29",
+        "node-42",
+        "node-119"
+      ],
+      "versions": [
+        "09f408e82a10",
+        "3a4c1e351f71"
+      ],
+      "holds": "current",
+      "refilled_ms": 993.1180230014434,
+      "records_held": 6,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 22,
+            "bytes": 1870
+          },
+          "FindNodeResult": {
+            "datagrams": 22,
+            "bytes": 24962
+          },
+          "FindValueNodes": {
+            "datagrams": 9,
+            "bytes": 10200
+          },
+          "KeyList": {
+            "datagrams": 199,
+            "bytes": 270426
+          },
+          "ListKeys": {
+            "datagrams": 199,
+            "bytes": 16794
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 138,
+            "bytes": 164818
+          },
+          "FindValue": {
+            "datagrams": 32,
+            "bytes": 2720
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:QFjJPpAIIOsVLUwrbDT8i-e90u_AGEEb3scwB9ZjOPM",
+      "victim": "node-25",
+      "liars": [
+        "node-77",
+        "node-69",
+        "node-70",
+        "node-41",
+        "node-3"
+      ],
+      "versions": [
+        "c8b483bf9cc0",
+        "aae291ad8d46"
+      ],
+      "holds": "current",
+      "refilled_ms": 947.1761720014911,
+      "records_held": 7,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 22,
+            "bytes": 1870
+          },
+          "FindNodeResult": {
+            "datagrams": 22,
+            "bytes": 24904
+          },
+          "FindValueNodes": {
+            "datagrams": 3,
+            "bytes": 3399
+          },
+          "KeyList": {
+            "datagrams": 73,
+            "bytes": 93054
+          },
+          "ListKeys": {
+            "datagrams": 73,
+            "bytes": 5958
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 84,
+            "bytes": 100324
+          },
+          "FindValue": {
+            "datagrams": 17,
+            "bytes": 1445
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:DD0w39__d7mJ5JDVxeEWK1jTvyUpuHNzuAzlyBRwovA",
+      "victim": "node-99",
+      "liars": [
+        "node-126",
+        "node-56",
+        "node-121",
+        "node-78",
+        "node-36"
+      ],
+      "versions": [
+        "0f261d8d83ac",
+        "8db46d814eb6"
+      ],
+      "holds": "current",
+      "refilled_ms": 959.4113790008123,
+      "records_held": 9,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26119
+          },
+          "FindValueNodes": {
+            "datagrams": 9,
+            "bytes": 10227
+          },
+          "KeyList": {
+            "datagrams": 199,
+            "bytes": 272226
+          },
+          "ListKeys": {
+            "datagrams": 199,
+            "bytes": 16794
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 210,
+            "bytes": 250810
+          },
+          "FindValue": {
+            "datagrams": 44,
+            "bytes": 3740
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:O4ssx79Z8d1_uawxsAzRPyvQooWFpSpxZ67dBYJ_8vo",
+      "victim": "node-38",
+      "liars": [
+        "node-86",
+        "node-39",
+        "node-103",
+        "node-23",
+        "node-117"
+      ],
+      "versions": [
+        "5515000a44cd",
+        "158b750334bd"
+      ],
+      "holds": "current",
+      "refilled_ms": 949.1075890000502,
+      "records_held": 8,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 22,
+            "bytes": 1870
+          },
+          "FindNodeResult": {
+            "datagrams": 22,
+            "bytes": 24985
+          },
+          "FindValueNodes": {
+            "datagrams": 8,
+            "bytes": 9094
+          },
+          "KeyList": {
+            "datagrams": 199,
+            "bytes": 271362
+          },
+          "ListKeys": {
+            "datagrams": 199,
+            "bytes": 16794
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 168,
+            "bytes": 200648
+          },
+          "FindValue": {
+            "datagrams": 36,
+            "bytes": 3060
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:bSvOBoXO1hHRM0AoGZ6LWkG_IFmdV6wJZqaQ-ZM-UIY",
+      "victim": "node-80",
+      "liars": [
+        "node-33",
+        "node-19",
+        "node-88",
+        "node-52",
+        "node-10"
+      ],
+      "versions": [
+        "3e2d1c765e12",
+        "b709ae1a9400"
+      ],
+      "holds": "current",
+      "refilled_ms": 950.4097970020666,
+      "records_held": 9,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 22,
+            "bytes": 1870
+          },
+          "FindNodeResult": {
+            "datagrams": 22,
+            "bytes": 24921
+          },
+          "FindValueNodes": {
+            "datagrams": 8,
+            "bytes": 9064
+          },
+          "KeyList": {
+            "datagrams": 199,
+            "bytes": 270930
+          },
+          "ListKeys": {
+            "datagrams": 199,
+            "bytes": 16794
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 156,
+            "bytes": 186316
+          },
+          "FindValue": {
+            "datagrams": 34,
+            "bytes": 2890
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:3UVeyB5TVeuMInLL4c6q7hc9GGdD2oYYQfSp3o488PI",
+      "victim": "node-59",
+      "liars": [
+        "node-9",
+        "node-8",
+        "node-95",
+        "node-122",
+        "node-85"
+      ],
+      "versions": [
+        "e92733cecd77",
+        "eb6006e9160f"
+      ],
+      "holds": "current",
+      "refilled_ms": 1141.8089379985759,
+      "records_held": 17,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26078
+          },
+          "FindValueNodes": {
+            "datagrams": 7,
+            "bytes": 7947
+          },
+          "KeyList": {
+            "datagrams": 199,
+            "bytes": 275178
+          },
+          "ListKeys": {
+            "datagrams": 199,
+            "bytes": 16794
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 408,
+            "bytes": 487288
+          },
+          "FindValue": {
+            "datagrams": 75,
+            "bytes": 6375
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:mb8LgiqNqTryHpR7NGYZKzfouRZrGOu_Z2p_HWDqW44",
+      "victim": "node-104",
+      "liars": [
+        "node-114",
+        "node-11",
+        "node-30",
+        "node-108",
+        "node-94"
+      ],
+      "versions": [
+        "6f8d712270ee",
+        "5fa9bd5707e2"
+      ],
+      "holds": "current",
+      "refilled_ms": 956.0999710010947,
+      "records_held": 12,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26168
+          },
+          "FindValueNodes": {
+            "datagrams": 8,
+            "bytes": 9059
+          },
+          "KeyList": {
+            "datagrams": 199,
+            "bytes": 272730
+          },
+          "ListKeys": {
+            "datagrams": 199,
+            "bytes": 16794
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 264,
+            "bytes": 315304
+          },
+          "FindValue": {
+            "datagrams": 52,
+            "bytes": 4420
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:PO503ocVSiL_rKoA2eDKCZHDReyRiFmZQ3uvF0_KNBc",
+      "victim": "node-83",
+      "liars": [
+        "node-72",
+        "node-49",
+        "node-84",
+        "node-91",
+        "node-36"
+      ],
+      "versions": [
+        "7501a2dcd0ab",
+        "5bfc2b2a504d"
+      ],
+      "holds": "current",
+      "refilled_ms": 977.0895980000205,
+      "records_held": 9,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26124
+          },
+          "FindValueNodes": {
+            "datagrams": 5,
+            "bytes": 5682
+          },
+          "KeyList": {
+            "datagrams": 136,
+            "bytes": 182784
+          },
+          "ListKeys": {
+            "datagrams": 136,
+            "bytes": 11376
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 156,
+            "bytes": 186316
+          },
+          "FindValue": {
+            "datagrams": 31,
+            "bytes": 2635
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:rNPZ56zvoYUQ3hnxW5AljXqcy9oE6Idk1R9h9p0f8Xs",
+      "victim": "node-107",
+      "liars": [
+        "node-111",
+        "node-108",
+        "node-94",
+        "node-11",
+        "node-30"
+      ],
+      "versions": [
+        "49886a8d3fe9",
+        "2a43dd8157a8"
+      ],
+      "holds": "current",
+      "refilled_ms": 997.109542000544,
+      "records_held": 15,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26160
+          },
+          "FindValueNodes": {
+            "datagrams": 8,
+            "bytes": 9059
+          },
+          "KeyList": {
+            "datagrams": 199,
+            "bytes": 272586
+          },
+          "ListKeys": {
+            "datagrams": 199,
+            "bytes": 16794
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 294,
+            "bytes": 351134
+          },
+          "FindValue": {
+            "datagrams": 57,
+            "bytes": 4845
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:swW71XMmUX3-SZmxx8kymwaAKHKaeouBqWLh2sYhVN0",
+      "victim": "node-44",
+      "liars": [
+        "node-81",
+        "node-28",
+        "node-43",
+        "node-118",
+        "node-12"
+      ],
+      "versions": [
+        "7e6690ec7521",
+        "cb5de6900acb"
+      ],
+      "holds": "current",
+      "refilled_ms": 1001.4642649985035,
+      "records_held": 15,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 23,
+            "bytes": 1955
+          },
+          "FindNodeResult": {
+            "datagrams": 23,
+            "bytes": 26187
+          },
+          "FindValueNodes": {
+            "datagrams": 6,
+            "bytes": 6813
+          },
+          "KeyList": {
+            "datagrams": 136,
+            "bytes": 184656
+          },
+          "ListKeys": {
+            "datagrams": 136,
+            "bytes": 11376
+          },
+          "Ping": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "Pong": {
+            "datagrams": 3,
+            "bytes": 159
+          },
+          "FindValueHit": {
+            "datagrams": 204,
+            "bytes": 243644
+          },
+          "FindValue": {
+            "datagrams": 40,
+            "bytes": 3400
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    },
+    {
+      "did": "did:iiot:g5v11P4JnZG8MK1R4hYMtY3K8KjoZ43Bs1Ffrw8lz_M",
+      "victim": "node-2",
+      "liars": [
+        "node-51",
+        "node-97",
+        "node-87",
+        "node-79",
+        "node-50"
+      ],
+      "versions": [
+        "1575a2e6b9c4",
+        "db9cf6fec383"
+      ],
+      "holds": "current",
+      "refilled_ms": 985.8296349993907,
+      "records_held": 13,
+      "counters": {
+        "sent": {
+          "FindNode": {
+            "datagrams": 22,
+            "bytes": 1870
+          },
+          "FindNodeResult": {
+            "datagrams": 22,
+            "bytes": 24947
+          },
+          "FindValueNodes": {
+            "datagrams": 6,
+            "bytes": 6792
+          },
+          "KeyList": {
+            "datagrams": 136,
+            "bytes": 182928
+          },
+          "ListKeys": {
+            "datagrams": 136,
+            "bytes": 11376
+          },
+          "Ping": {
+            "datagrams": 2,
+            "bytes": 106
+          },
+          "Pong": {
+            "datagrams": 2,
+            "bytes": 106
+          },
+          "FindValue": {
+            "datagrams": 33,
+            "bytes": 2805
+          },
+          "FindValueHit": {
+            "datagrams": 162,
+            "bytes": 193482
+          }
+        },
+        "resends_to_measured_peers": 0,
+        "resends_to_unmeasured_peers": 0,
+        "checks": {
+          "accepted": 0,
+          "accepted_with_silence": 0,
+          "duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "duration_total_us": 0,
+          "fetch_duration_ms": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "fetches": 0,
+          "invalid": 0,
+          "nobody_to_ask": 0,
+          "rounds": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "superseded": 0,
+          "unshown_claims": 0
+        }
+      }
+    }
+  ]
+}

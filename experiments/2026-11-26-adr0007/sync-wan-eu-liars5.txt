@@ -1,0 +1,43 @@
+sync: 20 rounds, 1 rotation(s) each, 5 liar(s) in ListKeys around the restarted replica, owner node-1, 127 nodes, k=20, profile wan-eu, image auth-kademlia-testbed:adr0007
+round  victim    holds      refilled  records held
+    1  node-57   current      960 ms  5
+    2  node-72   current      957 ms  6
+    3  node-95   current      964 ms  15
+    4  node-43   current      807 ms  7
+    5  node-83   current      969 ms  7
+    6  node-103  current      952 ms  7
+    7  node-112  current      979 ms  15
+    8  node-14   current      967 ms  8
+    9  node-68   current      957 ms  10
+   10  node-24   current      993 ms  6
+   11  node-25   current      947 ms  7
+   12  node-99   current      959 ms  9
+   13  node-38   current      949 ms  8
+   14  node-80   current      950 ms  9
+   15  node-59   current     1142 ms  17
+   16  node-104  current      956 ms  12
+   17  node-83   current      977 ms  9
+   18  node-107  current      997 ms  15
+   19  node-44   current     1001 ms  15
+   20  node-2    current      986 ms  13
+
+summary
+  liars in ListKeys: the 5 node(s) closest to the restarted replica, every round
+  restarted replica after 35 s: current 20/20, older 0, other 0, none 0
+  time to hold the current version, from when it answers again: median 962.0 ms, p95 1001.5 ms, max 1141.8 ms (n=20)
+  records held by the restarted replica: median 9, min 5, max 17 (n=20)
+  sent by all nodes per restart (median of 20): 490.8 KiB, 636 datagrams
+    FindNode              1.9 KiB     23 datagrams
+    FindNodeResult       25.5 KiB     23 datagrams
+    FindValue             2.9 KiB     35 datagrams
+    FindValueHit        192.4 KiB    165 datagrams
+    FindValueNodes        7.8 KiB      7 datagrams
+    KeyList             264.3 KiB    199 datagrams
+    ListKeys             16.4 KiB    199 datagrams
+    Ping                  0.2 KiB      3 datagrams
+    Pong                  0.2 KiB      3 datagrams
+  resends in all rounds: 0 to measured peers, 0 to peers never measured
+  checks in all rounds: accepted 0, accepted_with_silence 0, superseded 0, unshown_claims 0, nobody_to_ask 0, invalid 0
+  check lookups by rounds: 1: 0, 2: 0, 3: 0, 4: 0, 5+: 0
+  check lookups by duration: 
+  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/sync-wan-eu-20261127-012021.json

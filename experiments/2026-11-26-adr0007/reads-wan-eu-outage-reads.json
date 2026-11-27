@@ -1,0 +1,1799 @@
+{
+  "config": {
+    "nodes": 130,
+    "k": 20,
+    "alpha": 3,
+    "seeds": 3,
+    "subnet": "10.213",
+    "profile": "wan-eu",
+    "delay_ms": 6.8,
+    "jitter_ms": 0.0,
+    "loss_pct": 0.0,
+    "cpus": null,
+    "image": "auth-kademlia-testbed:adr0007",
+    "data_dir": false
+  },
+  "args": {
+    "command": "outage",
+    "owner": "node-1",
+    "lost": [
+      8,
+      12,
+      16,
+      20
+    ],
+    "rounds": 5,
+    "rotations": 1,
+    "owner_returns": true,
+    "reads": true,
+    "joiners": 3,
+    "settle": 0.3,
+    "wait": 1.0,
+    "func": null
+  },
+  "rounds": [
+    {
+      "did": "did:iiot:Kd7PlinnQ3tngmG650lPfJ08YB8xV_mU_i_5A3u6q_U",
+      "lost": 8,
+      "replicas": 19,
+      "victims": [
+        "node-23",
+        "node-117",
+        "node-86",
+        "node-38",
+        "node-103",
+        "node-39",
+        "node-98",
+        "node-55"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "027e2b6cbd61",
+        "3f6aedb249c7"
+      ],
+      "before": {
+        "current": 19,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 19,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 19,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 378,
+        "Stored": 2
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "3f6aedb249c7": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "3f6aedb249c7": 3
+        },
+        "seconds": 3.3
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 19,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "3f6aedb249c7": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:vOaM1iFoSU3C8jYHKlyURZzUTJQ7cep8PB0LKoRaXew",
+      "lost": 8,
+      "replicas": 20,
+      "victims": [
+        "node-47",
+        "node-45",
+        "node-50",
+        "node-79",
+        "node-87",
+        "node-97",
+        "node-2",
+        "node-51"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "030cf90f4b90",
+        "0b525a731cf3"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 399,
+        "Stored": 1
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "0b525a731cf3": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "0b525a731cf3": 3
+        },
+        "seconds": 3.4
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "0b525a731cf3": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:d_v9EjyR2Czynhd4tom32tzMG5nlLXgvSMzgvNHRyG0",
+      "lost": 8,
+      "replicas": 20,
+      "victims": [
+        "node-125",
+        "node-41",
+        "node-3",
+        "node-66",
+        "node-54",
+        "node-10",
+        "node-19",
+        "node-88"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "1b4f7244bf0a",
+        "bc1e47ef14ca"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 400
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "bc1e47ef14ca": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "bc1e47ef14ca": 3
+        },
+        "seconds": 3.3
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "bc1e47ef14ca": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:RaU4GLqEE3a4aKTlGRUGkegOgPfT5jnF_T8ua5c7GG8",
+      "lost": 8,
+      "replicas": 20,
+      "victims": [
+        "node-29",
+        "node-96",
+        "node-125",
+        "node-66",
+        "node-41",
+        "node-3",
+        "node-70",
+        "node-77"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "7268218ffc17",
+        "036206ca61d0"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 399,
+        "Stored": 1
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "036206ca61d0": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "036206ca61d0": 3
+        },
+        "seconds": 3.3
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "036206ca61d0": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:Hdd0JCNaPbFeCLFqGD-BuNfUSuM9YWMWyY_-k2GX8sg",
+      "lost": 8,
+      "replicas": 20,
+      "victims": [
+        "node-7",
+        "node-6",
+        "node-74",
+        "node-63",
+        "node-73",
+        "node-55",
+        "node-4",
+        "node-106"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "a629665c0c5e",
+        "b64605904714"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 399,
+        "Stored": 1
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "b64605904714": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "b64605904714": 3
+        },
+        "seconds": 3.4
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "b64605904714": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:m76rHq1c114kRFxjn9lyDGYrU-Vh2xA3qZY8EgiBbFY",
+      "lost": 12,
+      "replicas": 20,
+      "victims": [
+        "node-44",
+        "node-81",
+        "node-28",
+        "node-43",
+        "node-118",
+        "node-123",
+        "node-12",
+        "node-5",
+        "node-14",
+        "node-90",
+        "node-109",
+        "node-108"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "ebba7fbe80f7",
+        "c11f47648192"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 399,
+        "Stored": 1
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "c11f47648192": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "c11f47648192": 3
+        },
+        "seconds": 3.4
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "c11f47648192": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:5sYgeeE0rN9Mv2uKF0iqxyV-FFqKNfUN1ZoXAmBS-QM",
+      "lost": 12,
+      "replicas": 20,
+      "victims": [
+        "node-95",
+        "node-8",
+        "node-59",
+        "node-9",
+        "node-89",
+        "node-115",
+        "node-85",
+        "node-122",
+        "node-20",
+        "node-71",
+        "node-53",
+        "node-65"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "ba0b9e68e06c",
+        "520c03174eea"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 399,
+        "Stored": 1
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "520c03174eea": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "520c03174eea": 3
+        },
+        "seconds": 3.5
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "520c03174eea": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:rnkvrksTDSjrGDnw_vJjXwWRH6zO3Y46O8lNtdXszR8",
+      "lost": 12,
+      "replicas": 20,
+      "victims": [
+        "node-79",
+        "node-50",
+        "node-97",
+        "node-51",
+        "node-2",
+        "node-87",
+        "node-17",
+        "node-58",
+        "node-46",
+        "node-60",
+        "node-64",
+        "node-34"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "24b0e9ec9681",
+        "db106d8e0f24"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 399,
+        "Stored": 1
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "db106d8e0f24": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "db106d8e0f24": 3
+        },
+        "seconds": 3.3
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "db106d8e0f24": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:fzSmP2lg4uV5myK18lSNb6LvuYytxnYFF3DEvXZ7XDA",
+      "lost": 12,
+      "replicas": 20,
+      "victims": [
+        "node-69",
+        "node-77",
+        "node-70",
+        "node-25",
+        "node-52",
+        "node-88",
+        "node-19",
+        "node-33",
+        "node-80",
+        "node-54",
+        "node-10",
+        "node-82"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "80bdd6464a77",
+        "6283e450f2b4"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 16,
+        "older": 0,
+        "other": 0,
+        "none": 4
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 315,
+        "Stored": 5
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "6283e450f2b4": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "6283e450f2b4": 3
+        },
+        "seconds": 3.3
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "6283e450f2b4": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:KUmBmcwxkQcKqIQK8fq9UA-U54oxygRk5m5QtxVPcQQ",
+      "lost": 12,
+      "replicas": 19,
+      "victims": [
+        "node-75",
+        "node-48",
+        "node-32",
+        "node-120",
+        "node-124",
+        "node-116",
+        "node-7",
+        "node-101",
+        "node-63",
+        "node-23",
+        "node-117",
+        "node-38"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "55a5f3ca08fa",
+        "886d7cd15380"
+      ],
+      "before": {
+        "current": 19,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 19,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 19,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 378,
+        "Stored": 2
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "886d7cd15380": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "886d7cd15380": 3
+        },
+        "seconds": 3.4
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 19,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "886d7cd15380": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:_pJMlD89rErjoU9S7LK3aCzkbpSkQRwIm2kTGSto_Ok",
+      "lost": 16,
+      "replicas": 20,
+      "victims": [
+        "node-102",
+        "node-127",
+        "node-68",
+        "node-26",
+        "node-93",
+        "node-76",
+        "node-67",
+        "node-21",
+        "node-20",
+        "node-71",
+        "node-53",
+        "node-65",
+        "node-100",
+        "node-112",
+        "node-22",
+        "node-40"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "83b3f6a34246",
+        "2c6e046eb59a"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 399,
+        "Stored": 1
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "2c6e046eb59a": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "2c6e046eb59a": 3
+        },
+        "seconds": 3.3
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "2c6e046eb59a": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:89aBlSeNzOo__byvx7nvXG7gSUNYCePlB14S6UOTvSk",
+      "lost": 16,
+      "replicas": 20,
+      "victims": [
+        "node-40",
+        "node-22",
+        "node-112",
+        "node-100",
+        "node-93",
+        "node-26",
+        "node-68",
+        "node-127",
+        "node-102",
+        "node-20",
+        "node-65",
+        "node-71",
+        "node-53",
+        "node-21",
+        "node-67",
+        "node-76"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "314b9e5d2ac2",
+        "3caed515da87"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 399,
+        "Stored": 1
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "3caed515da87": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "3caed515da87": 3
+        },
+        "seconds": 3.3
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "3caed515da87": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:_IZqcYbT1KG71BEb39-53rb2MtCgqdC-gKyoSWNkZuw",
+      "lost": 16,
+      "replicas": 20,
+      "victims": [
+        "node-100",
+        "node-112",
+        "node-22",
+        "node-40",
+        "node-62",
+        "node-35",
+        "node-15",
+        "node-18",
+        "node-102",
+        "node-127",
+        "node-68",
+        "node-26",
+        "node-93",
+        "node-76",
+        "node-67",
+        "node-21"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "55c41241b11b",
+        "0a12d419fa01"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 12,
+        "older": 0,
+        "other": 0,
+        "none": 8
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 231,
+        "Stored": 9
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "0a12d419fa01": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "0a12d419fa01": 3
+        },
+        "seconds": 3.4
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "0a12d419fa01": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:zjKtmK-al6Vup-HUR1wBtLyNk34zeqB4xPYXlyfSLeQ",
+      "lost": 16,
+      "replicas": 20,
+      "victims": [
+        "node-100",
+        "node-112",
+        "node-22",
+        "node-40",
+        "node-35",
+        "node-62",
+        "node-15",
+        "node-18",
+        "node-76",
+        "node-67",
+        "node-21",
+        "node-20",
+        "node-89",
+        "node-115",
+        "node-122",
+        "node-85"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "db1f96c7c810",
+        "ba20d9b4c699"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 400
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "ba20d9b4c699": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "ba20d9b4c699": 3
+        },
+        "seconds": 3.5
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "ba20d9b4c699": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:ksuqoI0TMnqF3sv9sSJF5PjlW2qb5S7d_JArJc0OOOQ",
+      "lost": 16,
+      "replicas": 20,
+      "victims": [
+        "node-44",
+        "node-43",
+        "node-118",
+        "node-14",
+        "node-12",
+        "node-123",
+        "node-5",
+        "node-114",
+        "node-104",
+        "node-30",
+        "node-11",
+        "node-94",
+        "node-108",
+        "node-107",
+        "node-111",
+        "node-34"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "7a16bba1dcd5",
+        "372a9f13945a"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_push": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "push_answers": {
+        "AlreadyStored": 399,
+        "Stored": 1
+      },
+      "reads_owner_offline": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "372a9f13945a": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 3,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "372a9f13945a": 3
+        },
+        "seconds": 3.4
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "372a9f13945a": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:7bRyp6Ftr4crGsSF_QxBmZLrUbFbGzTnJ8NuFm4Yeyc",
+      "lost": 20,
+      "replicas": 20,
+      "victims": [
+        "node-67",
+        "node-76",
+        "node-21",
+        "node-65",
+        "node-71",
+        "node-53",
+        "node-20",
+        "node-102",
+        "node-68",
+        "node-127",
+        "node-26",
+        "node-93",
+        "node-115",
+        "node-89",
+        "node-122",
+        "node-85",
+        "node-8",
+        "node-95",
+        "node-9",
+        "node-59"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "8df364fc621d",
+        "90d677dc6d10"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 20
+      },
+      "after_push": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 20
+      },
+      "push_answers": {},
+      "reads_owner_offline": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 126,
+        "error": 0,
+        "keys": {
+          "None": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 3,
+        "error": 0,
+        "keys": {
+          "None": 3
+        },
+        "seconds": 3.7
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "90d677dc6d10": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:YWIX_lLDHZlrYNPVMF07ySkFu48iveK20-uK8fSPd4U",
+      "lost": 20,
+      "replicas": 20,
+      "victims": [
+        "node-92",
+        "node-37",
+        "node-113",
+        "node-16",
+        "node-31",
+        "node-110",
+        "node-105",
+        "node-61",
+        "node-82",
+        "node-10",
+        "node-54",
+        "node-33",
+        "node-80",
+        "node-52",
+        "node-88",
+        "node-19",
+        "node-119",
+        "node-42",
+        "node-96",
+        "node-29"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "90bda11da5bf",
+        "2d110a06d911"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 20
+      },
+      "after_push": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 20
+      },
+      "push_answers": {},
+      "reads_owner_offline": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 126,
+        "error": 0,
+        "keys": {
+          "None": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 3,
+        "error": 0,
+        "keys": {
+          "None": 3
+        },
+        "seconds": 3.5
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "2d110a06d911": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:fafluA3Wj6DnnCKNvVAhomMKDSbNoW_ej7g7cyFC_gk",
+      "lost": 20,
+      "replicas": 20,
+      "victims": [
+        "node-19",
+        "node-52",
+        "node-88",
+        "node-33",
+        "node-80",
+        "node-54",
+        "node-10",
+        "node-82",
+        "node-110",
+        "node-61",
+        "node-105",
+        "node-37",
+        "node-31",
+        "node-16",
+        "node-113",
+        "node-92",
+        "node-70",
+        "node-77",
+        "node-69",
+        "node-25"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "e817d604b5f8",
+        "5041b52641b5"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 20
+      },
+      "after_push": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 20
+      },
+      "push_answers": {},
+      "reads_owner_offline": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 126,
+        "error": 0,
+        "keys": {
+          "None": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 3,
+        "error": 0,
+        "keys": {
+          "None": 3
+        },
+        "seconds": 3.4
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "5041b52641b5": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:v-eJ_CnkKeAsc766RPbEIYUT_lAjmEceOhKuc_blBhw",
+      "lost": 20,
+      "replicas": 20,
+      "victims": [
+        "node-17",
+        "node-46",
+        "node-58",
+        "node-64",
+        "node-60",
+        "node-34",
+        "node-57",
+        "node-45",
+        "node-47",
+        "node-13",
+        "node-79",
+        "node-50",
+        "node-2",
+        "node-51",
+        "node-97",
+        "node-87",
+        "node-118",
+        "node-12",
+        "node-123",
+        "node-5"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "945b31650c37",
+        "f2c4619c0d31"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 20
+      },
+      "after_push": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 20
+      },
+      "push_answers": {},
+      "reads_owner_offline": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 126,
+        "error": 0,
+        "keys": {
+          "None": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 3,
+        "error": 0,
+        "keys": {
+          "None": 3
+        },
+        "seconds": 3.5
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "f2c4619c0d31": 126
+        }
+      }
+    },
+    {
+      "did": "did:iiot:RWYOR1-F7oRLVUxy_15-lHW6tPG1FzwQcYQ0Xtaja4Q",
+      "lost": 20,
+      "replicas": 20,
+      "victims": [
+        "node-119",
+        "node-42",
+        "node-24",
+        "node-27",
+        "node-96",
+        "node-29",
+        "node-125",
+        "node-66",
+        "node-41",
+        "node-3",
+        "node-70",
+        "node-69",
+        "node-77",
+        "node-25",
+        "node-37",
+        "node-113",
+        "node-31",
+        "node-16",
+        "node-92",
+        "node-82"
+      ],
+      "publication": "complete",
+      "rotations": [
+        "complete"
+      ],
+      "versions": [
+        "893067d3aad4",
+        "0a3675b700ee"
+      ],
+      "before": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "after_loss": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 20
+      },
+      "after_push": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 20
+      },
+      "push_answers": {},
+      "reads_owner_offline": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 126,
+        "error": 0,
+        "keys": {
+          "None": 126
+        }
+      },
+      "joiner_reads": {
+        "current": 0,
+        "older": 0,
+        "other": 0,
+        "none": 3,
+        "error": 0,
+        "keys": {
+          "None": 3
+        },
+        "seconds": 3.7
+      },
+      "owner_republish": "complete",
+      "after_owner": {
+        "current": 20,
+        "older": 0,
+        "other": 0,
+        "none": 0
+      },
+      "reads_owner_back": {
+        "current": 126,
+        "older": 0,
+        "other": 0,
+        "none": 0,
+        "error": 0,
+        "keys": {
+          "0a3675b700ee": 126
+        }
+      }
+    }
+  ]
+}
