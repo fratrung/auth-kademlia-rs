@@ -21,9 +21,9 @@ Application-layer logic (provisioning, REST APIs, orchestration) remains in Pyth
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 410 tests
-cargo test --features counters       # 413: also the counters' own tests
-cargo test --features testbed        # 417: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 411 tests
+cargo test --features counters       # 414: also the counters' own tests
+cargo test --features testbed        # 418: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 ```
@@ -169,7 +169,7 @@ default cap of 512 blocking threads, which thrashes the CPU on low-core SoCs.
 | `src/crypto/signature_verifier.rs` | `SignatureVerifier` trait, `resolve_alg_and_length()`, algorithm registry |
 | `src/crypto/factory.rs` | `SignatureVerifierFactory` + `SignerFactory` — dispatch by algorithm string |
 | `src/crypto/mldsa.rs` | ML-DSA-65 from `aws-lc-rs`: `MlDsa65KeyPair` (generate, from a 32-byte seed, sign, raw public key, expanded private key), verifier + signer (pure ML-DSA, empty context), `signature_len()`/`public_key_len()`, `ML_DSA_65` name |
-| `src/crypto/key_manager.rs` | `KeyManager` — keypair generation, storage, sign/verify helpers (`MlDsaKeyManager`, with `keypair_from_seed`); `MlKemKeyManager` — ephemeral ML-KEM-768 pairs, one per handshake, in memory only, expiring after 30 s, at most 64 given out (ADR 0003) |
+| `src/crypto/key_manager.rs` | `KeyManager` — keypair generation, storage, sign/verify helpers (`MlDsaKeyManager`, with `keypair_from_seed`; a private key file is written owner-only through `write_durably`, a new `0600` file renamed over the old one, since `fs::write` left it readable by anyone under a usual umask); `MlKemKeyManager` — ephemeral ML-KEM-768 pairs, one per handshake, in memory only, expiring after 30 s, at most 64 given out (ADR 0003) |
 | `src/node.rs` | `Node` struct, full **256-bit** XOR distance (`long_id: U256`, no folding), `from_id`; `NodeHeap` shortlist backed by a distance-sorted `Vec`, which keeps every node a lookup met so that one beyond `k` replaces a peer that did not answer (reads see the closest `k`), while `add_reported` takes at most `k` nodes per answer; `Display` shows `ip:port` for real peers, `<key:hex8>` for key-space targets; `select_responsible_nodes`, the `k` closest to a key with this node among them, which publication, the Status List and republication share |
 | `src/utils.rs` | `digest()` (SHA-256 → `[u8; 32]`), `digest_bytes()`, `ID_LEN = 32`, `STATUS_LIST_KEY` (ADR 0004) |
 | `scripts/dht_node.rs` | Docker container entry point (`publisher` / `retriever` roles, the DID passed through `/shared/did`) |
@@ -538,7 +538,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/repair_tests.rs` | 3 | Repair over real UDP: the expected record found, stored and served locally; no match without it; no answer |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: a rotation that reaches every replica, the owner restoring empty replicas, refusals of `set` that count only once shown, forged and old genuine records at empty replicas |
 | `tests/sync_tests.rs` | 4 | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps, a node whose seed is silent while another reaches it |
-| `src/**` (inline) | 286 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
+| `src/**` (inline) | 287 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
 
 All tests are network-clean (loopback only) and run in parallel without interference when port ranges are respected.
 

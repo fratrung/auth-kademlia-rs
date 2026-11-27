@@ -70,7 +70,8 @@ pub trait KeyManager {
     /// Write `public_key` to `<keys_dir>/<key_name>.public`.
     fn store_public_key(&self, key_name: &str, public_key: &[u8]) -> Result<(), KeyManagerError>;
 
-    /// Write `private_key` to `<keys_dir>/<key_name>.private`.
+    /// Write `private_key` to `<keys_dir>/<key_name>.private`, readable by
+    /// the owner only.
     fn store_private_key(&self, key_name: &str, private_key: &[u8]) -> Result<(), KeyManagerError>;
 
     /// Read the public key stored as `<key_name>.public`.
@@ -143,11 +144,21 @@ impl KeyManager for MlDsaKeyManager {
         )
     }
 
+    /// Written readable by the owner only, whatever the umask, through a new
+    /// temporary file renamed over the old one: a file that anyone could
+    /// read keeps its permissions when written over, and `fs::write` gave
+    /// a new one those of the umask. A power cut leaves the old key or the
+    /// new one, never a part.
     fn store_private_key(&self, key_name: &str, private_key: &[u8]) -> Result<(), KeyManagerError> {
-        write_key(
-            &self.keys_dir.join(format!("{}.private", key_name)),
+        let name = format!("{key_name}.private");
+        crate::durable::write_durably(
+            &self.keys_dir,
+            &self.keys_dir.join(format!("{name}.tmp")),
+            &self.keys_dir.join(name),
             private_key,
-        )
+            true,
+        )?;
+        Ok(())
     }
 
     fn get_public_key(&self, key_name: &str) -> Result<Vec<u8>, KeyManagerError> {
@@ -385,6 +396,34 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .subsec_nanos() as u64
+    }
+
+    /// A private key is readable by its owner only, whatever the umask, and
+    /// also when it replaces a file anyone could read.
+    #[cfg(unix)]
+    #[test]
+    fn a_private_key_file_is_readable_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp_dir();
+        let km = MlDsaKeyManager::new(&dir);
+        let mode = |name: &str| {
+            fs::metadata(dir.join(format!("{name}.private")))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
+
+        km.store_private_key("new", b"secret").unwrap();
+        assert_eq!(mode("new"), 0o600);
+
+        let open = dir.join("open.private");
+        fs::write(&open, b"old").unwrap();
+        fs::set_permissions(&open, fs::Permissions::from_mode(0o644)).unwrap();
+        km.store_private_key("open", b"secret").unwrap();
+        assert_eq!(mode("open"), 0o600);
+        assert_eq!(km.get_private_key("open").unwrap(), b"secret");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -536,6 +536,8 @@ impl PyMlDsaKeyManager {
             .map_err(km_err)
     }
 
+    /// Write ``private_key`` to ``<keys_dir>/<key_name>.private``, readable
+    /// by the owner only, whatever the umask, and replaced whole.
     fn store_private_key(
         &self,
         py: Python<'_>,

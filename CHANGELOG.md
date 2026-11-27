@@ -193,6 +193,10 @@ application.
 
 ### Security
 
+- `MlDsaKeyManager.store_private_key` writes the private key readable by its
+  owner only (`0600`), through a new file renamed over the old one: it was
+  created with the permissions of the umask, usually readable by every user
+  of the machine, and a file written over kept its own.
 - The Status List no longer goes through the signature cache: it is checked
   with the key in `issuer.bin`, which may be replaced while the node runs,
   and with `sig_cache` on a node kept for an hour accepting a list the
