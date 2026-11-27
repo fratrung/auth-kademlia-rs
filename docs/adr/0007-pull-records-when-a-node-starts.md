@@ -132,7 +132,12 @@ a lower position than the one that exists.
    about 60 KiB per liar and restart, from the records it held and listed
    far ahead under made-up hashes (counted since 2026-11-27). A higher
    position does not count against it, since it may have taken it after
-   its list, nor does silence, since a datagram may be lost. An entry nobody shows
+   its list. Silence counts as well: a request is sent three times over
+   2.5 s, so a neighbour that answered its list and is then silent twice
+   has most likely left, and the keys it listed come from the others or
+   with a republication; uncounted, a neighbour listing about 1,200
+   made-up keys and silent on each would hold the fetches until the
+   deadline (found reading the code on 2026-11-27). An entry nobody shows
    refuses nothing, and the key comes back with the next republication. The Status List is listed
    at position 0, as `FindHash` answers it, and written by its own rule:
    signed by the issuer, first writer wins.
@@ -158,8 +163,11 @@ a lower position than the one that exists.
    in about 1 and 5 s with ten times as many records; a lost request adds
    at most `RPC_TIMEOUT`, 2.5 s. These are estimates from the round trips,
    not measurements, and leave out the verification of the signatures on a
-   slow device. The deadline is for a neighbour that lists keys it never
-   shows, each of which costs a fetch until `RPC_TIMEOUT`. The node serves
+   slow device. The deadline is a last bound: a neighbour that lists keys
+   it never shows costs two fetches at most, three when one starts while
+   the first two are in flight: 7.5 s if it is silent, and ten such
+   neighbours, four fetches at once, about 19 s after the 5 s of the
+   lists. The node serves
    requests meanwhile, so a long synchronization delays no one. A
    responder builds one page at a time, as the welcome scan runs one node
    at a time, whoever asks: a request that arrives while it builds one gets
@@ -318,7 +326,7 @@ tests choose.
 | A neighbour lists 7 and does not show it, another shows 6 | 6 is written; the claim of 7 refuses nothing |
 | A neighbour lists and shows a forged record | Nothing is written for that key |
 | A neighbour lists hundreds of keys nobody else lists and says it holds none | The keys the others list are written first; after two such answers it is asked for no more records |
-| A neighbour lists hundreds of keys nobody else lists and never answers a fetch | The keys the others list are written first; the synchronization ends at its deadline |
+| A neighbour lists hundreds of keys nobody else lists and never answers a fetch | The keys the others list are written first; after two fetches it does not answer it is asked for no more, and the synchronization ends |
 | A neighbour shows a higher position than the one it listed | It is still asked for the other keys it listed |
 | A neighbour lists the keys it holds at a far position under made-up hashes and shows their records | After two it is asked for no more records |
 | A neighbour sends its pages slowly, always saying more follow | The keys the others list are written once the lists' 5 s are over |

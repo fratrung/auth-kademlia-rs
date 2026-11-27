@@ -631,8 +631,9 @@ any list the issuer signed, an older one included.
   does not show a record it listed is asked for no more records: it says it
   holds none, shows another one at the position listed or below, or one
   that fails its checks, which no honest neighbour does, since positions
-  only rise and the owner signs each once. One that shows a higher
-  position is still asked, since its list may predate a rotation.
+  only rise and the owner signs each once, or it does not answer, the
+  request sent again included, so it has most likely left. One that shows
+  a higher position is still asked, since its list may predate a rotation.
 
 ![Sequence diagram of the synchronization of a node that starts: lists of keys from the neighbours it asks, page after page, then the records it lacks or holds at a lower position, fetched from a neighbour that listed them and written once they verify](docs/design/sync.png)
 
@@ -687,10 +688,10 @@ any list the issuer signed, an older one included.
 - A node that starts asks its neighbours for its records once per start
   (section 11): at most 64 pages from each, waited for 5 s at most, four
   records fetched at once and two from one neighbour, which has at most 8
-  messages in reassembly here, and it stops after 30 s, at its storage budget, or when a write cannot be
-  made durable; what is left comes with a republication. The deadline is
-  for a neighbour that lists keys it never shows, each costing a fetch until
-  the timeout of a request. A neighbour builds one page at a time, whoever
+  messages in reassembly here, and it stops after 30 s, at its storage
+  budget, or when a write cannot be made durable; what is left comes with a
+  republication. The deadline is a last bound: a neighbour that lists keys
+  it never shows costs two fetches at most. A neighbour builds one page at a time, whoever
   asks: a request that comes meanwhile gets no answer, which bounds its scans
   of the storage however many addresses ask. There is no allowance per
   address: a `FindValue` already brings back a whole record from any

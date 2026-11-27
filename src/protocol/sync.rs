@@ -40,9 +40,10 @@ pub(super) const PAGE_ENTRIES: usize = 19;
 
 /// How long a synchronization lasts at most, from its first list request.
 /// With neighbours that answer, the records of DIDs take well under a
-/// second; the bound is for a neighbour that lists keys it never shows,
-/// each of which costs a fetch until `RPC_TIMEOUT`. What was written by then
-/// stays, and the rest comes with a republication.
+/// second; a neighbour that lists keys it never shows costs two fetches at
+/// most (`BROKEN_LISTS_LIMIT`), and the lists 5 s (`LIST_DEADLINE`), so this
+/// is a last bound. What was written by then stays, and the rest comes with
+/// a republication.
 const SYNC_DEADLINE: Duration = Duration::from_secs(30);
 
 /// Pages asked of one neighbour at most, about 1,200 keys: the records of
@@ -71,10 +72,12 @@ const FETCHES_PER_NEIGHBOUR: usize = 2;
 const MIN_ASKED: usize = 10;
 
 /// Records a neighbour may fail to show, of those it listed, before it is
-/// asked for no more: it says it holds none, or shows another record that
-/// is not a higher position, or one that does not verify. No honest
-/// neighbour does this, and each such record would otherwise cost a fetch,
-/// about 7 KB when it shows one.
+/// asked for no more: it says it holds none, shows another record that is
+/// not a higher position, or one that does not verify, or does not answer.
+/// No honest neighbour lies so, and one that answered its list and is then
+/// silent through the resends of two requests has most likely left. Each
+/// such record would otherwise cost a fetch, about 7 KB when it shows one,
+/// `RPC_TIMEOUT` when it is silent.
 const BROKEN_LISTS_LIMIT: usize = 2;
 
 impl KademliaProtocol {
@@ -318,7 +321,7 @@ impl KademliaProtocol {
                     let fetched = self.fetch(source.node, key, claim).await;
                     // Counted before the permit is released, so that the
                     // next fetch from it sees the count.
-                    if matches!(fetched, Fetched::Broken)
+                    if matches!(fetched, Fetched::Broken | Fetched::Silent)
                         && source.broken.fetch_add(1, Ordering::Relaxed) + 1 == BROKEN_LISTS_LIMIT
                     {
                         log::warn!(
@@ -622,7 +625,7 @@ fn moved_since_listed(key: &[u8; ID_LEN], claim: &Claim, record: &[u8]) -> bool 
 }
 
 /// A neighbour records are fetched from: the fetches it may have in flight,
-/// and how many records it listed and then did not show.
+/// and how many records it listed and then did not show, silent included.
 struct Source<'a> {
     node: &'a Node,
     permits: Semaphore,
@@ -640,8 +643,7 @@ impl<'a> Source<'a> {
 
     /// Whether it is still asked for records: it has failed fewer than
     /// `BROKEN_LISTS_LIMIT` times to show one it listed. A higher position
-    /// does not count, since it may have taken it after its list; silence
-    /// does not either, since a datagram may be lost.
+    /// does not count, since it may have taken it after its list.
     fn still_asked(&self) -> bool {
         self.broken.load(Ordering::Relaxed) < BROKEN_LISTS_LIMIT
     }
@@ -656,7 +658,7 @@ enum Fetched {
     Broken,
     /// A higher position than the one listed, or another Status List.
     Moved,
-    /// No answer.
+    /// No answer, the request sent again included: counted as `Broken`.
     Silent,
 }
 
@@ -705,6 +707,7 @@ mod tests {
     use crate::fragmentation::FRAG_CHUNK_SIZE;
     use crate::protocol::messages::Frame;
     use crate::protocol::test_support::*;
+    use crate::protocol::transport::RPC_TIMEOUT;
     use crate::storage::ForgetfulStorage;
 
     use super::*;
@@ -1386,9 +1389,36 @@ mod tests {
         let neighbours = [slow, a.source_node.clone(), b.source_node.clone()];
         let wait = LIST_DEADLINE + Duration::from_secs(2);
         // The slow neighbour's made-up keys come after the key two listed,
-        // and their fetches go unanswered: the synchronization goes on past
-        // the record, so it is read once the wait is over.
+        // and their fetches go unanswered until it is asked for no more: the
+        // synchronization goes on past the record, so it is read once the
+        // wait is over.
         let _ = tokio::time::timeout(wait, synchronize(&empty, &neighbours)).await;
+        assert_eq!(empty.storage.get(&owner.key), Some(v0));
+    }
+
+    /// A neighbour lists `MAX_PAGES` pages of made-up keys and never answers
+    /// a fetch: each would cost `RPC_TIMEOUT`, two at a time, about 25
+    /// minutes for its 1,216 keys. After two it is asked for no more, and
+    /// the synchronization ends with the record the others listed.
+    #[tokio::test]
+    async fn a_neighbour_that_twice_does_not_answer_a_fetch_is_asked_no_more() {
+        let owner = TreeOwner::new(1);
+        let v0 = owner.record(0, None);
+        let (socket, silent) = raw_peer([0x40; ID_LEN]).await;
+        endless_neighbour(
+            socket,
+            PAGE_ENTRIES,
+            Duration::ZERO,
+            Arc::new(AtomicUsize::new(0)),
+        );
+        let a = node([0x20; ID_LEN], &[(owner.key, v0.clone())]).await;
+        let b = node([0x30; ID_LEN], &[(owner.key, v0.clone())]).await;
+        let empty = node([0x10; ID_LEN], &[]).await;
+
+        let neighbours = [silent, a.source_node.clone(), b.source_node.clone()];
+        let wait = 2 * RPC_TIMEOUT + Duration::from_secs(1);
+        let taken = tokio::time::timeout(wait, synchronize(&empty, &neighbours)).await;
+        assert_eq!(taken, Ok(1));
         assert_eq!(empty.storage.get(&owner.key), Some(v0));
     }
 

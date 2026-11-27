@@ -94,8 +94,9 @@ application.
   empty, or from its data directory after missing rotations, holds its
   records again without waiting for the daily republication. A node answers
   one page at a time. A neighbour that twice does not show a record it
-  listed (it holds none, shows another that is not a higher position, or
-  one that fails its checks) is asked for no more records.
+  listed (it holds none, shows another that is not a higher position or
+  one that fails its checks, or does not answer) is asked for no more
+  records.
 - The marker of an expired DID record: its position is remembered for one
   more TTL, also across restarts, so that a replay of a lower position is
   refused even when no node answers the check, and a GET or a repair returns
