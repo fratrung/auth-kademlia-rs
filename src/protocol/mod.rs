@@ -227,6 +227,16 @@ impl KademliaProtocol {
         self.counters.snapshot()
     }
 
+    /// Testbed only: this node never asks its neighbours for its records,
+    /// as before the synchronization at start, so that a replica restarted
+    /// empty stays empty until a STORE reaches it, and the check of an empty
+    /// replica can be measured on it.
+    #[cfg(feature = "testbed")]
+    pub fn skip_synchronization(&self) {
+        self.synchronized
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
     /// Testbed only: from now on, answer every `FindHash`, for any key, with
     /// `lie`: a position far ahead, or position 0, under a made-up hash this
     /// node never serves, to measure what nodes that lie in `FindHash` can

@@ -32,7 +32,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # no __pycache__ inside the repository
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from testbed import (  # noqa: E402
-    GENERATED, IMAGE, check_node, container, ctl, fail, load_config, on_disk, run,
+    GENERATED, IMAGE, check_node, container, ctl, fail, load_config, node_setup, run,
 )
 from attack import keys_of, record_key, wait_answering  # noqa: E402
 
@@ -177,7 +177,7 @@ def cmd_publish(args):
     rounds = []
     print(
         f"publish: {args.rounds} rounds, owner {args.owner}, {config['nodes']} nodes, k={config['k']}, "
-        f"profile {config['profile']}, image {config.get('image', IMAGE)}{on_disk(config)}"
+        f"profile {config['profile']}, image {config.get('image', IMAGE)}{node_setup(config)}"
     )
     print(f"{'round':>5}  {'outcome':<10} {'publish':>9}  {'first read':>10}  {'reads after':>11}")
     if args.counters and args.watchers:
@@ -313,7 +313,7 @@ def cmd_update(args):
     print(
         f"update: {args.rounds} rounds, {args.rotations} rotation(s) each, {args.restart} replica(s) "
         f"restarted before the last, owner {args.owner}, {config['nodes']} nodes, k={config['k']}, "
-        f"profile {config['profile']}, image {config.get('image', IMAGE)}{on_disk(config)}"
+        f"profile {config['profile']}, image {config.get('image', IMAGE)}{node_setup(config)}"
     )
     print(f"{'round':>5}  {'outcome':<14} {'update':>9}  {'replicas cur/old/none':<22} "
           f"{'restarted cur/old/none':<23} {'reads cur/old/none'}")
@@ -455,7 +455,7 @@ def cmd_churn(args):
         f"churn: {args.duration:g} s, a crash every {args.churn_every:g} s among the {args.churn_among}, "
         f"republication every {args.republish_every:g} s, {len(liars)} liar(s), {args.rotations} rotation(s), "
         f"owner {args.owner}, {config['nodes']} nodes, k={k}, profile {config['profile']}, "
-        f"image {config.get('image', IMAGE)}{on_disk(config)}"
+        f"image {config.get('image', IMAGE)}{node_setup(config)}"
     )
     set_liars(liars, True, args.lie)
     try:
@@ -573,7 +573,7 @@ def cmd_outage(args):
     print(
         f"outage: replicas lost {args.lost}, {args.rounds} rounds each, owner {args.owner} offline"
         f"{', then back' if args.owner_returns else ''}, {config['nodes']} nodes, k={k}, "
-        f"profile {config['profile']}, image {config.get('image', IMAGE)}{on_disk(config)}"
+        f"profile {config['profile']}, image {config.get('image', IMAGE)}{node_setup(config)}"
     )
     print(f"{'lost':>4} {'round':>5}  {'before':<9} {'after loss':<11} {'after push':<11} "
           f"{'owner back':<11} "
@@ -712,7 +712,7 @@ def cmd_sync(args):
     print(
         f"sync: {args.rounds} rounds, {args.rotations} rotation(s) each, {args.liars} liar(s) in ListKeys "
         f"around the restarted replica, owner {args.owner}, {config['nodes']} nodes, k={config['k']}, "
-        f"profile {config['profile']}, image {config.get('image', IMAGE)}{on_disk(config)}"
+        f"profile {config['profile']}, image {config.get('image', IMAGE)}{node_setup(config)}"
     )
     print(f"{'round':>5}  {'victim':<9} {'holds':<8} {'refilled':>10}  records held")
     with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:

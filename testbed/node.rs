@@ -661,6 +661,13 @@ async fn run(ctl_port: u16) {
         hex::encode(&server.node.id[..4]),
         seeds.len()
     );
+    // With SYNC=0 the node does not ask its neighbours for its records when
+    // it starts, as before that existed: a replica restarted empty stays
+    // empty, for the check of an empty replica to be measured on it.
+    if env_or("SYNC", 1u8) == 0 {
+        server.skip_synchronization();
+        log::info!("synchronization at start off");
+    }
     let discovered = server.bootstrap(seeds).await;
     if discovered.is_empty() {
         log::info!("no seed answered yet: the node keeps retrying them");

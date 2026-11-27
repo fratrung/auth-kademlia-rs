@@ -110,6 +110,7 @@ testbed/testbed.py down
 | `--log` | `warn,testbed_node=info` | `RUST_LOG` of every node |
 | `--subnet` | `10.213` | First two octets of the /16 the nodes live in |
 | `--data-dir` | off | Every node keeps its records in `/app/data` (`DATA_DIR`), across its restarts |
+| `--no-sync` | off | No node asks its neighbours for its records when it starts (`SYNC=0`), as before ADR 0007: a replica restarted empty stays empty until a STORE reaches it, so that the check of an empty replica can be measured on it |
 
 **Bootstrap.** Every node receives the addresses of all the seeds and
 bootstraps from them, seeds included (without themselves). A node that starts

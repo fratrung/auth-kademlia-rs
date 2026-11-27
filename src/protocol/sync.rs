@@ -1364,6 +1364,23 @@ mod tests {
         assert_eq!(empty.storage.live_keys().len(), 1);
     }
 
+    /// A node of the testbed told to skip its synchronization asks nobody:
+    /// a neighbour holding its record sends it nothing.
+    #[cfg(feature = "testbed")]
+    #[tokio::test]
+    async fn a_node_told_to_skip_its_synchronization_takes_nothing() {
+        let owner = TreeOwner::new(1);
+        let a = node([0x20; ID_LEN], &[(owner.key, owner.record(0, None))]).await;
+        let empty = node([0x10; ID_LEN], &[]).await;
+        empty.skip_synchronization();
+
+        empty
+            .start_synchronization(std::slice::from_ref(&a.source_node))
+            .await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(empty.storage.is_empty());
+    }
+
     /// The Status List is taken when none is held, and only then: first
     /// writer wins.
     #[tokio::test]

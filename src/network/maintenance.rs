@@ -121,6 +121,17 @@ impl Server {
             .is_some()
     }
 
+    /// Testbed only: this node never asks its neighbours for its records
+    /// (`KademliaProtocol::skip_synchronization`). False when it is not
+    /// listening.
+    #[cfg(feature = "testbed")]
+    pub fn skip_synchronization(&self) -> bool {
+        self.protocol
+            .as_ref()
+            .map(|protocol| protocol.skip_synchronization())
+            .is_some()
+    }
+
     /// Persist node state (ksize, alpha, id, neighbours) to a JSON file.
     pub async fn save_state(&self, fname: &str) {
         let neighbors = self.bootstrappable_neighbors().await;

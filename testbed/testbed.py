@@ -87,9 +87,12 @@ def compose(*args, capture=False, check=True):
     return run(["docker", "compose", "-p", PROJECT, "-f", str(COMPOSE_FILE), *args], capture, check)
 
 
-def on_disk(config):
-    """What a run's header says about where the nodes keep their records."""
-    return ", records on disk" if config.get("data_dir") else ""
+def node_setup(config):
+    """What a run's header says about the nodes: where they keep their
+    records, and whether they synchronize when they start."""
+    return (", records on disk" if config.get("data_dir") else "") + (
+        ", no synchronization at start" if config.get("no_sync") else ""
+    )
 
 
 def load_config():
@@ -165,6 +168,8 @@ def generate(args):
         ]
         if args.data_dir:
             lines.append(f'      DATA_DIR: "{DATA_DIR}"')
+        if args.no_sync:
+            lines.append('      SYNC: "0"')
         lines += [
             "    networks:",
             "      testbed:",
@@ -268,6 +273,7 @@ def cmd_up(args):
         "cpus": args.cpus,
         "image": args.image,
         "data_dir": args.data_dir,
+        "no_sync": args.no_sync,
     }
     CONFIG_FILE.write_text(json.dumps(config, indent=2) + "\n")
     rtt = "about the bridge RTT" if delay == 0 else f"about {2 * delay:g} ms"
@@ -276,6 +282,7 @@ def cmd_up(args):
         f"network {args.profile}: one-way delay {delay:g} ms per container (RTT {rtt}), "
         f"jitter {jitter:g} ms, loss {loss:g}% per direction"
         + (f"; records on disk in {DATA_DIR}" if args.data_dir else "")
+        + ("; no synchronization at start" if args.no_sync else "")
     )
     compose("up", "-d", "--remove-orphans", "--force-recreate")
     wait_ready(args.nodes, args.timeout)
@@ -408,6 +415,9 @@ def main():
     up.add_argument("--data-dir", action="store_true",
                     help=f"every node keeps its records in {DATA_DIR}, which survives a crash "
                          "and a restart of its container")
+    up.add_argument("--no-sync", action="store_true",
+                    help="no node asks its neighbours for its records when it starts, so that a "
+                         "replica restarted empty stays empty and its check can be measured")
     up.set_defaults(func=cmd_up)
 
     sub.add_parser("down", help="stop and remove the network").set_defaults(func=cmd_down)

@@ -23,7 +23,7 @@ cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
 cargo test                           # all 402 tests
 cargo test --features counters       # 405: also the counters' own tests
-cargo test --features testbed        # 408: also the testbed's lie switches
+cargo test --features testbed        # 409: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 ```
@@ -525,7 +525,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/repair_tests.rs` | 3 | Repair over real UDP: the expected record found, stored and served locally; no match without it; no answer |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: a rotation that reaches every replica, the owner restoring empty replicas, refusals of `set` that count only once shown, forged and old genuine records at empty replicas |
 | `tests/sync_tests.rs` | 3 | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps |
-| `src/**` (inline) | 280 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 3 more (the `FindHash` and `ListKeys` lie switches) |
+| `src/**` (inline) | 280 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
 
 All tests are network-clean (loopback only) and run in parallel without interference when port ranges are respected.
 
@@ -645,7 +645,7 @@ one (`__isoc23_strtol`, glibc 2.38) does not start on `debian:bookworm-slim`.
 N nodes in Docker with configurable `k`, `alpha`, seeds and `tc netem` profiles
 (LAN, WAN Europe, WAN Trans-Atlantic, from Verizon's published latencies).
 ```
-testbed/testbed.py up --nodes 10 --k 3 --profile wan-eu   # --data-dir: records on disk across restarts
+testbed/testbed.py up --nodes 10 --k 3 --profile wan-eu   # --data-dir: records on disk across restarts; --no-sync: no synchronization at start
 testbed/testbed.py ctl node-3 publish        # also: update, republish, push, get, lie on|v0|list|off, storage, routing
 testbed/testbed.py get node-3 --from node-5
 testbed/testbed.py pause node-10             # also: netem, stop, start, logs
@@ -655,6 +655,11 @@ The binaries are built only with `--features testbed` (the image enables it).
 With `up --data-dir` every node keeps its records in `/app/data` (`DATA_DIR`),
 so a node stopped and started again comes back with them, as a replica with a
 data directory after a power cut; without it a restarted node is empty.
+With `up --no-sync` (`SYNC=0`, `Server::skip_synchronization`) no node asks
+its neighbours for its records when it starts, so that a replica restarted
+empty stays empty and the check of an empty replica runs on it: since the
+synchronization at start, the attacks on a restarted replica (A1, A4, A5 of
+`EXPERIMENTS.md`) need it.
 Beyond about 30 nodes the host's neighbour table limit (`gc_thresh3`, 1024 by
 default, shared by all containers) must be raised first, or nodes cannot send,
 and so must the per-CPU receive backlog (`net.core.netdev_max_backlog`, 1000 by
