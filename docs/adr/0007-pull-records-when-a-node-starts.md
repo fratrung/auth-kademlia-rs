@@ -122,11 +122,17 @@ a lower position than the one that exists.
    and a higher position the owner published reaches every replica, so all
    of them would have to hide it. A node that does not show its entry is
    passed over for the next node that listed the same, then for the next
-   lower position listed. A neighbour that answers twice that it holds no
-   record of a key it listed (`FindValueNodes`) is asked for no record
-   after that: it lists keys it does not hold, and each would cost a fetch.
-   A record other than the one listed does not count against it, since it
-   may have taken a higher position after its list. An entry nobody shows
+   lower position listed. A neighbour that twice does not show a record it
+   listed is asked for no record after that: it answers that it holds none
+   (`FindValueNodes`), shows another record that is not a higher position,
+   or shows the record listed and it fails its checks. No honest neighbour
+   does this: positions only rise, the owner signs each position once, and
+   a replica holds only records that verified. Each such record would
+   otherwise cost a fetch, about 7 KB when one is shown: in the testbed
+   about 60 KiB per liar and restart, from the records it held and listed
+   far ahead under made-up hashes (counted since 2026-11-27). A higher
+   position does not count against it, since it may have taken it after
+   its list, nor does silence, since a datagram may be lost. An entry nobody shows
    refuses nothing, and the key comes back with the next republication. The Status List is listed
    at position 0, as `FindHash` answers it, and written by its own rule:
    signed by the issuer, first writer wins.
@@ -142,8 +148,8 @@ a lower position than the one that exists.
    on 2026-11-27; 64 pages take about 4.5 s at a round trip of 70 ms),
    fetches at most four records at once
    and at most two from one neighbour (each neighbour has at most 8
-   messages in reassembly), none from a neighbour after two it said it
-   does not hold, verifies on the blocking pool capped at the
+   messages in reassembly), none from a neighbour after two records it
+   listed and did not show, verifies on the blocking pool capped at the
    number of cores, and stops at its storage budget and 30 s after it
    sends its first list request: what it wrote stays, and the rest waits
    for a republication. With neighbours that answer, an empty node takes
@@ -313,7 +319,8 @@ tests choose.
 | A neighbour lists and shows a forged record | Nothing is written for that key |
 | A neighbour lists hundreds of keys nobody else lists and says it holds none | The keys the others list are written first; after two such answers it is asked for no more records |
 | A neighbour lists hundreds of keys nobody else lists and never answers a fetch | The keys the others list are written first; the synchronization ends at its deadline |
-| A neighbour shows a record other than the one it listed | It is still asked for the other keys it listed |
+| A neighbour shows a higher position than the one it listed | It is still asked for the other keys it listed |
+| A neighbour lists the keys it holds at a far position under made-up hashes and shows their records | After two it is asked for no more records |
 | A neighbour sends its pages slowly, always saying more follow | The keys the others list are written once the lists' 5 s are over |
 | No neighbour answers | Nothing is written; the records come with a republication |
 | The storage budget is reached | The synchronization stops; nothing held is evicted |

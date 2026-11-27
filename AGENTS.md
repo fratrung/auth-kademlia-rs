@@ -21,9 +21,9 @@ Application-layer logic (provisioning, REST APIs, orchestration) remains in Pyth
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 403 tests
-cargo test --features counters       # 406: also the counters' own tests
-cargo test --features testbed        # 410: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 404 tests
+cargo test --features counters       # 407: also the counters' own tests
+cargo test --features testbed        # 411: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 ```
@@ -295,10 +295,12 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
   and fetches, per key, the highest position listed only if it lacks the key,
   holds a lower position, or remembers one not above it (`would_take`), the
   keys listed by more neighbours first (`merge`), four at once and two per
-  neighbour, and no more from a neighbour that has answered
-  `NOT_HELD_LIMIT` (2) times that it does not hold a key it listed
-  (`FindValueNodes`; a record other than the one listed does not count,
-  since a list may predate a rotation). A record counts only if it hashes to the entry, has the form
+  neighbour, and no more from a neighbour that has `BROKEN_LISTS_LIMIT`
+  (2) times not shown a record it listed: it answered that it holds none
+  (`FindValueNodes`), showed another that is not a higher position, or the
+  record listed failing its checks (a higher position does not count, since
+  a list may predate a rotation, nor does silence; a liar listing its
+  records far ahead cost about 60 KiB per restart before). A record counts only if it hashes to the entry, has the form
   for the key at that position and its signature verifies; it is written by
   the rules of a replica without the network check (`write_pulled`, as
   `install` in a repair). It stops at `SYNC_DEADLINE` (30 s), at the storage
@@ -528,7 +530,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/repair_tests.rs` | 3 | Repair over real UDP: the expected record found, stored and served locally; no match without it; no answer |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: a rotation that reaches every replica, the owner restoring empty replicas, refusals of `set` that count only once shown, forged and old genuine records at empty replicas |
 | `tests/sync_tests.rs` | 3 | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps |
-| `src/**` (inline) | 281 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
+| `src/**` (inline) | 282 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
 
 All tests are network-clean (loopback only) and run in parallel without interference when port ranges are respected.
 

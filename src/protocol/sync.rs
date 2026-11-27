@@ -70,10 +70,12 @@ const FETCHES_PER_NEIGHBOUR: usize = 2;
 /// should hold, the 10 closest of none.
 const MIN_ASKED: usize = 10;
 
-/// Records a neighbour may answer it does not hold, of those it listed,
-/// before it is asked for no more: a neighbour that lists keys it does not
-/// hold would otherwise cost a fetch for each of them.
-const NOT_HELD_LIMIT: usize = 2;
+/// Records a neighbour may fail to show, of those it listed, before it is
+/// asked for no more: it says it holds none, or shows another record that
+/// is not a higher position, or one that does not verify. No honest
+/// neighbour does this, and each such record would otherwise cost a fetch,
+/// about 7 KB when it shows one.
+const BROKEN_LISTS_LIMIT: usize = 2;
 
 impl KademliaProtocol {
     /// Answer `ListKeys`: the next page of the keys of the records this node
@@ -295,8 +297,8 @@ impl KademliaProtocol {
     /// Fetch and write a record of `wanted`: the highest position listed
     /// that this node would take, from a neighbour that listed it. Past a
     /// neighbour that does not show it, or shows something else, the next
-    /// one that listed it, then a lower position. A neighbour that has said
-    /// `NOT_HELD_LIMIT` times it does not hold a record it listed is passed
+    /// one that listed it, then a lower position. A neighbour that has
+    /// `BROKEN_LISTS_LIMIT` times not shown a record it listed is passed
     /// over.
     async fn take(self: &Arc<Self>, wanted: &Wanted, sources: &[Source<'_>]) -> Taken {
         let key = wanted.key;
@@ -313,47 +315,26 @@ impl KademliaProtocol {
                     if !source.still_asked() {
                         continue;
                     }
-                    let fetched = self.fetch(source.node, key).await;
+                    let fetched = self.fetch(source.node, key, claim).await;
                     // Counted before the permit is released, so that the
                     // next fetch from it sees the count.
-                    if matches!(fetched, Fetched::NotHeld)
-                        && source.not_held.fetch_add(1, Ordering::Relaxed) + 1 == NOT_HELD_LIMIT
+                    if matches!(fetched, Fetched::Broken)
+                        && source.broken.fetch_add(1, Ordering::Relaxed) + 1 == BROKEN_LISTS_LIMIT
                     {
                         log::warn!(
-                            "{} listed records it does not hold: no more are asked of it",
+                            "{} listed records it does not show: no more are asked of it",
                             source.node
                         );
                     }
                     fetched
                 };
-                let record = match fetched {
-                    Fetched::Record(record) => record,
-                    Fetched::NotHeld => {
-                        log::debug!(
-                            "{} does not hold the record of {} it listed",
-                            source.node,
-                            hex::encode(key)
-                        );
-                        continue;
-                    }
-                    Fetched::Silent => {
-                        log::debug!(
-                            "{} did not answer for the record of {} it listed",
-                            source.node,
-                            hex::encode(key)
-                        );
-                        continue;
-                    }
+                let what = match fetched {
+                    Fetched::Listed(record) => return self.write_pulled(&key, record),
+                    Fetched::Broken => "did not show the record it listed",
+                    Fetched::Moved => "showed a position above the one it listed",
+                    Fetched::Silent => "did not answer for the record it listed",
                 };
-                if !shows_entry(&key, claim, &record) || !self.verify_for_key(&key, &record).await {
-                    log::warn!(
-                        "{} showed for {} a record other than the one it listed, or invalid",
-                        source.node,
-                        hex::encode(key)
-                    );
-                    continue;
-                }
-                return self.write_pulled(&key, record);
+                log::debug!("{} {what} of {}", source.node, hex::encode(key));
             }
         }
         Taken::NotShown
@@ -375,16 +356,32 @@ impl KademliaProtocol {
         }
     }
 
-    async fn fetch(self: &Arc<Self>, peer: &Node, key: [u8; ID_LEN]) -> Fetched {
+    /// Fetch from `peer` the record of `key` it listed in `claim`, and tell
+    /// what it gave against that entry.
+    async fn fetch(self: &Arc<Self>, peer: &Node, key: [u8; ID_LEN], claim: &Claim) -> Fetched {
         let answer = RPCFindResponse::new(
             Arc::clone(self)
                 .call_find_value(peer.clone(), Node::from_id(key))
                 .await,
         );
-        match answer.get_value() {
-            Some(record) => Fetched::Record(record),
-            None if answer.happened() => Fetched::NotHeld,
-            None => Fetched::Silent,
+        let Some(record) = answer.get_value() else {
+            return if answer.happened() {
+                Fetched::Broken
+            } else {
+                Fetched::Silent
+            };
+        };
+        if shows_entry(&key, claim, &record) {
+            return if self.verify_for_key(&key, &record).await {
+                Fetched::Listed(record)
+            } else {
+                Fetched::Broken
+            };
+        }
+        if moved_since_listed(&key, claim, &record) {
+            Fetched::Moved
+        } else {
+            Fetched::Broken
         }
     }
 
@@ -615,12 +612,21 @@ fn shows_entry(key: &[u8; ID_LEN], claim: &Claim, record: &[u8]) -> bool {
             || tree_form(key, record).is_ok_and(|form| form.seq == claim.seq))
 }
 
+/// Whether `record`, not the one listed for `claim`, may still come from an
+/// honest neighbour: a record of `key` at a higher position, which it may
+/// have taken after its list, or the Status List, which an update replaces
+/// at position 0. Positions only rise and the owner signs each once, so a
+/// lower position or another record at the one listed cannot.
+fn moved_since_listed(key: &[u8; ID_LEN], claim: &Claim, record: &[u8]) -> bool {
+    *key == digest(STATUS_LIST_KEY) || tree_form(key, record).is_ok_and(|form| form.seq > claim.seq)
+}
+
 /// A neighbour records are fetched from: the fetches it may have in flight,
-/// and how many records it listed and then said it does not hold.
+/// and how many records it listed and then did not show.
 struct Source<'a> {
     node: &'a Node,
     permits: Semaphore,
-    not_held: AtomicUsize,
+    broken: AtomicUsize,
 }
 
 impl<'a> Source<'a> {
@@ -628,24 +634,28 @@ impl<'a> Source<'a> {
         Self {
             node,
             permits: Semaphore::new(FETCHES_PER_NEIGHBOUR),
-            not_held: AtomicUsize::new(0),
+            broken: AtomicUsize::new(0),
         }
     }
 
-    /// Whether it is still asked for records: it has said fewer than
-    /// `NOT_HELD_LIMIT` times that it does not hold one it listed. A record
-    /// other than the one listed does not count, since it may have taken a
-    /// higher position after its list.
+    /// Whether it is still asked for records: it has failed fewer than
+    /// `BROKEN_LISTS_LIMIT` times to show one it listed. A higher position
+    /// does not count, since it may have taken it after its list; silence
+    /// does not either, since a datagram may be lost.
     fn still_asked(&self) -> bool {
-        self.not_held.load(Ordering::Relaxed) < NOT_HELD_LIMIT
+        self.broken.load(Ordering::Relaxed) < BROKEN_LISTS_LIMIT
     }
 }
 
-/// The answer to the fetch of a record listed.
+/// What a neighbour gave for a record it listed.
 enum Fetched {
-    Record(Vec<u8>),
-    /// It answered with nodes: it holds no record of the key.
-    NotHeld,
+    /// The record listed, verified.
+    Listed(Vec<u8>),
+    /// A broken list: no record (it answered with nodes), another one that
+    /// is not a higher position, or the record listed, failing its checks.
+    Broken,
+    /// A higher position than the one listed, or another Status List.
+    Moved,
     /// No answer.
     Silent,
 }
@@ -1124,35 +1134,68 @@ mod tests {
         assert_eq!(empty.storage.get(&owner.key), Some(v0));
         let fetched = fetches.load(Ordering::Relaxed);
         assert!(
-            (NOT_HELD_LIMIT..NOT_HELD_LIMIT + FETCHES_PER_NEIGHBOUR).contains(&fetched),
+            (BROKEN_LISTS_LIMIT..BROKEN_LISTS_LIMIT + FETCHES_PER_NEIGHBOUR).contains(&fetched),
             "{fetched} fetches"
         );
     }
 
-    /// A neighbour that shows records other than those it listed is still
-    /// asked for each key it listed: its list may predate a rotation.
+    /// A neighbour that lists six positions 0 and shows the positions 1 is
+    /// still asked for each key it listed: it may have taken them after its
+    /// list. Nothing is written, since nothing shown was listed.
     #[tokio::test]
-    async fn a_neighbour_showing_records_other_than_listed_is_still_asked() {
-        let owners = [TreeOwner::new(1), TreeOwner::new(2), TreeOwner::new(3)];
+    async fn a_neighbour_showing_a_position_above_the_one_listed_is_still_asked() {
+        let owners: Vec<TreeOwner> = (1..=6).map(TreeOwner::new).collect();
         let (socket, neighbour) = raw_peer([0x40; ID_LEN]).await;
         let fetches = Arc::new(AtomicUsize::new(0));
-        scripted_neighbour(
-            socket,
-            owners
-                .iter()
-                .map(|owner| entry(owner.key, 0, b"another record"))
-                .collect(),
-            owners
-                .iter()
-                .map(|owner| (owner.key, owner.record(0, None)))
-                .collect(),
-            Arc::clone(&fetches),
-        );
+        let (listed, shown) = owners
+            .iter()
+            .map(|owner| {
+                let v0 = owner.record(0, None);
+                let v1 = owner.record(1, Some(&v0));
+                (entry(owner.key, 0, &v0), (owner.key, v1))
+            })
+            .unzip();
+        scripted_neighbour(socket, listed, shown, Arc::clone(&fetches));
         let empty = node([0x10; ID_LEN], &[]).await;
 
         assert_eq!(synchronize(&empty, &[neighbour]).await, 0);
         assert_eq!(fetches.load(Ordering::Relaxed), owners.len());
         assert!(empty.storage.is_empty());
+    }
+
+    /// A neighbour lists six keys it holds at position 9 under made-up
+    /// hashes and shows their positions 0: no honest neighbour shows a
+    /// lower position than it listed, and after two it is asked for no
+    /// more. The record another lists is written. A fetch already in flight
+    /// may still end.
+    #[tokio::test]
+    async fn a_neighbour_that_twice_shows_a_lower_position_than_listed_is_asked_no_more() {
+        let owners: Vec<TreeOwner> = (1..=6).map(TreeOwner::new).collect();
+        let (socket, liar) = raw_peer([0x40; ID_LEN]).await;
+        let fetches = Arc::new(AtomicUsize::new(0));
+        let (listed, shown) = owners
+            .iter()
+            .map(|owner| {
+                (
+                    entry(owner.key, 9, b"made up"),
+                    (owner.key, owner.record(0, None)),
+                )
+            })
+            .unzip();
+        scripted_neighbour(socket, listed, shown, Arc::clone(&fetches));
+        let other = TreeOwner::new(7);
+        let v0 = other.record(0, None);
+        let honest = node([0x20; ID_LEN], &[(other.key, v0.clone())]).await;
+        let empty = node([0x10; ID_LEN], &[]).await;
+
+        let neighbours = [liar, honest.source_node.clone()];
+        assert_eq!(synchronize(&empty, &neighbours).await, 1);
+        assert_eq!(empty.storage.get(&other.key), Some(v0));
+        let fetched = fetches.load(Ordering::Relaxed);
+        assert!(
+            (BROKEN_LISTS_LIMIT..BROKEN_LISTS_LIMIT + FETCHES_PER_NEIGHBOUR).contains(&fetched),
+            "{fetched} fetches"
+        );
     }
 
     /// A record whose key is not the tree's at its position, or whose

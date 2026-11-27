@@ -1007,11 +1007,15 @@ and 787 KiB.
 - **A liar costs traffic**: about 90 KiB of made-up keys, and about 60 KiB
   for the records it holds and lists under made-up hashes, each fetched
   from it, refused because it does not hash to the entry, and fetched again
-  from another neighbour. A record other than the one listed does not stop
+  from another neighbour. A record other than the one listed did not stop
   the fetches from a neighbour, since its list may predate a rotation;
-  2 answers that it does not hold a key it listed do (`NOT_HELD_LIMIT`), so
-  a liar's made-up keys cost 2 or 3 fetches, against about 1,200 before
-  `9faef5c` (`testbed/README.md`).
+  2 answers that it does not hold a key it listed did, so a liar's made-up
+  keys cost 2 or 3 fetches, against about 1,200 before `9faef5c`
+  (`testbed/README.md`). Since then only a higher position than the one
+  listed is excused: a lower position, another record at the one listed
+  and one that fails its checks count with the answers that it holds none
+  (`BROKEN_LISTS_LIMIT`), so a liar's records cost 2 or 3 fetches, about
+  14 to 21 KiB, an estimate not run.
 - **With 19 liars of the 20 closest**, every neighbour asked but at most
   one lies, and 13 of 20 restarts stayed empty: the limit of ADR 0007,
   neighbours that all lie can hide a record, never make the replica write

@@ -627,10 +627,12 @@ any list the issuer signed, an older one included.
   thus takes the rotations and the records published while it was down, and
   one that missed nothing spends the lists only, about 14 KB with DID records
   and `k = 20`. A neighbour that lists a key it does not show refuses
-  nothing, and the key comes with a republication. A neighbour that answers
-  twice that it holds no record of a key it listed is asked for no more
-  records; one that shows a record other than the one listed is still
-  asked, since its list may predate a rotation.
+  nothing, and the key comes with a republication. A neighbour that twice
+  does not show a record it listed is asked for no more records: it says it
+  holds none, shows another one at the position listed or below, or one
+  that fails its checks, which no honest neighbour does, since positions
+  only rise and the owner signs each once. One that shows a higher
+  position is still asked, since its list may predate a rotation.
 
 ![Sequence diagram of the synchronization of a node that starts: lists of keys from the neighbours it asks, page after page, then the records it lacks or holds at a lower position, fetched from a neighbour that listed them and written once they verify](docs/design/sync.png)
 
