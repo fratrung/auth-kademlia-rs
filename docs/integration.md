@@ -53,7 +53,11 @@ async def start(port: int, seeds: list[tuple[str, int]]) -> authkademlia_py.Serv
   any other node answers. A new record is on disk before the node
   acknowledges it; renewed expiries are written every `flush_secs` (86400,
   one day, by default), all in one file: a record file is written only when
-  its record changes. Without `data_dir` a restarted node starts empty.
+  its record changes. One node at a time holds a `data_dir`: another
+  `Server` on it, in the same process or another, raises `RuntimeError`
+  until the first is garbage collected or its process ends; a node not
+  stopped first lets go of it a moment later, once its tasks end. Without
+  `data_dir` a restarted node starts empty.
   Either way, once it has joined, the node asks its neighbours for the
   records it should hold and takes those it lacks or holds at a lower
   position, such as a rotation published while it was down. On a device,

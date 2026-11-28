@@ -70,8 +70,18 @@ async fn start_as(port: u16, id: [u8; ID_LEN], storage: ForgetfulStorage) -> Ser
     server
 }
 
-fn persistent(dir: &DataDir) -> ForgetfulStorage {
-    ForgetfulStorage::persistent(&dir.0, DEFAULT_TTL, 1 << 20).expect("data dir")
+/// The store of `dir`. Like its port, the directory of a node just dropped
+/// is released once the node's tasks end.
+async fn persistent(dir: &DataDir) -> ForgetfulStorage {
+    for _ in 0..100 {
+        match ForgetfulStorage::persistent(&dir.0, DEFAULT_TTL, 1 << 20) {
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                tokio::time::sleep(Duration::from_millis(20)).await
+            }
+            opened => return opened.expect("data dir"),
+        }
+    }
+    panic!("{} is still held", dir.0.display());
 }
 
 /// A node stores 6 over 5 and loses power: no shutdown, no flush. Restarted
@@ -81,7 +91,7 @@ fn a_restarted_replica_serves_its_record_with_no_peer() {
     runtime().block_on(async {
         let dir = DataDir::new(16042);
         let chain = Chain::with_versions(6);
-        let node = start(16042, persistent(&dir)).await;
+        let node = start(16042, persistent(&dir).await).await;
         assert!(matches!(
             node.set_detailed(&chain.did, chain.version(5)).await,
             SetOutcome::Complete(_)
@@ -92,7 +102,7 @@ fn a_restarted_replica_serves_its_record_with_no_peer() {
         ));
         drop(node);
 
-        let restarted = start(16043, persistent(&dir)).await;
+        let restarted = start(16043, persistent(&dir).await).await;
         assert_eq!(restarted.get(&chain.did).await, Some(chain.version(6)));
     });
 }
@@ -105,7 +115,7 @@ fn a_replica_that_cannot_write_does_not_confirm_the_record() {
     runtime().block_on(async {
         let dir = DataDir::new(16044);
         let chain = Chain::with_versions(6);
-        let replica = start(16044, persistent(&dir)).await;
+        let replica = start(16044, persistent(&dir).await).await;
         let owner = start(16045, ForgetfulStorage::new(DEFAULT_TTL)).await;
         assert!(!owner
             .bootstrap(vec![("127.0.0.1".to_string(), 16044)])
@@ -124,7 +134,10 @@ fn a_replica_that_cannot_write_does_not_confirm_the_record() {
 
         set_read_only(&dir.0, false);
         drop(replica);
-        assert_eq!(persistent(&dir).get(&chain.key), Some(chain.version(5)));
+        assert_eq!(
+            persistent(&dir).await.get(&chain.key),
+            Some(chain.version(5))
+        );
     });
 }
 
@@ -150,7 +163,9 @@ fn a_restarted_replica_sends_its_records_only_once_it_has_joined() {
     runtime().block_on(async {
         let dir = DataDir::new(16046);
         let chain = Chain::with_versions(0);
-        persistent(&dir).set(chain.key.to_vec(), chain.version(0));
+        persistent(&dir)
+            .await
+            .set(chain.key.to_vec(), chain.version(0));
 
         let seed = start_as(
             16046,
@@ -158,7 +173,7 @@ fn a_restarted_replica_sends_its_records_only_once_it_has_joined() {
             ForgetfulStorage::new(DEFAULT_TTL),
         )
         .await;
-        let replica = start_as(16047, id_near(&chain.key, 0x01), persistent(&dir)).await;
+        let replica = start_as(16047, id_near(&chain.key, 0x01), persistent(&dir).await).await;
         assert!(!replica
             .bootstrap(vec![("127.0.0.1".to_string(), 16046)])
             .await

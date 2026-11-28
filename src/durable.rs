@@ -21,9 +21,15 @@
 //! file of renewals is ignored, and the records keep the expiries of their
 //! own files. A writer that can change the files can also recompute the
 //! hash: it is no defence against the host.
+//!
+//! One store at a time holds a directory (`lock_dir`), from before it reads
+//! it until it is dropped. Each store decides from its own map of the
+//! files, under the locks of its own entries: two stores on one directory
+//! both acknowledged a record for one key, and only the file written last
+//! survived.
 
 use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -39,6 +45,7 @@ const CHECKSUM_LEN: usize = ID_LEN;
 const EXTENSION: &str = "rec";
 const TEMPORARY: &str = "tmp";
 const RENEWALS_FILE: &str = "renewals";
+const LOCK: &str = "lock";
 
 /// What a file holds for its key. Times are milliseconds since the Unix
 /// epoch.
@@ -111,13 +118,21 @@ impl Renewals {
 #[derive(Debug)]
 pub(crate) struct DurableDir {
     dir: PathBuf,
+    _lock: File,
 }
 
 impl DurableDir {
-    /// The directory `dir`, created if missing.
+    /// The directory `dir`, created if missing, held by this store until it
+    /// is dropped: `WouldBlock` while another store holds it.
     pub(crate) fn open(dir: PathBuf) -> io::Result<Self> {
         fs::create_dir_all(&dir)?;
-        Ok(Self { dir })
+        let lock = lock_dir(&dir)?.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!("{} is held by another store", dir.display()),
+            )
+        })?;
+        Ok(Self { dir, _lock: lock })
     }
 
     fn path(&self, key: &[u8], extension: &str) -> PathBuf {
@@ -303,6 +318,28 @@ pub(crate) fn write_durably(
     })
 }
 
+/// The exclusive lock of `dir`, held while the returned file is open, or
+/// `None` at once, rather than waiting, while another instance holds it.
+/// It is `flock` on Unix, held by the open file rather than by the
+/// process, so a second instance in the same process is refused too (a
+/// POSIX record lock would let it through), and the kernel releases it
+/// when the process ends, so a crash leaves nothing to remove.
+pub(crate) fn lock_dir(dir: &Path) -> io::Result<Option<File>> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(dir.join(LOCK))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
 /// A rename or a removal is durable once its directory is.
 pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
@@ -411,6 +448,14 @@ pub(crate) mod test_dir {
         }
     }
 
+    /// How many files `dir` holds, the lock of its store aside.
+    pub(crate) fn files_in(dir: &Path) -> usize {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .filter(|entry| entry.as_ref().unwrap().file_name() != super::LOCK)
+            .count()
+    }
+
     /// Make `dir` let files be written and renamed in it but refuse to be
     /// opened itself, so that its flush fails after a rename (`refuse`), or
     /// open to its owner again. `false` when the process opens it anyway, as
@@ -441,7 +486,7 @@ pub(crate) mod test_dir {
 
 #[cfg(test)]
 mod tests {
-    use super::test_dir::TestDir;
+    use super::test_dir::{files_in, TestDir};
     use super::*;
 
     #[test]
@@ -509,7 +554,7 @@ mod tests {
             std::fs::write(&path, &bytes).unwrap();
         }
         assert!(store.load().unwrap().is_empty());
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+        assert_eq!(files_in(dir.path()), 2);
     }
 
     /// A renewal moves the expiry of the exact record it renewed, and only

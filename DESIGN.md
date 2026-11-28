@@ -662,6 +662,10 @@ any list the issuer signed, an older one included.
   If only the flush of the directory fails, the new file is already in
   place: the replica holds the new record in memory too, as a restart
   would, and still does not answer, since a power cut may lose it.
+  One store at a time holds a data directory, through an exclusive lock
+  taken before it reads anything: two stores on one directory each
+  decided from their own copy of it, both acknowledged a record for one
+  key, and only the file written last survived.
   A renewal of the same bytes only moves the expiry, so the record file is
   not written again: once a day the expiries that renewals moved later are
   written all in one file, each with the SHA-256 of the record it renews, so

@@ -495,6 +495,17 @@ the write, since its durability is unknown: the STORE gets no answer, the
 custody returns an error. A restart loads the complete 6, or after a power
 cut the complete 5; nothing was confirmed that it may lose.
 
+**Amended, 2026-11-28: one store per directory.** A store decides from its
+own map of the files, under the locks of its own entries. Two stores opened
+on one empty directory both answered `Stored` for one key with different
+records, and a restart found only the second (found in a review, reproduced
+with two stores in one process). They also share the temporary file of a
+key, and an opening removes the temporary files it finds as left by a
+crash. A store therefore holds an exclusive lock on its directory from
+before it reads it until it is dropped, as the custody holds its own
+(`flock`, which the kernel releases when the process ends): a second store
+on the directory is refused at once, in the same process or another.
+
 At the ADR 0005 estimate of 6.5 KB per record, 20 DIDs require about 130 KB
 of record bytes before filesystem and ADR 0006 format overhead. A weekly
 rotation at every DID would add about 130 KB of new record payload writes
@@ -509,6 +520,9 @@ per week. Neither number estimates physical writes to the storage medium.
   must not confirm 6. Recovery must still yield the complete 5.
 - Rename the file of 6 into place, then fail the flush of its directory.
   The STORE must not confirm 6; memory and a restart must both hold 6.
+- Open a second store on the directory of a live one. It must be refused,
+  the first must keep writing, and once the first is dropped the directory
+  must open again with its records.
 - Renew identical 6 from expiry E1 to E2. After a crash before the flush,
   restart before E1 and check that 6 has the original durable expiry E1.
   Repeat with a completed flush and check that 6 survives until E2.

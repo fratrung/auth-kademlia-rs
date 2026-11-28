@@ -62,8 +62,18 @@ impl DataDir {
         Self(std::env::temp_dir().join(name))
     }
 
-    fn storage(&self) -> ForgetfulStorage {
-        ForgetfulStorage::persistent(&self.0, DEFAULT_TTL, 1 << 20).expect("data dir")
+    /// Its store. Like its port, the directory of a node just dropped is
+    /// released once the node's tasks end.
+    async fn storage(&self) -> ForgetfulStorage {
+        for _ in 0..100 {
+            match ForgetfulStorage::persistent(&self.0, DEFAULT_TTL, 1 << 20) {
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    sleep(Duration::from_millis(20)).await
+                }
+                opened => return opened.expect("data dir"),
+            }
+        }
+        panic!("{} is still held", self.0.display());
     }
 }
 
@@ -142,7 +152,7 @@ async fn a_node_restarted_from_its_data_directory_takes_the_rotation_it_missed()
     let mut chain = Chain::new();
     let a = start("127.0.0.1", 16052, 4, in_memory()).await;
     let b = start("127.0.0.2", 16053, 5, in_memory()).await;
-    let c = start("127.0.0.3", 16054, 6, dir.storage()).await;
+    let c = start("127.0.0.3", 16054, 6, dir.storage().await).await;
     b.bootstrap(seed(16052)).await;
     c.bootstrap(seed(16052)).await;
     let first = [(chain.key, chain.version(0))];
@@ -154,7 +164,7 @@ async fn a_node_restarted_from_its_data_directory_takes_the_rotation_it_missed()
     let rotated = [(chain.key, chain.grow())];
     hold(&a, &rotated);
     hold(&b, &rotated);
-    let c = start("127.0.0.3", 16054, 6, dir.storage()).await;
+    let c = start("127.0.0.3", 16054, 6, dir.storage().await).await;
     assert!(holds_within(&c, &first, Duration::ZERO).await);
     c.bootstrap(seed(16052)).await;
 

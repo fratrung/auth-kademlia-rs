@@ -193,6 +193,14 @@ application.
 
 ### Security
 
+- One persistent store at a time holds a data directory, through an
+  exclusive lock taken before it reads the directory: another
+  `ForgetfulStorage::persistent` on it fails with `WouldBlock`
+  (`RuntimeError` from `Server(data_dir=...)` in Python) until the first is
+  dropped or its process ends; a `Server` dropped without `stop` lets go of
+  it once its tasks end, as of its port. Two stores on one directory both
+  acknowledged a record for one key, and only the file written last
+  survived a restart.
 - A durable write whose file was renamed into place but whose directory
   could not be flushed no longer leaves memory behind the disk: a replica
   holds the new record, unconfirmed, and the custody holds the position as

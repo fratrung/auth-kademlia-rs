@@ -166,7 +166,8 @@ impl PyServer {
     ///                         86400, one day.
     ///
     /// Raises:
-    ///     RuntimeError: ``data_dir`` cannot be created or read.
+    ///     RuntimeError: ``data_dir`` cannot be created or read, or
+    ///                   another ``Server`` holds it.
     #[new]
     #[pyo3(signature = (
         ksize=20,

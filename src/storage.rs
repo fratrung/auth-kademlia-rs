@@ -901,7 +901,7 @@ mod tests {
     use std::sync::atomic::AtomicU64;
 
     use crate::auth_handler::test_tree::TreeOwner;
-    use crate::durable::test_dir::{refuse_directory_flush, set_read_only, TestDir};
+    use crate::durable::test_dir::{files_in, refuse_directory_flush, set_read_only, TestDir};
 
     const TTL: i64 = 100;
     const TTL_MS: u64 = 100_000;
@@ -938,6 +938,39 @@ mod tests {
         );
         drop(store);
         assert_eq!(reopen(&dir, &clock).get(b"k"), Some(b"six".to_vec()));
+    }
+
+    /// A second store on a directory a live store holds is refused before
+    /// it reads or removes anything: two maps of one directory both
+    /// acknowledged a key, and only the last file written survived. Once
+    /// the first is dropped, the directory opens again with its records.
+    #[test]
+    fn a_second_store_on_a_held_directory_is_refused() {
+        let (_, clock) = clock();
+        let dir = TestDir::new();
+        let store = reopen(&dir, &clock);
+        assert_eq!(
+            store.insert_if_absent(b"k".to_vec(), b"five".to_vec()),
+            StorageWriteStatus::Stored
+        );
+        let second = ForgetfulStorage::open(
+            dir.path().to_path_buf(),
+            TTL,
+            DEFAULT_MAX_STORAGE_BYTES,
+            Arc::clone(&clock),
+        );
+        assert_eq!(
+            second.err().map(|error| error.kind()),
+            Some(std::io::ErrorKind::WouldBlock)
+        );
+        assert_eq!(
+            store.insert_if_absent(b"other".to_vec(), b"value".to_vec()),
+            StorageWriteStatus::Stored
+        );
+        drop(store);
+        let reopened = reopen(&dir, &clock);
+        assert_eq!(reopened.get(b"k"), Some(b"five".to_vec()));
+        assert_eq!(reopened.get(b"other"), Some(b"value".to_vec()));
     }
 
     /// The files of 6 and of another key are renamed into place, then the
@@ -1175,7 +1208,7 @@ mod tests {
             time.store(T0 + 2 * TTL_MS, Ordering::Relaxed);
             let restarted = reopen(&dir, &clock);
             assert_eq!(restarted.record_or_marker(&owner.key), (None, None));
-            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+            assert_eq!(files_in(dir.path()), 0);
         }
     }
 }

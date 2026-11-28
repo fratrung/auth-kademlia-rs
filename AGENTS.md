@@ -21,9 +21,9 @@ Application-layer logic (provisioning, REST APIs, orchestration) remains in Pyth
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 413 tests
-cargo test --features counters       # 416: also the counters' own tests
-cargo test --features testbed        # 420: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 414 tests
+cargo test --features counters       # 417: also the counters' own tests
+cargo test --features testbed        # 421: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 ```
@@ -100,7 +100,9 @@ maturin develop --features python
   the records it holds in that directory and serves them again after a
   restart (`ForgetfulStorage::persistent`); renewed expiries reach the disk
   every `flush_secs`, all in one file. `RuntimeError` if the directory cannot be created or
-  read. Without it, records live in memory only. Either way, each time it
+  read, or while another `Server`, in this process or another, holds it (a
+  `Server` dropped without `stop` lets go of it once its tasks end, as of
+  its port). Without it, records live in memory only. Either way, each time it
   starts the node asks its neighbours for the records it should hold, and
   takes those it lacks or holds at a lower position (`src/protocol/sync.rs`).
 
@@ -152,7 +154,7 @@ default cap of 512 blocking threads, which thrashes the CPU on low-core SoCs.
 | `src/crawling.rs` | Iterative lookup — `NodeSpiderCrawl` (find nodes) + `ValueSpiderCrawl` (find value; `search` with a deadline tells `NotFound` from `Incomplete`) |
 | `src/routing.rs` | Kademlia routing table + k-buckets (XOR distance, bucket splits); `KBucket` holds a primary LRU list + `replacement_nodes` overflow (§4.1); `find_neighbors` returns the exact local top-k across known primary contacts, skipping failing ones (see Concurrency model), and `healthy_closest` the closest up to any count, for the synchronization at start; `touch_last_updated()` is called only for the bucket containing the lookup target — bucket staleness reflects lookup activity, not node additions |
 | `src/storage.rs` | `ForgetfulStorage` — sharded concurrent TTL KV store (`DashMap`); 14-day TTL and configurable byte budget (default 512 MiB), with lazy expiry on read; times in Unix milliseconds; `live_count` counts the live records without copying them; `insert_if_absent` and `replace_if` (compare and swap under the entry); optionally persistent (`persistent`; `flush_renewals` writes the renewed expiries, not the records); the marker of an expired DID record (`marker`, `record_or_marker`) |
-| `src/durable.rs` | The files of a persistent store, one per key: a record and the expiry it was written with, or a marker, followed by the SHA-256 of those bytes (a file that does not match is not loaded); `renewals`, one file of the later expiries renewals gave, each with the SHA-256 of the record it renews (`write_renewals`, applied by `load` only to that exact record); atomic replacement (`write_durably`: temporary file, fsync, rename, fsync of the directory, also used by the custody) and loading |
+| `src/durable.rs` | The files of a persistent store, one per key: a record and the expiry it was written with, or a marker, followed by the SHA-256 of those bytes (a file that does not match is not loaded); `renewals`, one file of the later expiries renewals gave, each with the SHA-256 of the record it renews (`write_renewals`, applied by `load` only to that exact record); atomic replacement (`write_durably`: temporary file, fsync, rename, fsync of the directory, also used by the custody) and loading; the exclusive lock of a directory (`lock_dir`, an `flock` the store holds from before it loads until it is dropped, and the custody too) |
 | `src/custody/mod.rs` | The owner's custody of a DID: the `Custody` trait, the `Calendar` (`floor((now - T) / D)`), `Activation` (highest activated, skipped positions, `due`, `next_early`), `ActivationVerifier`, and the template the application writes (`draft_of`, `template_of`) |
 | `src/custody/file.rs` | `FileCustody`: the custody in a directory (`tree`, `secrets`, `state`, owner-only, each ending with the SHA-256 of its other bytes: `read_file` refuses one that does not match as `Damaged`), held by one instance at a time (`lock`, an exclusive `flock`), the record of a position signed when due and written as the highest activated before it is returned, early activation, skip, and the erasure of the secrets below a published record |
 | `src/custody/acceptance_tests.rs` | The custody's acceptance cases on the file backend, with a clock the tests move |
@@ -428,7 +430,12 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
   the write still reports `WriteFailed`; the custody likewise keeps the
   state it renamed into place and returns an error, so a position written
   as signed is never signed again. Do not keep the old value in memory
-  there: memory and disk disagreed, and the custody signed a position twice. Renewals of the same bytes reach
+  there: memory and disk disagreed, and the custody signed a position twice.
+  One store at a time holds a data directory (`DurableDir::open` takes
+  `lock_dir` before `load`; another store on it is refused with
+  `WouldBlock`). Do not drop the lock: each store decides from its own map
+  of the files, and two stores on one directory both acknowledged a record
+  for one key while only the file written last survived. Renewals of the same bytes reach
   the disk with the next flush (`DEFAULT_FLUSH_INTERVAL`, one day), in the
   file of renewals, keyed by the SHA-256 of the record each renews: a record
   file is written only when its record changes, and a renewal never extends
@@ -544,7 +551,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/repair_tests.rs` | 3 | Repair over real UDP: the expected record found, stored and served locally; no match without it; no answer |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: a rotation that reaches every replica, the owner restoring empty replicas, refusals of `set` that count only once shown, forged and old genuine records at empty replicas |
 | `tests/sync_tests.rs` | 4 | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps, a node whose seed is silent while another reaches it |
-| `src/**` (inline) | 289 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
+| `src/**` (inline) | 290 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
 
 All tests are network-clean (loopback only) and run in parallel without interference when port ranges are respected.
 

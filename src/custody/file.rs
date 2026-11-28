@@ -32,7 +32,7 @@
 //! would consume positions early or stop the rotation. The hash is no
 //! defence against a party that can write the files: it can recompute it.
 
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -46,7 +46,7 @@ use crate::auth_handler::tree::{
     draft_body_hash, leaf_hash, tree_form, Genesis, Hash, Tree, CODE_LEN, POSITIONS,
 };
 use crate::crypto::mldsa::MlDsa65KeyPair;
-use crate::durable::{write_durably, Written};
+use crate::durable::{lock_dir, write_durably, Written};
 use crate::storage::{system_clock, Clock};
 use crate::utils::{digest_bytes, ID_LEN};
 
@@ -59,7 +59,6 @@ const VERSION: u8 = 2;
 const TREE: (&str, u8) = ("tree", 1);
 const SECRETS: (&str, u8) = ("secrets", 2);
 const STATE: (&str, u8) = ("state", 3);
-const LOCK: &str = "lock";
 const HEADER_LEN: usize = MAGIC.len() + 2;
 const SECRET_LEN: usize = SEED_LEN + CODE_LEN;
 
@@ -275,7 +274,7 @@ impl FileCustody {
         clock: Clock,
     ) -> Result<Self, CustodyError> {
         create_private_dir(&dir)?;
-        let lock = lock_dir(&dir)?;
+        let lock = lock_dir(&dir)?.ok_or_else(|| CustodyError::Busy(dir.clone()))?;
         if dir.join(STATE.0).exists() {
             return Err(CustodyError::Exists(dir));
         }
@@ -329,7 +328,7 @@ impl FileCustody {
     pub(crate) fn open_with(dir: PathBuf, clock: Clock) -> Result<Self, CustodyError> {
         // Taken before the state is read: a state read first could be
         // replaced by another instance before it lets go of the directory.
-        let lock = lock_dir(&dir)?;
+        let lock = lock_dir(&dir)?.ok_or_else(|| CustodyError::Busy(dir.clone()))?;
         let (calendar, genesis, tree) =
             decode_tree(&read_file(&dir, TREE.0)?).ok_or(CustodyError::Damaged("tree"))?;
         let state =
@@ -558,28 +557,6 @@ fn read_file(dir: &Path, name: &'static str) -> Result<Vec<u8>, CustodyError> {
     }
     bytes.truncate(len);
     Ok(bytes)
-}
-
-/// The exclusive lock of `dir`, created if missing. It is `flock` on Unix,
-/// held by the open file rather than by the process, so a second instance
-/// in the same process is refused too (a POSIX record lock would let it
-/// through), and the kernel releases it when the process ends, so a crash
-/// leaves nothing to remove. `Busy` at once, rather than waiting, while
-/// another instance holds it.
-fn lock_dir(dir: &Path) -> Result<File, CustodyError> {
-    let mut options = OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let file = options.open(dir.join(LOCK))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(CustodyError::Busy(dir.to_path_buf())),
-        Err(TryLockError::Error(error)) => Err(error.into()),
-    }
 }
 
 fn create_private_dir(dir: &Path) -> Result<(), CustodyError> {
