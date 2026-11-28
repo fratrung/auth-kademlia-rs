@@ -4,7 +4,8 @@
 //! bootstraps. The neighbours never noticed it was gone, so none of them
 //! sends it its records on its own. Each node of a test has its own loopback
 //! address (Linux routes all of 127.0.0.0/8 to loopback), so that the node
-//! that starts asks more than one of them. Ports: 16049-16057, 16065-16068.
+//! that starts asks more than one of them. Ports: 16049-16057, 16065-16068,
+//! 16079-16082.
 
 mod common;
 
@@ -214,5 +215,60 @@ async fn a_node_whose_seed_is_silent_holds_its_records_once_another_reaches_it()
     assert!(reached.is_empty());
 
     assert!(holds_within(&c, &records, REFILLED_WITHIN).await);
+    drop(silent);
+}
+
+/// The `ListKeys` C has sent since it last started listening.
+#[cfg(feature = "counters")]
+fn list_keys_sent(server: &Server) -> u64 {
+    server
+        .counters()
+        .and_then(|counters| counters.sent.get("ListKeys").map(|sent| sent.datagrams))
+        .unwrap_or(0)
+}
+
+/// Once per `listen`: C, whose seed is silent, synchronizes once B reaches
+/// it, then sends no more `ListKeys` while it stays up; after `stop` and
+/// `listen` on the same endpoint it synchronizes once more. Its
+/// `ListKeys` are counted, since B may push it the records as well.
+#[cfg(feature = "counters")]
+#[tokio::test]
+async fn a_node_synchronizes_once_per_listen() {
+    let a = start("127.0.0.1", 16079, 13, in_memory()).await;
+    let b = start("127.0.0.2", 16080, 14, in_memory()).await;
+    b.bootstrap(seed(16079)).await;
+    let records = first_positions(3);
+    hold(&a, &records);
+    hold(&b, &records);
+    let silent = std::net::UdpSocket::bind("127.0.0.1:16082").expect("silent seed");
+    let mut c = start("127.0.0.3", 16081, 15, in_memory()).await;
+
+    for listen in 0..2 {
+        if listen == 1 {
+            c.stop().await;
+            c.listen(16081, "127.0.0.3").await.expect("listen again");
+        }
+        let through_c = vec![("127.0.0.3".to_string(), 16081)];
+        let (reached, _) = tokio::join!(c.bootstrap(seed(16082)), b.bootstrap(through_c));
+        assert!(reached.is_empty());
+        assert!(holds_within(&c, &records, REFILLED_WITHIN).await);
+        let deadline = Instant::now() + REFILLED_WITHIN;
+        while list_keys_sent(&c) == 0 && Instant::now() < deadline {
+            sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            list_keys_sent(&c) > 0,
+            "listen {listen}: no synchronization"
+        );
+        // The synchronization of a few records is over well within this.
+        sleep(Duration::from_secs(1)).await;
+        let asked = list_keys_sent(&c);
+        sleep(Duration::from_secs(3)).await;
+        assert_eq!(
+            list_keys_sent(&c),
+            asked,
+            "listen {listen}: synchronized again"
+        );
+    }
     drop(silent);
 }

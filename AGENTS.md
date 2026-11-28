@@ -21,9 +21,9 @@ Application-layer logic (provisioning, REST APIs, orchestration) remains in Pyth
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 422 tests
-cargo test --features counters       # 425: also the counters' own tests
-cargo test --features testbed        # 429: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 424 tests
+cargo test --features counters       # 428: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 432: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -559,8 +559,8 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/quorum_tests.rs` | 16 | Real-UDP DID GET without a vote, multi-hop lookup, local fast-path, Status List quorum and update, retry of a publication, a rotation that fills empty replicas, and the network check of a STORE to an empty replica |
 | `tests/repair_tests.rs` | 3 | Repair over real UDP: the expected record found, stored and served locally; no match without it; no answer |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: a rotation that reaches every replica, the owner restoring empty replicas, refusals of `set` that count only once shown, forged and old genuine records at empty replicas |
-| `tests/sync_tests.rs` | 4 | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps, a node whose seed is silent while another reaches it |
-| `src/**` (inline) | 297 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
+| `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps, a node whose seed is silent while another reaches it; with counters, a node that synchronizes once per listen, counted by its `ListKeys`, again after `stop` and `listen` |
+| `src/**` (inline) | 299 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
 
 All tests are network-clean (loopback only) and run in parallel without interference when port ranges are respected.
 
@@ -609,8 +609,9 @@ All tests are network-clean (loopback only) and run in parallel without interfer
 | 16072–16073 | a second `listen` refused (`src/network/mod.rs`) |
 | 16074–16075 | a publication whose one replica is the publisher (`tests/network_tests.rs`) |
 | 16076–16078 | a restarted replica pushes its records once it has joined (`src/network/mod.rs`) |
+| 16079–16082 | a node that synchronizes once per listen (`tests/sync_tests.rs`, feature `counters`), on 127.0.0.1 to 127.0.0.3 |
 
-When adding a new integration test use ports **16079+** and document them here (15900 is reserved below).
+When adding a new integration test use ports **16083+** and document them here (15900 is reserved below).
 
 | 15900 | resilience test: Node A victim (host-exposed UDP, Docker only) |
 

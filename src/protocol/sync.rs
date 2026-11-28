@@ -1226,6 +1226,44 @@ mod tests {
         assert!(empty.storage.is_empty());
     }
 
+    /// The owner rotates between the lists and the fetches. Two neighbours
+    /// list four keys at position 1; the first has since taken position 2
+    /// of each and shows it, the second shows position 1. Each key is
+    /// written at position 1, from the second, and the first, whose
+    /// rotations are no lies, is still asked for a fifth key only it
+    /// listed: counted against it, two of them would have left that key
+    /// out.
+    #[tokio::test]
+    async fn a_neighbour_that_rotated_after_its_list_is_still_asked_for_other_keys() {
+        let rotated: Vec<TreeOwner> = (1..=4).map(TreeOwner::new).collect();
+        let only = TreeOwner::new(5);
+        let only_v0 = only.record(0, None);
+        let (socket_x, x) = raw_peer([0x40; ID_LEN]).await;
+        let (socket_y, y) = raw_peer([0x50; ID_LEN]).await;
+        let (mut listed_x, mut shown_x) = (vec![entry(only.key, 0, &only_v0)], HashMap::new());
+        let (mut listed_y, mut shown_y) = (vec![], HashMap::new());
+        let mut written = vec![(only.key, only_v0.clone())];
+        shown_x.insert(only.key, only_v0);
+        for owner in &rotated {
+            let v0 = owner.record(0, None);
+            let v1 = owner.record(1, Some(&v0));
+            let v2 = owner.record(2, Some(&v1));
+            listed_x.push(entry(owner.key, 1, &v1));
+            listed_y.push(entry(owner.key, 1, &v1));
+            shown_x.insert(owner.key, v2);
+            shown_y.insert(owner.key, v1.clone());
+            written.push((owner.key, v1));
+        }
+        scripted_neighbour(socket_x, listed_x, shown_x, Arc::new(AtomicUsize::new(0)));
+        scripted_neighbour(socket_y, listed_y, shown_y, Arc::new(AtomicUsize::new(0)));
+        let empty = node([0x10; ID_LEN], &[]).await;
+
+        assert_eq!(synchronize(&empty, &[x, y]).await, written.len());
+        for (key, record) in &written {
+            assert_eq!(empty.storage.get(key).as_ref(), Some(record));
+        }
+    }
+
     /// A neighbour lists six keys it holds at position 9 under made-up
     /// hashes and shows their positions 0: no honest neighbour shows a
     /// lower position than it listed, and after two it is asked for no
@@ -1428,6 +1466,79 @@ mod tests {
             .await;
         assert_eq!(listed.len(), MAX_PAGES * PAGE_ENTRIES);
         assert_eq!(pages.load(Ordering::Relaxed), MAX_PAGES);
+    }
+
+    /// A neighbour that lists `records`, sorted by key, one per page: the
+    /// first page at once, each later one `delay` after it is asked for,
+    /// and answers a `FindValue` with the record of its key. Each request is
+    /// answered in a task of its own, so that the copies a request is sent
+    /// in do not hold back the next page.
+    fn slow_lister(socket: UdpSocket, records: Vec<([u8; ID_LEN], Vec<u8>)>, delay: Duration) {
+        let socket = Arc::new(socket);
+        tokio::spawn(async move {
+            while let Some((frame, from)) = try_read_message(&socket, Duration::from_secs(10)).await
+            {
+                let (answer, wait) = match frame.message {
+                    RpcMessage::ListKeys { after, .. } => {
+                        let next = records
+                            .iter()
+                            .position(|(key, _)| after.is_none_or(|after| *key > after));
+                        let entries = next
+                            .map(|i| vec![entry(records[i].0, 0, &records[i].1)])
+                            .unwrap_or_default();
+                        let more = next.is_some_and(|i| i + 1 < records.len());
+                        let wait = if after.is_some() {
+                            delay
+                        } else {
+                            Duration::ZERO
+                        };
+                        (RpcMessage::KeyList { entries, more }, wait)
+                    }
+                    RpcMessage::FindValue { key, .. } => {
+                        let answer = match records.iter().find(|(held, _)| *held == key) {
+                            Some((_, record)) => RpcMessage::FindValueHit {
+                                value: record.clone(),
+                            },
+                            None => RpcMessage::FindValueNodes { nodes: vec![] },
+                        };
+                        (answer, Duration::ZERO)
+                    }
+                    _ => continue,
+                };
+                let socket = Arc::clone(&socket);
+                tokio::spawn(async move {
+                    tokio::time::sleep(wait).await;
+                    send_raw(&socket, from, frame.msg_id, false, answer).await;
+                });
+            }
+        });
+    }
+
+    /// A neighbour lists one record per page, the first at once and each
+    /// later one 2 s after it is asked for: by `LIST_DEADLINE` it has sent
+    /// three pages and is still listing. The pages it sent are kept and
+    /// their records taken, not dropped with the list cut short; the page
+    /// it sends after the deadline is not waited for.
+    #[tokio::test]
+    async fn the_pages_received_before_the_lists_deadline_are_kept() {
+        let mut records: Vec<_> = (1..=4u8)
+            .map(|tag| {
+                let owner = TreeOwner::new(tag);
+                (owner.key, owner.record(0, None))
+            })
+            .collect();
+        records.sort_by_key(|(key, _)| *key);
+        let (socket, lister) = raw_peer([0x40; ID_LEN]).await;
+        slow_lister(socket, records.clone(), Duration::from_secs(2));
+        let empty = node([0x10; ID_LEN], &[]).await;
+
+        let wait = LIST_DEADLINE + Duration::from_secs(3);
+        let taken = tokio::time::timeout(wait, synchronize(&empty, &[lister])).await;
+        assert_eq!(taken, Ok(3));
+        for (key, record) in &records[..3] {
+            assert_eq!(empty.storage.get(key).as_ref(), Some(record));
+        }
+        assert_eq!(empty.storage.get(&records[3].0), None);
     }
 
     /// A neighbour that takes 400 ms for each page would send its
