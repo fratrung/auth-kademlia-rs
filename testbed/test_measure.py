@@ -38,6 +38,14 @@ def update_args(**changes):
     return argparse.Namespace(**(args | changes))
 
 
+def churn_args(**changes):
+    """The arguments of `measure.py churn`, run for one sample."""
+    args = {"owner": "node-1", "duration": 0.01, "rotations": 1, "liars": 0, "lie": "on",
+            "churn_every": 10, "churn_among": "replicas", "republish_every": 60,
+            "sample_every": 5, "settle": 0, "seed": 1}
+    return argparse.Namespace(**(args | changes))
+
+
 def outage_args(**changes):
     """The arguments of `measure.py outage` with its defaults."""
     args = {"owner": "node-1", "lost": [1], "rounds": 1, "rotations": 1, "settle": 0, "wait": 0,
@@ -49,11 +57,14 @@ class FakeTestbed:
     """A testbed whose owner publishes key `k0` and rotates to `k1`. In
     round `i`, `holders[i]` of the replicas asked hold `k1` and the others
     `k0` (the last count holds for later rounds); a node restarted holds
-    `k1` at once, and has sent `list_keys` `ListKeys` since it started."""
+    `k1` at once, and has sent `list_keys` `ListKeys` since it started.
+    The rotation ends with `rotation`, `complete` or a rejection, which
+    leaves it pending."""
 
-    def __init__(self, holders=(3,), list_keys=0):
+    def __init__(self, holders=(3,), list_keys=0, rotation="complete"):
         self.holders = list(holders)
         self.list_keys = list_keys
+        self.rotation = rotation
         self.round = -1
 
     def ctl(self, node, *command, check=True):
@@ -61,8 +72,11 @@ class FakeTestbed:
             self.round += 1
             return {"did": DID}
         answers = {
-            "publish": {"record": {"signing_key": "k0"}, "outcome": "Complete"},
-            "update": {"to_key": "k1", "outcome": "Complete", "ms": 1.0},
+            "publish": {"record": {"signing_key": "k0"}, "outcome": "complete", "stored": 3,
+                        "stale": 0, "unavailable": 0},
+            "update": {"to_key": "k1", "outcome": self.rotation, "ms": 1.0,
+                       "pending_rotation": self.rotation.startswith("rejected")},
+            "republish": {"outcome": "complete", "ms": 1.0},
             "storage": {"records": []},
             "counters": {"counters": {"sent": {"ListKeys": {"datagrams": self.list_keys, "bytes": 0}}}},
             "get": {"record": {"signing_key": "k1"}},
@@ -86,6 +100,7 @@ class FakeTestbed:
             mock.patch.object(measure, "keys_of", side_effect=self.keys_of),
             mock.patch.object(measure, "record_key", return_value="k1"),
             mock.patch.object(measure, "GENERATED", Path(out)),
+            mock.patch.object(measure, "all_counters", return_value={}),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             command(args)
@@ -164,6 +179,31 @@ class Victims(unittest.TestCase):
                 out, measure.cmd_outage, outage_args(lost=[2]), "outage")
         (entry,) = result["rounds"]
         self.assertEqual((entry["victims_requested"], len(entry["victims"])), (2, 1))
+
+
+class OwnerVersions(unittest.TestCase):
+    """Every key the owner signed is one of its versions, whether or not
+    its rotation was taken: a node holding it holds no forgery."""
+
+    REJECTED = "rejected: NewerVersion"
+
+    def test_a_rejected_rotation_signs_a_version(self):
+        versions = ["k0"]
+        taken = measure.note_rotation({"to_key": "k1", "outcome": self.REJECTED}, versions)
+        self.assertEqual((taken, versions), (False, ["k0", "k1"]))
+        measure.note_rotation({"to_key": "k1", "outcome": "complete"}, versions)
+        self.assertEqual(versions, ["k0", "k1"])
+
+    def test_churn_never_counts_the_owner_s_record_as_another(self):
+        with tempfile.TemporaryDirectory() as out:
+            result = FakeTestbed(rotation=self.REJECTED).run(out, measure.cmd_churn, churn_args(), "churn")
+        self.assertIn("k1", result["versions"])
+        self.assertEqual(sum(sample["other"] for sample in result["samples"]), 0)
+
+    def test_a_sync_round_records_the_outcome_of_its_rotations(self):
+        with tempfile.TemporaryDirectory() as out:
+            result = FakeTestbed(rotation=self.REJECTED).run(out, measure.cmd_sync, sync_args(), "sync")
+        self.assertEqual([r["rotations"] for r in result["rounds"]], [[self.REJECTED]])
 
 
 if __name__ == "__main__":

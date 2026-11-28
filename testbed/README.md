@@ -335,6 +335,16 @@ Traffic, `persist` with `restart --no-crash`, 10 rounds in 43 s: the nodes sent
 
 ## Measurement mode
 
+`update`, `churn`, `outage` and `sync` label what a node holds by the
+versions of the round's DID: `current` is the newest key the owner signed,
+also when its rotation was not taken (the owner keeps it pending), `older`
+an earlier one, `other` a key the owner never signed, `none` nothing. Each
+round records the outcome of its rotations, and the summary counts the
+rounds with one not taken: there, replicas holding the version before count
+as older. A version is told by its signing key: two records the owner
+signed at one position with one key would count as one, and the testbed's
+owner never signs a position twice.
+
 `measure.py publish` measures how long a publication takes and when other
 nodes can read the record. Each round the owner creates a new DID without
 publishing it (`ctl <node> new`), three other nodes start reading it in a loop

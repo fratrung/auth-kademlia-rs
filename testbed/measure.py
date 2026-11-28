@@ -276,6 +276,30 @@ def version_label(versions):
     return label
 
 
+ACCEPTED = ("complete", "degraded")
+
+
+def note_rotation(update, versions):
+    """Add the key the owner signed in `update`, its reply to `ctl update`,
+    to `versions`, whatever the outcome, and once: a rotation that no
+    replica took stays pending, and the next is the same record again.
+    Every scenario takes the newest key the owner signed as the current
+    version; a node holding a rotation that was not taken holds the owner's
+    record, not a forgery (counting only the rotations taken, `churn` called
+    it `other`). Returns whether the rotation was taken."""
+    key = update.get("to_key")
+    if key and key != versions[-1]:
+        versions.append(key)
+    return update.get("outcome") in ACCEPTED
+
+
+def print_not_taken(count):
+    """The summary line of the rounds with a rotation that was not taken."""
+    if count:
+        print(f"  rounds with a rotation not taken: {count}: their current version is one the owner "
+              f"signed but could not publish, so replicas holding the one before count as older")
+
+
 def tally(labels):
     return {name: sum(1 for value in labels if value == name) for name in ("current", "older", "other", "none")}
 
@@ -350,8 +374,7 @@ def cmd_update(args):
                     time.sleep(args.settle)  # answers still on their way when the owner returns
                     counters = counters_delta(before, all_counters(pool, nodes))
                 rotations.append({"outcome": update["outcome"], "ms": update["ms"], "after_restart": bool(last and victims)})
-                if update.get("to_key") and update["to_key"] != versions[-1]:
-                    versions.append(update["to_key"])
+                note_rotation(update, versions)
                 if not last:
                     time.sleep(args.settle)
             time.sleep(args.wait)
@@ -397,6 +420,7 @@ def cmd_update(args):
     last = [r["rotations"][-1] for r in rounds]
     outcomes = sorted({r["outcome"] for r in last})
     print("  last rotation: " + ", ".join(f"{o} {sum(1 for r in last if r['outcome'] == o)}" for o in outcomes))
+    print_not_taken(sum(1 for r in rounds if any(x["outcome"] not in ACCEPTED for x in r["rotations"])))
     plain = [r["ms"] for rnd in rounds for r in rnd["rotations"] if not r["after_restart"]]
     print(f"  rotation time, no replica restarted: {summary(plain)}")
     if args.restart:
@@ -468,12 +492,13 @@ def cmd_churn(args):
         versions = [published["record"]["signing_key"]]
         print(f"  publication of position 0: {published['outcome']}, stored {published['stored']}, "
               f"stale {published['stale']}, unavailable {published['unavailable']}")
+        rotations = []
         for _ in range(args.rotations):
             time.sleep(args.settle)
             update = ctl(args.owner, "update")
             print(f"  rotation to position {update.get('seq')}: {update.get('outcome')}")
-            if update.get("outcome") in ("complete", "degraded"):
-                versions.append(update["to_key"])
+            rotations.append(update.get("outcome"))
+            note_rotation(update, versions)
         time.sleep(args.settle)
         label = version_label(versions)
         print(f"{'time':>7}  {'replicas cur/old/other/none':<28} event")
@@ -517,6 +542,7 @@ def cmd_churn(args):
     below = sum(1 for c in current if c < quorum)
     print(f"  samples below {quorum}, the store quorum of ADR 0005: {below}/{len(current)}")
     print(f"  crashes: {len(crashes)}, of a replica {sum(1 for c in crashes if c['replica'])}")
+    print_not_taken(int(any(outcome not in ACCEPTED for outcome in rotations)))
     outcomes = sorted({r["outcome"] for r in republications if r["outcome"]})
     print("  republications: " + (", ".join(
         f"{o} {sum(1 for r in republications if r['outcome'] == o)}" for o in outcomes) or "none"))
@@ -524,6 +550,7 @@ def cmd_churn(args):
     out = GENERATED / f"churn-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "did": did,
                                "replicas": replicas, "liars": liars, "lie": args.lie, "versions": versions,
+                               "rotations": rotations,
                                "samples": samples, "crashes": crashes,
                                "republications": republications}, indent=2) + "\n")
     print(f"  details: {out}")
@@ -603,10 +630,7 @@ def cmd_outage(args):
                 time.sleep(args.settle)
                 update = ctl(args.owner, "update")
                 rotations.append(update.get("outcome"))
-                # The owner signed this version whether or not a majority took
-                # it: a node holding it holds the owner's record, not a forgery.
-                if update.get("to_key"):
-                    versions.append(update["to_key"])
+                note_rotation(update, versions)
             time.sleep(args.settle)
             label = version_label(versions)
             held = keys_of(replicas, did)
@@ -677,6 +701,7 @@ def cmd_outage(args):
                   + ", ".join(f"{a} {n}" for a, n in sorted(answers.items())))
 
     print("\nsummary (copies of the current version on the replicas, owner left out)")
+    print_not_taken(sum(1 for r in rounds if any(o not in ACCEPTED for o in r["rotations"])))
     for lost in args.lost:
         group = [r for r in rounds if r["lost"] == lost]
         line = (f"  {lost:>2} lost: after the loss {summary_counts([r['after_loss']['current'] for r in group])}; "
@@ -737,11 +762,12 @@ def cmd_sync(args):
             did = ctl(args.owner, "new")["did"]
             published = ctl(args.owner, "publish")
             versions = [published["record"]["signing_key"]]
+            rotations = []
             for _ in range(args.rotations):
                 time.sleep(args.settle)
                 update = ctl(args.owner, "update")
-                if update.get("to_key") and update["to_key"] != versions[-1]:
-                    versions.append(update["to_key"])
+                rotations.append(update.get("outcome"))
+                note_rotation(update, versions)
             time.sleep(args.settle)
             replicas = [n for n in closest(nodes, dht_key(did), config["k"]) if n != args.owner]
             held = keys_of(replicas, did)
@@ -750,7 +776,7 @@ def cmd_sync(args):
                 # Recorded, out of every measure but counted: a round left
                 # out of the file hid it from the denominators.
                 print(f"{number:>5}  no replica holds the current version: skipped")
-                rounds.append({"did": did, "versions": versions,
+                rounds.append({"did": did, "versions": versions, "rotations": rotations,
                                "skipped": "no replica holds the current version"})
                 continue
             victim = holders[(number - 1) % len(holders)]
@@ -791,6 +817,7 @@ def cmd_sync(args):
                 "victim": victim,
                 "liars": liars,
                 "versions": versions,
+                "rotations": rotations,
                 "holds": label(record_key(victim, did)),
                 "refilled_ms": refilled_ms,
                 "list_keys_sent": list_keys,
@@ -813,6 +840,7 @@ def cmd_sync(args):
     skipped = len(rounds) - len(measured)
     print(f"  rounds measured: {len(measured)} of {len(rounds)}"
           + (f", {skipped} skipped: no replica held the current version" if skipped else ""))
+    print_not_taken(sum(1 for r in measured if any(o not in ACCEPTED for o in r["rotations"])))
     if args.liars:
         print(f"  liars in ListKeys: the {args.liars} node(s) closest to the restarted replica, every round")
     held = {name: sum(1 for r in measured if r["holds"] == name) for name in ("current", "older", "other", "none")}
