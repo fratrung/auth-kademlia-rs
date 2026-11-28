@@ -619,9 +619,12 @@ any list the issuer signed, an older one included.
   close to the node, so it asks the 10 closest: with `k = 3`, the 3 closest
   held no copy of 4% to 6% of the keys, the 10 closest of none. Each
   lists the keys of the records it holds of which the node is one of the `k`
-  closest it knows, the test of the replication to new nodes, with the
-  position and SHA-256 of each record, in key order, one datagram of 19
-  keys per page; the next request names the last key received. The node
+  closest it knows, counting itself among them as a publication counts the
+  publisher: left out, a neighbour among the `k` closest listed a key to
+  the node after them, a copy beyond the `k` closest that rotations never
+  reach. Each key comes with the position and SHA-256 of its record, in
+  key order, one datagram of 19 keys per page; the next request names the
+  last key received. The node
   waits for the lists 5 s at most and merges the pages received by then,
   so a neighbour slow to send its pages holds the fetches back no longer.
   It takes, per key, the highest position listed, only if it lacks the key or

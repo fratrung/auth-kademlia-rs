@@ -94,9 +94,15 @@ a lower position than the one that exists.
    share one branch, from which a spread choice takes few, and one IP
    address gets one place.
 3. **What it asks.** A new request asks a neighbour for the records it holds
-   of which the requester is one of the `k` closest nodes it knows: the
-   test the welcome replication already makes (`new_node_close`), so a node
-   is listed only the keys it should hold by XOR. The answer is a list of
+   of which the requester is one of the `k` closest nodes it knows, the
+   neighbour itself counted among them, as a publication counts the
+   publisher (`select_responsible_nodes`), so a node is listed only the
+   keys it should hold by XOR. The test of the welcome replication
+   (`new_node_close`), first taken here, leaves the neighbour out of the
+   count, since its own table does not hold it: a neighbour among the `k`
+   closest listed a key to the node after them, which took a copy beyond
+   the `k` closest that the owner's rotations never reach (found in a
+   review on 2026-11-27). The answer is a list of
    `(key, position, SHA-256)`, ordered by key, as many entries as fit one
    datagram (about 19 of 72 bytes), and whether more follow; the next
    request starts after the last key received. A page is one datagram,

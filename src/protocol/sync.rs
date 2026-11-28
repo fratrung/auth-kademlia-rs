@@ -476,15 +476,20 @@ fn made_up_page(after: Option<[u8; ID_LEN]>, honest: &[KeyEntry]) -> Vec<KeyEntr
     entries
 }
 
-/// Whether `node` should hold `key` by the contacts of `router`: one of the
-/// `k` closest to it, `node` left out of them.
+/// Whether `node` should hold `key` by the contacts of `router`: fewer than
+/// `k` nodes are closer to the key than `node`, the node of `router` among
+/// them, as in `select_responsible_nodes`. Its own table does not hold this
+/// node, and left out it listed the key to the node after the `k` closest,
+/// which took a copy beyond them that rotations never reached.
 fn should_hold(router: &RoutingTable, node: &Node, key: &[u8; ID_LEN], k: usize) -> bool {
     let target = Node::from_id(*key);
-    let neighbours = router.find_neighbors(&target, Some(node));
-    neighbours.len() < k
-        || neighbours
-            .last()
-            .is_none_or(|last| node.distance_to(&target) < last.distance_to(&target))
+    let distance = node.distance_to(&target);
+    let closer_contacts = router
+        .find_neighbors(&target, Some(node))
+        .iter()
+        .filter(|contact| contact.distance_to(&target) < distance)
+        .count();
+    closer_contacts + usize::from(router.node.distance_to(&target) < distance) < k
 }
 
 /// Whether the keys of `page` come after `after` in strictly increasing
@@ -852,6 +857,44 @@ mod tests {
         };
         assert_eq!(entries, vec![entry(near, 0, b"near")]);
         assert!(!more);
+    }
+
+    /// Whether the requester should hold a key counts this node among the
+    /// nodes closer to the key than the requester, as a publication does:
+    /// with `k` = 3 a requester fourth, after this node and two contacts,
+    /// holds nothing, and third it does; with `k` = 1 a requester holds a
+    /// key only if it is closer to it than this node.
+    #[test]
+    fn this_node_takes_its_own_place_among_the_k_closest() {
+        let key = [0x55; ID_LEN];
+        let at = |distance: u8| {
+            let mut id = key;
+            id[ID_LEN - 1] ^= distance;
+            id
+        };
+        let table = |own: u8, k: usize, contacts: &[u8]| {
+            let mut router = RoutingTable::new(Node::from_id(at(own)), k);
+            for (port, distance) in (9000u16..).zip(contacts) {
+                router.add_contact(contact_at(at(*distance), port));
+            }
+            router
+        };
+        let requester = |distance: u8| contact_at(at(distance), 9100);
+
+        assert!(!should_hold(
+            &table(1, 3, &[2, 3, 5]),
+            &requester(4),
+            &key,
+            3
+        ));
+        assert!(should_hold(
+            &table(1, 3, &[2, 5, 6]),
+            &requester(3),
+            &key,
+            3
+        ));
+        assert!(!should_hold(&table(1, 1, &[]), &requester(4), &key, 1));
+        assert!(should_hold(&table(8, 1, &[]), &requester(4), &key, 1));
     }
 
     /// 45 keys come in three pages, in key order, each after the last key of

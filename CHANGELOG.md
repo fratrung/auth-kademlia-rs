@@ -147,6 +147,10 @@ application.
 
 ### Changed
 
+- A neighbour answering `ListKeys` counts itself among the `k` nodes
+  closest to each key: it listed a key to the node after the `k` closest
+  when it was one of them, and that node took a copy beyond the `k`
+  closest, which the owner's rotations never reach.
 - Opening a persistent store removes no file from its directory: it
   removed every file whose name ended in `.tmp`, those of other programs
   included. A temporary file that a crash leaves is never loaded, and the

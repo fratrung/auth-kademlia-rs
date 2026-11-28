@@ -21,9 +21,9 @@ Application-layer logic (provisioning, REST APIs, orchestration) remains in Pyth
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 418 tests
-cargo test --features counters       # 421: also the counters' own tests
-cargo test --features testbed        # 425: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 419 tests
+cargo test --features counters       # 422: also the counters' own tests
+cargo test --features testbed        # 426: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 ```
@@ -289,8 +289,11 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
   the 10 closest, which missed none, against 4–6% for the 3 closest).
   Each answers `ListKeys` with pages of `PAGE_ENTRIES` (19) `KeyEntry` in one
   datagram, in key order after the cursor, of the keys for which the
-  requester is among the `k` closest it knows (`should_hold`: fewer than `k`
-  contacts also count); it builds one page at a time (`building_page`), and
+  requester is among the `k` closest it knows, itself counted among them
+  (`should_hold`: fewer than `k` nodes closer than the requester, the rule
+  of `select_responsible_nodes`; left out of its own table, a neighbour
+  among the `k` closest listed the key to the node after them, which took
+  a copy beyond them that rotations never reached); it builds one page at a time (`building_page`), and
   a request that comes meanwhile gets no answer. The requester takes at most
   `MAX_PAGES` (64) per neighbour, drops a page out of order or too long,
   waits for the lists `LIST_DEADLINE` (5 s) at most and merges the pages
@@ -551,7 +554,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/repair_tests.rs` | 3 | Repair over real UDP: the expected record found, stored and served locally; no match without it; no answer |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: a rotation that reaches every replica, the owner restoring empty replicas, refusals of `set` that count only once shown, forged and old genuine records at empty replicas |
 | `tests/sync_tests.rs` | 4 | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps, a node whose seed is silent while another reaches it |
-| `src/**` (inline) | 293 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
+| `src/**` (inline) | 294 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
 
 All tests are network-clean (loopback only) and run in parallel without interference when port ranges are respected.
 
