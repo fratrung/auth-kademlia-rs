@@ -669,7 +669,9 @@ any list the issuer signed, an older one included.
   A renewal of the same bytes only moves the expiry, so the record file is
   not written again: once a day the expiries that renewals moved later are
   written all in one file, each with the SHA-256 of the record it renews, so
-  that it never extends a record written after it. A power cut loses at most
+  that it never extends a record written after it. A node that stops writes
+  them once it no longer answers STOREs, and one write of that file runs at
+  a time. A power cut loses at most
   a day of TTL, which the next renewal gives back. Writing the expiry in each
   record file made every flush rewrite every record, about 7 KB to move 8
   bytes. A file is replaced by writing a temporary one,

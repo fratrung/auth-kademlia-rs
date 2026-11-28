@@ -178,18 +178,17 @@ impl Server {
         Ok(())
     }
 
-    /// Notify neighbours of departure, cancel all background tasks, write the
-    /// pending renewals of a persistent store, and release the socket. Stored
-    /// records are kept, and `listen` may be called again. The socket stays
-    /// bound if the caller still holds a clone of `protocol`.
+    /// Notify neighbours of departure, cancel all background tasks and wait
+    /// for them to end, write the pending renewals of a persistent store,
+    /// and release the socket. Stored records are kept, and `listen` may be
+    /// called again. The socket stays bound if the caller still holds a
+    /// clone of `protocol`. The renewals are written once no task runs:
+    /// until then the node still answers STOREs, and a renewal it
+    /// acknowledged after the write stayed in memory only.
     pub async fn stop(&mut self) {
         let Some(proto) = self.protocol.take() else {
             return;
         };
-        let storage = Arc::clone(&self.storage);
-        if let Err(error) = tokio::task::spawn_blocking(move || storage.flush_renewals()).await {
-            log::error!("stop: the renewals were not written: {error}");
-        }
         let neighbors = proto.router.read().await.find_neighbors(&self.node, None);
         log::info!("Notifying {} neighbours of departure", neighbors.len());
         futures::future::join_all(
@@ -199,6 +198,10 @@ impl Server {
         )
         .await;
         proto.shutdown_tasks().await;
+        let storage = Arc::clone(&self.storage);
+        if let Err(error) = tokio::task::spawn_blocking(move || storage.flush_renewals()).await {
+            log::error!("stop: the renewals were not written: {error}");
+        }
     }
 
     /// Ping each address in `addrs`, then run a `NodeSpiderCrawl` of this
@@ -296,5 +299,85 @@ impl Drop for Server {
         if let Some(proto) = &self.protocol {
             proto.abort_tasks();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+
+    use super::*;
+    use crate::auth_handler::DIDSignatureVerifierHandler;
+    use crate::durable::test_dir::TestDir;
+    use crate::storage::IStorage;
+
+    /// A task of the node renews a held record, as a worker answering
+    /// STOREs of its exact bytes does, while `stop` waits for the routing
+    /// table to notify the neighbours: once `stop` returns, no renewal is
+    /// left to write. Each renewal reads a later time, so it is one the
+    /// file of renewals must hold.
+    #[test]
+    fn a_renewal_made_while_the_node_stops_is_written_by_stop() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let dir = TestDir::new();
+            let time = Arc::new(AtomicU64::new(1_700_000_000_000));
+            let read = Arc::clone(&time);
+            let storage = Arc::new(
+                ForgetfulStorage::open(
+                    dir.path().to_path_buf(),
+                    DEFAULT_TTL,
+                    1 << 20,
+                    Arc::new(move || read.load(Ordering::Relaxed)),
+                )
+                .expect("data dir"),
+            );
+            let handler = Arc::new(DIDSignatureVerifierHandler::new(Path::new("unused")));
+            let mut node = Server::new(
+                handler,
+                20,
+                3,
+                Some([1; ID_LEN]),
+                Some(Arc::clone(&storage)),
+                false,
+            );
+            node.listen(16071, "127.0.0.1").await.expect("listen");
+            storage.set(b"k".to_vec(), b"record".to_vec());
+            let proto = node.protocol.clone().expect("listening");
+            let renewing = Arc::clone(&storage);
+            proto.spawn_task(async move {
+                loop {
+                    time.fetch_add(1, Ordering::Relaxed);
+                    renewing.set(b"k".to_vec(), b"record".to_vec());
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            });
+
+            let router = proto.router.write().await;
+            let stopping = tokio::spawn(async move {
+                node.stop().await;
+                node
+            });
+            // Wherever `stop` writes the renewals, the task renews again
+            // before the routing table lets it go on.
+            let renewals = dir.path().join("renewals");
+            let _ = tokio::time::timeout(Duration::from_millis(500), async {
+                while !renewals.exists() {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            })
+            .await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            drop(router);
+            let node = stopping.await.expect("stop");
+
+            assert_eq!(storage.flush_renewals(), 0);
+            drop((node, proto));
+        });
     }
 }

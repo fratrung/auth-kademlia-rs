@@ -506,6 +506,16 @@ before it reads it until it is dropped, as the custody holds its own
 (`flock`, which the kernel releases when the process ends): a second store
 on the directory is refused at once, in the same process or another.
 
+**Amended, 2026-11-28: the last flush of a node that stops.** `stop` wrote
+the renewals, then notified the neighbours and ended its tasks: a STORE of
+6's exact bytes handled in between was answered `AlreadyStored`, and its
+expiry stayed in memory only, so a restart could find 6 expiring up to a
+day early (found in a review). The periodic flush, on another thread, could
+also still be writing when `stop` wrote: two writes of the one file of
+renewals, in either order. `stop` now writes the renewals once its tasks
+have ended, and one flush runs at a time, in the order they take the
+renewals.
+
 At the ADR 0005 estimate of 6.5 KB per record, 20 DIDs require about 130 KB
 of record bytes before filesystem and ADR 0006 format overhead. A weekly
 rotation at every DID would add about 130 KB of new record payload writes
@@ -523,6 +533,8 @@ per week. Neither number estimates physical writes to the storage medium.
 - Open a second store on the directory of a live one. It must be refused,
   the first must keep writing, and once the first is dropped the directory
   must open again with its records.
+- Renew 6 while the node stops, after the point where it wrote its
+  renewals before. Once `stop` returns, no renewal must be left to write.
 - Renew identical 6 from expiry E1 to E2. After a crash before the flush,
   restart before E1 and check that 6 has the original durable expiry E1.
   Repeat with a completed flush and check that 6 survives until E2.

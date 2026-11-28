@@ -147,6 +147,10 @@ application.
 
 ### Changed
 
+- `Server::stop` writes the renewals of a persistent store after its tasks
+  have ended, and one write of the file of renewals runs at a time: a
+  renewal the node acknowledged while stopping stayed in memory only, and a
+  daily flush still running could leave older renewals in the file.
 - A node republishes the records it holds once a day instead of every hour,
   those that no other node sent it during the day; buckets are still
   refreshed every hour.

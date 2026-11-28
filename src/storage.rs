@@ -16,7 +16,7 @@
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use dashmap::mapref::entry::{Entry, VacantEntry};
@@ -153,6 +153,9 @@ pub struct ForgetfulStorage {
     flush_interval: Duration,
     /// A record was renewed since the last `flush_renewals`.
     renewed: AtomicBool,
+    /// Held by a `flush_renewals` from before it clears `renewed` until its
+    /// file is written.
+    flushing: Mutex<()>,
 }
 
 impl ForgetfulStorage {
@@ -181,6 +184,7 @@ impl ForgetfulStorage {
             durable: None,
             flush_interval: DEFAULT_FLUSH_INTERVAL,
             renewed: AtomicBool::new(false),
+            flushing: Mutex::new(()),
         }
     }
 
@@ -337,6 +341,13 @@ impl ForgetfulStorage {
         let Some(durable) = &self.durable else {
             return 0;
         };
+        // One flush at a time, in the order they clear `renewed`: the
+        // periodic flush may still be writing, on the blocking pool, when
+        // `stop` writes the last one, and two writes of the one file
+        // through one temporary file could leave the older renewals in
+        // place, or remove each other's temporary file. A renewal does not
+        // wait for it.
+        let _flushing = self.flushing.lock().unwrap_or_else(PoisonError::into_inner);
         // Cleared first: a renewal made while the file is written is
         // written by the next flush.
         if !self.renewed.swap(false, Ordering::AcqRel) {

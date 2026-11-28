@@ -21,9 +21,9 @@ Application-layer logic (provisioning, REST APIs, orchestration) remains in Pyth
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 414 tests
-cargo test --features counters       # 417: also the counters' own tests
-cargo test --features testbed        # 421: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 415 tests
+cargo test --features counters       # 418: also the counters' own tests
+cargo test --features testbed        # 422: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 ```
@@ -260,7 +260,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 
 ## Concurrency model
 - `ForgetfulStorage` is `Arc<ForgetfulStorage>` (no outer `RwLock`). All `IStorage` methods take `&self`; internal synchronization via `DashMap` shards.
-- A persistent store writes a new or changed record to its file, flushed to the device, before memory and before the write returns, under the lock of the entry: a STORE waits for the disk, and memory and disk never disagree between two concurrent writes. Writes are rare (a first copy, a rotation); a renewal of the same bytes changes memory only, and `flush_renewals` (one write of the file of renewals, none if nothing was renewed) and `prune_expired` run on the blocking pool (`schedule_flush`, the stats tick). `Server::stop` flushes the renewals.
+- A persistent store writes a new or changed record to its file, flushed to the device, before memory and before the write returns, under the lock of the entry: a STORE waits for the disk, and memory and disk never disagree between two concurrent writes. Writes are rare (a first copy, a rotation); a renewal of the same bytes changes memory only, and `flush_renewals` (one write of the file of renewals, none if nothing was renewed) and `prune_expired` run on the blocking pool (`schedule_flush`, the stats tick). `Server::stop` flushes the renewals once its tasks have ended: until then the node still answers STOREs, and a renewal acknowledged after an earlier flush stayed in memory only. One flush runs at a time (`flushing`, taken before `renewed` is cleared), so a periodic flush still writing on the blocking pool when `stop` flushes cannot leave older renewals in the file, nor share its temporary file with another flush.
 - `rpc_store` uses `insert_if_absent` (DashMap `Entry` API) with atomic global byte reservation. Identical bytes are idempotent; active records are never evicted for capacity. A verified higher position replaces the stored record with `replace_if`, a compare and swap under the entry: if the record changed since the rules read it, the handler decides once more, and after a second change it sends no answer.
 - A STORE for a key the node does not hold waits for a lookup (see Key invariants), whose answers arrive through the receive workers. `handle_datagram` therefore runs it in its own task (`spawn_task`) instead of on the worker, and answers when it is done; at most `MAX_STORE_LOOKUPS` (256) wait at once, beyond that the STORE is dropped. Handled on the worker, 8 such STOREs at once left the lookups without their answers.
 - **Message ids** (ADR 0005, open point 25): each request draws its msg_id at random (`rand`), never one a pending request holds (`fresh_id`, under the lock of the pending map); an answer counts only if its id is pending for the address it comes from. An attacker who does not read the traffic cannot guess one; one who reads it still sees every id.
@@ -551,7 +551,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/repair_tests.rs` | 3 | Repair over real UDP: the expected record found, stored and served locally; no match without it; no answer |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: a rotation that reaches every replica, the owner restoring empty replicas, refusals of `set` that count only once shown, forged and old genuine records at empty replicas |
 | `tests/sync_tests.rs` | 4 | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps, a node whose seed is silent while another reaches it |
-| `src/**` (inline) | 290 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
+| `src/**` (inline) | 291 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
 
 All tests are network-clean (loopback only) and run in parallel without interference when port ranges are respected.
 
@@ -596,8 +596,9 @@ All tests are network-clean (loopback only) and run in parallel without interfer
 | 16058–16064 | a node that joins knows nodes far from it (`tests/network_tests.rs`) |
 | 16065–16068 | synchronization of a node whose seed is silent (`tests/sync_tests.rs`), on 127.0.0.1 to 127.0.0.3 |
 | 16069–16070 | republication within the `k` closest (`tests/network_tests.rs`) |
+| 16071 | renewals written by `stop` (`src/network/mod.rs`) |
 
-When adding a new integration test use ports **16071+** and document them here (15900 is reserved below).
+When adding a new integration test use ports **16072+** and document them here (15900 is reserved below).
 
 | 15900 | resilience test: Node A victim (host-exposed UDP, Docker only) |
 
