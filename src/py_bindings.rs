@@ -239,7 +239,8 @@ impl PyServer {
     /// Bind to ``interface:port`` and start the UDP receive loop.
     ///
     /// Must be called before any other network operation.
-    /// Raises ``RuntimeError`` on bind failure (e.g. port already in use).
+    /// Raises ``RuntimeError`` on bind failure (e.g. port already in use),
+    /// or while the server already listens: ``stop()`` it first.
     fn listen<'py>(&self, py: Python<'py>, port: u16, host: String) -> PyResult<Bound<'py, PyAny>> {
         let inner = self.inner.clone();
         pyo3_async_runtimes::tokio::future_into_py(py, async move {

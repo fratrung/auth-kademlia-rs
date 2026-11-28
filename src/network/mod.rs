@@ -101,7 +101,17 @@ impl Server {
     /// Datagrams are round-robin dispatched to `available_parallelism()` workers,
     /// each backed by a dedicated `mpsc::channel(256)`. When all channels are
     /// full the receive loop blocks on the base worker rather than dropping.
+    ///
+    /// `AlreadyExists` while the server listens, before anything is bound:
+    /// `stop` it first. A second protocol in its place left the first one's
+    /// tasks running with their socket, beyond the reach of `stop` and drop.
     pub async fn listen(&mut self, port: u16, interface: &str) -> tokio::io::Result<()> {
+        if self.protocol.is_some() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "already listening: stop the server first",
+            ));
+        }
         let addr = format!("{}:{}", interface, port);
         let socket = Arc::new(UdpSocket::bind(&addr).await?);
         log::info!("Node {} listening on {}", self.node.long_id, addr);
@@ -378,6 +388,34 @@ mod tests {
 
             assert_eq!(storage.flush_renewals(), 0);
             drop((node, proto));
+        });
+    }
+
+    /// A second `listen` while the first runs is refused before it binds:
+    /// it replaced the protocol the server holds, and the first one's tasks
+    /// kept running with its socket after `stop` and after the server was
+    /// dropped. The first keeps listening, and `stop` releases its port.
+    #[test]
+    fn a_second_listen_while_listening_is_refused() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let handler = Arc::new(DIDSignatureVerifierHandler::new(Path::new("unused")));
+            let mut node = Server::new(handler, 20, 3, Some([2; ID_LEN]), None, false);
+            node.listen(16072, "127.0.0.1").await.expect("listen");
+
+            let second = node.listen(16073, "127.0.0.1").await;
+            assert_eq!(
+                second.err().map(|error| error.kind()),
+                Some(std::io::ErrorKind::AlreadyExists)
+            );
+            assert!(std::net::UdpSocket::bind("127.0.0.1:16073").is_ok());
+            assert!(node.protocol.is_some());
+
+            node.stop().await;
+            assert!(std::net::UdpSocket::bind("127.0.0.1:16072").is_ok());
         });
     }
 }

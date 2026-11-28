@@ -147,6 +147,11 @@ application.
 
 ### Changed
 
+- `Server::listen` (`listen` in Python) on a server that already listens
+  fails with `AlreadyExists` (`RuntimeError` in Python) before it binds
+  anything: it started a second socket and set of tasks in place of the
+  first, whose tasks kept running with their socket after `stop` and after
+  the server was dropped.
 - `Server::stop` writes the renewals of a persistent store after its tasks
   have ended, and one write of the file of renewals runs at a time: a
   renewal the node acknowledged while stopping stayed in memory only, and a
