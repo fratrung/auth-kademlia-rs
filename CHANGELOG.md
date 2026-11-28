@@ -218,6 +218,13 @@ application.
 
 ### Security
 
+- A peer can no longer crash the task that sends it a record by answering
+  with receipts without end: each receipt makes the next copy wait longer,
+  never beyond the call's deadline. About 64 receipts for one STORE
+  overflowed the clock, and the panic ended the daily republication until
+  the node restarted, a replication to a new node, or the caller's `set`.
+  A replication to a new node that ends in a panic also gives its place in
+  the queue back: kept, 256 of them stopped every later one.
 - One persistent store at a time holds a data directory, through an
   exclusive lock taken before it reads the directory: another
   `ForgetfulStorage::persistent` on it fails with `WouldBlock`

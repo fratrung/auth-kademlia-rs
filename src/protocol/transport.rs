@@ -209,7 +209,8 @@ impl KademliaProtocol {
     /// twice as long each time. Copies keep the fragment id, so a copy also
     /// completes a message that lost a fragment. A receipt (`Received`) means
     /// the request arrived and is being handled: the next copy waits longer,
-    /// and only asks again for an answer that may have been lost.
+    /// at most `RPC_TIMEOUT`, and only asks again for an answer that may have
+    /// been lost.
     pub(super) async fn call(&self, addr: SocketAddr, message: RpcMessage) -> Option<RpcMessage> {
         let (reply, mut answer) = oneshot::channel();
         let received = Arc::new(Notify::new());
@@ -270,6 +271,11 @@ impl KademliaProtocol {
                 }
                 _ = received.notified() => {
                     receipts += 1;
+                    // A peer sends one receipt per copy that reaches it, but
+                    // nothing stops it from sending more: never beyond the
+                    // whole call, since `next_send` is cut at the deadline
+                    // anyway, so that no count of receipts overflows the
+                    // wait or the clock.
                     wait = if receipts == 1 {
                         if resends == 0 {
                             self.round_trips.record(addr, first_sent.elapsed());
@@ -277,7 +283,8 @@ impl KademliaProtocol {
                         self.round_trips.resend_after(addr) * 2
                     } else {
                         wait * 2
-                    };
+                    }
+                    .min(RPC_TIMEOUT);
                     next_send = tokio::time::Instant::now() + wait;
                 }
                 _ = tokio::time::sleep_until(next_send.min(deadline)) => {
@@ -713,6 +720,41 @@ mod tests {
         .await
         .expect("a receipt for the other request");
         assert_eq!(protocol.store_lookups.load(Ordering::Acquire), 2);
+    }
+
+    /// A peer that sends receipts without end, here 100 for one STORE,
+    /// cannot keep the call past its deadline: each receipt makes the next
+    /// copy wait longer, never beyond `RPC_TIMEOUT`. Doubled for each
+    /// receipt with no bound, the wait outgrew the clock after about 64 and
+    /// the call panicked, ending the task that made it.
+    #[tokio::test]
+    async fn receipts_without_end_do_not_outlast_the_call() {
+        let protocol = test_protocol(Arc::new(TestHandler::new(true, true)), false).await;
+        serve(&protocol);
+        let node = protocol.socket.local_addr().unwrap();
+        let peer = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let to_peer = peer.local_addr().unwrap();
+        let caller = Arc::clone(&protocol);
+        let call = tokio::spawn(async move {
+            let store = RpcMessage::Store {
+                sender_id: [1; ID_LEN],
+                key: [3; ID_LEN],
+                value: vec![0; 100],
+            };
+            caller.call(to_peer, store).await
+        });
+        let (request, _) = read_frame_of_kind(&peer, true).await;
+        for _ in 0..100 {
+            if call.is_finished() {
+                break;
+            }
+            send_raw(&peer, node, request.msg_id, false, RpcMessage::Received).await;
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let answer = timeout(RPC_TIMEOUT, call)
+            .await
+            .expect("the call ends by its deadline");
+        assert!(answer.expect("the call does not panic").is_none());
     }
 
     #[tokio::test]

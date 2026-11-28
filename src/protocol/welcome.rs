@@ -29,6 +29,20 @@ pub(super) const WELCOME_SCAN_CHUNK: usize = 256;
 
 const REPLICATION_CONCURRENCY: usize = 4;
 
+/// A node's place in the replication queue (`take_place`), given back when
+/// dropped: once its replication is over, and also when it panics or its
+/// task is aborted.
+struct Place {
+    protocol: Arc<KademliaProtocol>,
+    id: [u8; ID_LEN],
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.protocol.welcome_in_flight.remove(&self.id);
+    }
+}
+
 impl KademliaProtocol {
     /// A node made contact: add it to the routing table at once (Kademlia
     /// §2.2), and queue the records it should hold (§2.5). Only the records
@@ -55,26 +69,40 @@ impl KademliaProtocol {
             );
             return;
         }
-        if self.welcome_in_flight.contains_key(&node.id) {
+        let Some(place) = self.take_place(&node) else {
             return;
+        };
+        self.spawn_task(async move {
+            let protocol = &place.protocol;
+            if let Ok(_permit) = Arc::clone(&protocol.welcome_permits).acquire_owned().await {
+                protocol.replicate_to(&node).await;
+            }
+        });
+    }
+
+    /// A place in the replication queue for `node`: `None` if it holds one
+    /// already or the queue is full. The place is given back when dropped,
+    /// so a replication that panics or is aborted does not keep it: kept,
+    /// the node would never be queued again, and `MAX_WELCOME_QUEUE` such
+    /// places would leave every node met afterwards to the republication.
+    fn take_place(self: &Arc<Self>, node: &Node) -> Option<Place> {
+        if self.welcome_in_flight.contains_key(&node.id) {
+            return None;
         }
         if self.welcome_in_flight.len() >= MAX_WELCOME_QUEUE {
             log::debug!(
                 "Replication queue full: {} gets its records from the next republication",
                 node
             );
-            return;
+            return None;
         }
         if self.welcome_in_flight.insert(node.id, ()).is_some() {
-            return;
+            return None;
         }
-        let p = Arc::clone(self);
-        self.spawn_task(async move {
-            if let Ok(_permit) = Arc::clone(&p.welcome_permits).acquire_owned().await {
-                p.replicate_to(&node).await;
-            }
-            p.welcome_in_flight.remove(&node.id);
-        });
+        Some(Place {
+            protocol: Arc::clone(self),
+            id: node.id,
+        })
     }
 
     /// A lookup of this node's own id is over, from at least one contact
@@ -335,6 +363,22 @@ mod tests {
 
         // The slow replication is still under way: the queue is full.
         assert_eq!(protocol.welcome_in_flight.len(), MAX_WELCOME_QUEUE);
+    }
+
+    /// A replication that panics gives its node's place in the queue back:
+    /// the node can be queued again, and such places cannot fill the queue.
+    #[tokio::test]
+    async fn a_replication_that_panics_gives_its_place_back() {
+        let protocol = test_protocol(Arc::new(TestHandler::new(true, true)), false).await;
+        let node = Node::new([9; ID_LEN], Some("127.0.0.1".to_string()), Some(9300));
+        let place = protocol.take_place(&node).expect("a free place");
+        assert!(protocol.take_place(&node).is_none(), "one place per node");
+        let replication = tokio::spawn(async move {
+            let _place = place;
+            panic!("a replication that fails");
+        });
+        assert!(replication.await.unwrap_err().is_panic());
+        assert!(protocol.take_place(&node).is_some());
     }
 
     /// New nodes falling into a full bucket ping its oldest contact once at a
