@@ -374,7 +374,11 @@ and the mean traffic of a remote read (a node with a local copy sends
 nothing). Reading the counters runs `docker exec` in every container, which
 loads the host: time publications without `--counters`. Bytes are UDP payloads,
 KADF header included, without IP, UDP and Ethernet headers. Watchers' reads are
-counted too, so `--watchers 0` counts the publication alone.
+counted too, so `--watchers 0` counts the publication alone. A node whose
+counters could not be read is left out of a round's totals and named in
+`unread`; a node whose counts went back restarted during the round and is
+counted from zero, named in `restarted`. The summary counts the rounds with
+either, whose totals are lower bounds, in every mode that reads counters.
 
 ```
 testbed/measure.py update --rounds 20 --restart 1 [--liars N] [--counters]

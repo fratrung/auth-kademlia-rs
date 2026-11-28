@@ -57,12 +57,24 @@ def all_counters(pool, nodes):
 
 
 def counters_delta(before, after):
-    """What every node together sent between two snapshots of all_counters."""
-    total = {"sent": {}, "resends_to_measured_peers": 0, "resends_to_unmeasured_peers": 0, "checks": {}}
-    for node, last in after.items():
-        first = before.get(node)
+    """What every node together sent between two snapshots of all_counters.
+    A node whose counts went back restarted in between and counted again
+    from zero: it counts from zero here too, a lower bound, where its
+    difference went negative. A node without both snapshots is left out.
+    Both are named (`restarted`, `unread`), so that a total missing part of
+    the nodes does not pass for a whole one. A node that restarted and then
+    counted past every earlier count is not seen: the snapshot carries no
+    start identifier."""
+    total = {"sent": {}, "resends_to_measured_peers": 0, "resends_to_unmeasured_peers": 0, "checks": {},
+             "restarted": [], "unread": []}
+    for node in sorted(set(before) | set(after)):
+        first, last = before.get(node), after.get(node)
         if not last or not first:
+            total["unread"].append(node)
             continue
+        if went_back(first, last):
+            total["restarted"].append(node)
+            first = zeroed(last)
         for kind, sent in last["sent"].items():
             was = first["sent"].get(kind, {"datagrams": 0, "bytes": 0})
             into = total["sent"].setdefault(kind, {"datagrams": 0, "bytes": 0})
@@ -81,6 +93,18 @@ def counters_delta(before, after):
     return total
 
 
+def went_back(first, last):
+    """Whether a count of the snapshot `last` is below the same count of
+    `first`."""
+    if isinstance(last, dict):
+        return any(key in first and went_back(first[key], value) for key, value in last.items())
+    if isinstance(last, list):
+        return any(went_back(was, value) for was, value in zip(first, last))
+    if isinstance(last, (int, float)) and not isinstance(last, bool):
+        return last < first
+    return False
+
+
 def zeroed(value):
     """A snapshot of counters with every count at zero: what a node that
     restarted counted from."""
@@ -93,11 +117,22 @@ def zeroed(value):
     return value
 
 
+def print_incomplete(counted):
+    """The summary line of the rounds whose counters miss some nodes."""
+    partial = [c for c in counted if c.get("restarted") or c.get("unread")]
+    if partial:
+        print(f"  rounds with counters missing nodes: {len(partial)} of {len(counted)} "
+              f"({sum(len(c.get('unread', [])) for c in partial)} node snapshots unread, "
+              f"{sum(len(c.get('restarted', [])) for c in partial)} counted from a restart): "
+              f"their totals are lower bounds")
+
+
 def print_counters(rounds, per="publication"):
     """Medians per operation of what the nodes sent, and the checks of all rounds."""
     counted = [r["counters"] for r in rounds if r.get("counters")]
     if not counted:
         return
+    print_incomplete(counted)
     median = lambda values: statistics.median(values) if values else 0
     total_bytes = [sum(s["bytes"] for s in c["sent"].values()) for c in counted]
     total_datagrams = [sum(s["datagrams"] for s in c["sent"].values()) for c in counted]
@@ -152,6 +187,7 @@ def print_read_counters(rounds):
     remote = sum(n for _, n in counted)
     if not remote:
         return
+    print_incomplete([delta for delta, _ in counted])
     sent = {}
     for delta, _ in counted:
         for kind, value in delta["sent"].items():

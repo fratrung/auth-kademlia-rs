@@ -206,5 +206,30 @@ class OwnerVersions(unittest.TestCase):
         self.assertEqual([r["rotations"] for r in result["rounds"]], [[self.REJECTED]])
 
 
+def snapshot(stores):
+    """The counters of a node that has sent `stores` STOREs, and nothing else."""
+    return {"sent": {"Store": {"datagrams": stores, "bytes": 10 * stores}},
+            "resends_to_measured_peers": 0, "resends_to_unmeasured_peers": 0, "checks": {"accepted": stores}}
+
+
+class CountersDelta(unittest.TestCase):
+    """What every node sent between two snapshots: a node that restarted
+    counts from zero, a node that was not read is named, and neither
+    passes unseen."""
+
+    def test_a_node_that_restarted_counts_from_zero(self):
+        total = measure.counters_delta({"node-1": snapshot(12), "node-2": snapshot(5)},
+                                       {"node-1": snapshot(2), "node-2": snapshot(7)})
+        self.assertEqual(total["sent"]["Store"], {"datagrams": 4, "bytes": 40})
+        self.assertEqual(total["checks"]["accepted"], 4)
+        self.assertEqual((total["restarted"], total["unread"]), (["node-1"], []))
+
+    def test_a_node_not_read_is_named(self):
+        total = measure.counters_delta({"node-1": snapshot(1), "node-2": snapshot(1)},
+                                       {"node-1": None, "node-2": snapshot(3)})
+        self.assertEqual(total["sent"]["Store"]["datagrams"], 2)
+        self.assertEqual((total["restarted"], total["unread"]), ([], ["node-1"]))
+
+
 if __name__ == "__main__":
     unittest.main()
