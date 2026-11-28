@@ -31,41 +31,65 @@ def sync_args(**changes):
     return argparse.Namespace(**(args | changes))
 
 
-class FakeTestbed:
-    """A testbed in which every replica holds `holds`, and the restarted
-    replica holds the current key at once and has sent `list_keys`
-    `ListKeys` since it started."""
+def update_args(**changes):
+    """The arguments of `measure.py update` with its defaults."""
+    args = {"owner": "node-1", "rounds": 1, "rotations": 1, "restart": 0, "counters": False,
+            "settle": 0, "wait": 0, "liars": 0, "lie": "on"}
+    return argparse.Namespace(**(args | changes))
 
-    def __init__(self, holds="k1", list_keys=0):
-        self.holds = holds
+
+def outage_args(**changes):
+    """The arguments of `measure.py outage` with its defaults."""
+    args = {"owner": "node-1", "lost": [1], "rounds": 1, "rotations": 1, "settle": 0, "wait": 0,
+            "reads": False, "joiners": 0, "owner_returns": False}
+    return argparse.Namespace(**(args | changes))
+
+
+class FakeTestbed:
+    """A testbed whose owner publishes key `k0` and rotates to `k1`. In
+    round `i`, `holders[i]` of the replicas asked hold `k1` and the others
+    `k0` (the last count holds for later rounds); a node restarted holds
+    `k1` at once, and has sent `list_keys` `ListKeys` since it started."""
+
+    def __init__(self, holders=(3,), list_keys=0):
+        self.holders = list(holders)
         self.list_keys = list_keys
+        self.round = -1
 
     def ctl(self, node, *command, check=True):
+        if command[0] == "new":
+            self.round += 1
+            return {"did": DID}
         answers = {
-            "new": {"did": DID},
-            "publish": {"record": {"signing_key": "k0"}},
-            "update": {"to_key": "k1"},
+            "publish": {"record": {"signing_key": "k0"}, "outcome": "Complete"},
+            "update": {"to_key": "k1", "outcome": "Complete", "ms": 1.0},
             "storage": {"records": []},
             "counters": {"counters": {"sent": {"ListKeys": {"datagrams": self.list_keys, "bytes": 0}}}},
+            "get": {"record": {"signing_key": "k1"}},
+            "push": {"answers": {}},
         }
         return answers[command[0]]
 
-    def run(self, out, args):
-        """Run `measure.py sync` with `args` on this testbed: the JSON it
-        writes."""
+    def keys_of(self, nodes, did):
+        count = self.holders[min(self.round, len(self.holders) - 1)]
+        return {node: "k1" if i < count else "k0" for i, node in enumerate(nodes)}
+
+    def run(self, out, command, args, prefix):
+        """Run `command` of measure.py with `args` on this testbed: the JSON
+        it writes, named `prefix-*.json`."""
         with (
             mock.patch.object(measure, "load_config", return_value=CONFIG),
             mock.patch.object(measure, "ctl", side_effect=self.ctl),
             mock.patch.object(measure, "run"),
             mock.patch.object(measure, "set_liars"),
             mock.patch.object(measure, "wait_answering", return_value=True),
-            mock.patch.object(measure, "keys_of", side_effect=lambda nodes, did: dict.fromkeys(nodes, self.holds)),
-            mock.patch.object(measure, "record_key", return_value=self.holds),
+            mock.patch.object(measure, "keys_of", side_effect=self.keys_of),
+            mock.patch.object(measure, "record_key", return_value="k1"),
             mock.patch.object(measure, "GENERATED", Path(out)),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            measure.cmd_sync(args)
-        (written,) = Path(out).glob("sync-*.json")
+            command(args)
+        (written,) = Path(out).glob(f"{prefix}-*.json")
         return json.loads(written.read_text())
 
 
@@ -98,11 +122,48 @@ class SyncPreconditions(unittest.TestCase):
 class SyncRounds(unittest.TestCase):
     """What each round of `sync` records."""
 
+    def run_sync(self, testbed, args):
+        with tempfile.TemporaryDirectory() as out:
+            return testbed.run(out, measure.cmd_sync, args, "sync")
+
     def test_each_round_records_the_list_keys_the_replica_sent(self):
         for sent in (0, 3):
-            with tempfile.TemporaryDirectory() as out:
-                result = FakeTestbed(list_keys=sent).run(out, sync_args())
+            result = self.run_sync(FakeTestbed(list_keys=sent), sync_args())
             self.assertEqual([r["list_keys_sent"] for r in result["rounds"]], [sent])
+
+    def test_a_round_that_cannot_be_measured_is_recorded(self):
+        result = self.run_sync(FakeTestbed(holders=[0, 3]), sync_args(rounds=2))
+        self.assertEqual(len(result["rounds"]), 2)
+        self.assertIn("skipped", result["rounds"][0])
+        self.assertNotIn("skipped", result["rounds"][1])
+
+    def test_rounds_none_of_which_can_be_measured_are_written_then_refused(self):
+        with tempfile.TemporaryDirectory() as out:
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+                FakeTestbed(holders=[0]).run(out, measure.cmd_sync, sync_args(rounds=2), "sync")
+            (written,) = Path(out).glob("sync-*.json")
+            rounds = json.loads(written.read_text())["rounds"]
+        self.assertEqual([("skipped" in r) for r in rounds], [True, True])
+
+
+class Victims(unittest.TestCase):
+    """`update` and `outage` restart replicas that hold the current version:
+    a round with fewer such replicas than asked for records both counts."""
+
+    def test_update_records_the_victims_asked_for(self):
+        with tempfile.TemporaryDirectory() as out:
+            result = FakeTestbed(holders=[1]).run(
+                out, measure.cmd_update, update_args(restart=2), "update")
+        (entry,) = result["rounds"]
+        self.assertEqual((entry["victims_requested"], len(entry["victims"])), (2, 1))
+
+    def test_outage_records_the_victims_asked_for(self):
+        with tempfile.TemporaryDirectory() as out:
+            result = FakeTestbed(holders=[1]).run(
+                out, measure.cmd_outage, outage_args(lost=[2]), "outage")
+        (entry,) = result["rounds"]
+        self.assertEqual((entry["victims_requested"], len(entry["victims"])), (2, 1))
 
 
 if __name__ == "__main__":

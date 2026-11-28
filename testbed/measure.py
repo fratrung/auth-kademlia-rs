@@ -370,6 +370,7 @@ def cmd_update(args):
                                     "unproven_refusals", "invalid")},
                 "versions": versions,
                 "rotations": rotations,
+                "victims_requested": args.restart,
                 "victims": victims,
                 "replicas": tally([label(held[n]) for n in replicas if n not in victims]),
                 "restarted": tally([label(held[n]) for n in victims]),
@@ -400,6 +401,10 @@ def cmd_update(args):
     print(f"  rotation time, no replica restarted: {summary(plain)}")
     if args.restart:
         print(f"  rotation time, after the restart: {summary([r['ms'] for r in last if r['after_restart']])}")
+        short = sum(1 for r in rounds if len(r["victims"]) < r["victims_requested"])
+        if short:
+            print(f"  rounds with fewer than {args.restart} replica(s) restarted: {short}, "
+                  f"too few held the current version")
     for field, what in (("replicas", "replicas not restarted"), ("restarted", "restarted replicas"),
                         ("reads", "reads by every other node")):
         total = {name: sum(r[field][name] for r in rounds) for name in ("current", "older", "other", "none")}
@@ -645,7 +650,8 @@ def cmd_outage(args):
             finally:
                 run(["docker", "unpause", container(args.owner)], capture=True)
             entry = {
-                "did": did, "lost": lost, "replicas": len(replicas), "victims": victims,
+                "did": did, "lost": lost, "replicas": len(replicas),
+                "victims_requested": lost, "victims": victims,
                 "publication": published.get("outcome"), "rotations": rotations,
                 "versions": versions, "before": before, "after_loss": after_loss,
                 "after_push": after_push, "push_answers": answers,
@@ -681,6 +687,10 @@ def cmd_outage(args):
                      f"{summary_counts([r['after_owner']['current'] for r in group])}, fully restored "
                      f"{sum(1 for r in group if r['after_owner']['current'] == r['replicas'])}/{len(group)}")
         print(line)
+        short = sum(1 for r in group if len(r["victims"]) < r["victims_requested"])
+        if short:
+            print(f"      rounds with fewer than {lost} replica(s) lost: {short}, "
+                  f"too few held the current version")
         for when, field in (("owner offline", "reads_owner_offline"), ("owner back", "reads_owner_back"),
                             ("nodes joining with the owner offline", "joiner_reads")):
             totals = [r[field] for r in group if r.get(field)]
@@ -737,7 +747,11 @@ def cmd_sync(args):
             held = keys_of(replicas, did)
             holders = [n for n in replicas if held[n] == versions[-1]]
             if not holders:
+                # Recorded, out of every measure but counted: a round left
+                # out of the file hid it from the denominators.
                 print(f"{number:>5}  no replica holds the current version: skipped")
+                rounds.append({"did": did, "versions": versions,
+                               "skipped": "no replica holds the current version"})
                 continue
             victim = holders[(number - 1) % len(holders)]
             # The nodes closest to the victim: those it asks first.
@@ -789,26 +803,30 @@ def cmd_sync(args):
             asked = "-" if list_keys is None else list_keys
             print(f"{number:>5}  {victim:<9} {entry['holds']:<8} {refilled:>10}  {asked:>8}  {entry['records_held']}")
 
-    if not rounds:
-        fail("no round ran")
-    print("\nsummary")
-    if args.liars:
-        print(f"  liars in ListKeys: the {args.liars} node(s) closest to the restarted replica, every round")
-    held = {name: sum(1 for r in rounds if r["holds"] == name) for name in ("current", "older", "other", "none")}
-    print(f"  restarted replica after {args.wait:g} s: current {held['current']}/{len(rounds)}, "
-          f"older {held['older']}, other {held['other']}, none {held['none']}")
-    print(f"  time to hold the current version, from when it answers again: "
-          f"{summary([r['refilled_ms'] for r in rounds if r['refilled_ms'] is not None])}")
-    print(f"  records held by the restarted replica: {summary_counts([r['records_held'] for r in rounds])}")
-    silent = sum(1 for r in rounds if r["list_keys_sent"] == 0)
-    unknown = sum(1 for r in rounds if r["list_keys_sent"] is None)
-    if silent or unknown:
-        print(f"  rounds in which the restarted replica sent no ListKeys: {silent}, "
-              f"its counters unreadable: {unknown}: those rounds do not measure the synchronization")
-    print_counters(rounds, per="restart")
     GENERATED.mkdir(exist_ok=True)
     out = GENERATED / f"sync-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds}, indent=2) + "\n")
+    measured = [r for r in rounds if "skipped" not in r]
+    if not measured:
+        fail(f"no round could be measured: no replica held the current version (details: {out})")
+    print("\nsummary")
+    skipped = len(rounds) - len(measured)
+    print(f"  rounds measured: {len(measured)} of {len(rounds)}"
+          + (f", {skipped} skipped: no replica held the current version" if skipped else ""))
+    if args.liars:
+        print(f"  liars in ListKeys: the {args.liars} node(s) closest to the restarted replica, every round")
+    held = {name: sum(1 for r in measured if r["holds"] == name) for name in ("current", "older", "other", "none")}
+    print(f"  restarted replica after {args.wait:g} s: current {held['current']}/{len(measured)}, "
+          f"older {held['older']}, other {held['other']}, none {held['none']}")
+    print(f"  time to hold the current version, from when it answers again: "
+          f"{summary([r['refilled_ms'] for r in measured if r['refilled_ms'] is not None])}")
+    print(f"  records held by the restarted replica: {summary_counts([r['records_held'] for r in measured])}")
+    silent = sum(1 for r in measured if r["list_keys_sent"] == 0)
+    unknown = sum(1 for r in measured if r["list_keys_sent"] is None)
+    if silent or unknown:
+        print(f"  rounds in which the restarted replica sent no ListKeys: {silent}, "
+              f"its counters unreadable: {unknown}: those rounds do not measure the synchronization")
+    print_counters(measured, per="restart")
     print(f"  details: {out}")
 
 

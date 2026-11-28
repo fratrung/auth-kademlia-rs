@@ -381,7 +381,9 @@ replicas closest to the key lie in `FindHash` (`ctl <node> lie on`) for the
 round; with `--lie v0` they claim position 0 under a made-up hash instead
 (`lie v0`). Neither claim can be shown, so neither refuses anything. The mode
 reads the DHT key of self-certifying and of UUID DIDs, so it also measures
-older images.
+older images. Fewer replicas than `M` may hold the current position: each
+round records the replicas asked for (`victims_requested`) and those
+restarted (`victims`), and the summary counts the rounds with fewer.
 
 ```
 testbed/measure.py churn --duration 600 --liars 1
@@ -410,7 +412,11 @@ replica that still holds the record then sends it to the `k` closest nodes
 replicas hold before the loss, after it and after the holders' republication,
 and the answers to their STOREs. With `--owner-returns` the owner then comes
 back, sends its current record again (`republish`),
-and the replicas are counted once more.
+and the replicas are counted once more. Each round records the replicas
+asked for (`victims_requested`) and those lost (`victims`), fewer when
+fewer held the current position (with `k` = 20 the owner may be one of the
+20 closest, leaving 19 replicas), and the summary counts the rounds with
+fewer under each `M`.
 
 ```
 testbed/testbed.py up --nodes 130 --k 20 --alpha 3 --profile wan-eu
@@ -444,7 +450,10 @@ to `--wait`, 35 s, beyond the 30 s of a synchronization), how many
 `ListKeys` it sent since it started, from its counters, and how many
 records it holds then: a made-up key is never shown, so never stored. A
 round in which it sent no `ListKeys` does not measure the synchronization,
-and the summary counts those rounds. It refuses a testbed started with
+and the summary counts those rounds. A round in which no replica holds the
+current position is recorded as skipped, with the reason, out of every
+measure; the summary gives the rounds measured of those run, and if none
+could be, the file is written and the command fails. It refuses a testbed started with
 `--data-dir`, whose replica holds its records again as soon as it starts
 (a record read back from disk was counted as refilled in about a
 millisecond), or with `--no-sync`, whose replica never asks.
