@@ -125,8 +125,14 @@ impl DurableDir {
     }
 
     /// Make the file of `key` hold the record `value`, which expires at
-    /// `expires`, durably, before returning.
-    pub(crate) fn write_record(&self, key: &[u8], value: &[u8], expires: u64) -> io::Result<()> {
+    /// `expires`, durably, before returning: `Written::NotFlushed` when the
+    /// file is in place but its directory could not be flushed.
+    pub(crate) fn write_record(
+        &self,
+        key: &[u8],
+        value: &[u8],
+        expires: u64,
+    ) -> io::Result<Written> {
         let mut bytes = header(RECORD);
         bytes.extend_from_slice(&expires.to_be_bytes());
         bytes.extend_from_slice(value);
@@ -139,10 +145,10 @@ impl DurableDir {
         let mut bytes = header(MARKER);
         bytes.extend_from_slice(&seq.to_be_bytes());
         bytes.extend_from_slice(&until.to_be_bytes());
-        self.replace(key, &bytes)
+        self.replace(key, &bytes)?.durably()
     }
 
-    fn replace(&self, key: &[u8], bytes: &[u8]) -> io::Result<()> {
+    fn replace(&self, key: &[u8], bytes: &[u8]) -> io::Result<Written> {
         write_durably(
             &self.dir,
             &self.path(key, TEMPORARY),
@@ -160,7 +166,7 @@ impl DurableDir {
         bytes.extend_from_slice(&checksum);
         let target = self.dir.join(RENEWALS_FILE);
         let temporary = target.with_extension(TEMPORARY);
-        write_durably(&self.dir, &temporary, &target, &bytes, false)
+        write_durably(&self.dir, &temporary, &target, &bytes, false)?.durably()
     }
 
     /// The renewals the file of renewals holds, by key; none if it is
@@ -237,17 +243,40 @@ impl DurableDir {
     }
 }
 
+/// How a write of `write_durably` that reached the rename went.
+#[must_use]
+pub(crate) enum Written {
+    /// In place and flushed, its directory too: it survives a power cut.
+    Durably,
+    /// Renamed into place, but its directory could not be flushed: a
+    /// restart finds it, a power cut may not. The caller must not take it
+    /// for unchanged: memory follows what the directory now holds.
+    NotFlushed(io::Error),
+}
+
+impl Written {
+    /// For a caller that needs no more than durable or not: an error when
+    /// the directory was not flushed.
+    pub(crate) fn durably(self) -> io::Result<()> {
+        match self {
+            Self::Durably => Ok(()),
+            Self::NotFlushed(error) => Err(error),
+        }
+    }
+}
+
 /// Make `target`, a file of `dir`, hold `bytes`: written to `temporary`,
 /// flushed to the device, renamed over `target`, and the directory
 /// flushed. With `owner_only` only the owner of the process can read or
-/// write the file.
+/// write the file. An error means `target` is unchanged; once it has been
+/// renamed, a failed flush of the directory is `Written::NotFlushed`.
 pub(crate) fn write_durably(
     dir: &Path,
     temporary: &Path,
     target: &Path,
     bytes: &[u8],
     owner_only: bool,
-) -> io::Result<()> {
+) -> io::Result<Written> {
     // A temporary file left by a crash keeps its permissions when opened
     // again: start from a new one.
     match fs::remove_file(temporary) {
@@ -268,7 +297,10 @@ pub(crate) fn write_durably(
     file.sync_all()?;
     drop(file);
     fs::rename(temporary, target)?;
-    sync_dir(dir)
+    Ok(match sync_dir(dir) {
+        Ok(()) => Written::Durably,
+        Err(error) => Written::NotFlushed(error),
+    })
 }
 
 /// A rename or a removal is durable once its directory is.
@@ -379,6 +411,19 @@ pub(crate) mod test_dir {
         }
     }
 
+    /// Make `dir` let files be written and renamed in it but refuse to be
+    /// opened itself, so that its flush fails after a rename (`refuse`), or
+    /// open to its owner again. `false` when the process opens it anyway, as
+    /// root can.
+    pub(crate) fn refuse_directory_flush(dir: &Path, refuse: bool) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if refuse { 0o300 } else { 0o700 };
+        if std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).is_err() {
+            return false;
+        }
+        refuse != std::fs::File::open(dir).is_ok()
+    }
+
     /// Make `dir` refuse new files, or accept them again. `false` when the
     /// process can write there anyway, as root can.
     pub(crate) fn set_read_only(dir: &Path, read_only: bool) -> bool {
@@ -405,6 +450,7 @@ mod tests {
         let store = DurableDir::open(dir.path().to_path_buf()).unwrap();
         store
             .write_record(&[1; 32], b"record", 1_700_000_000_000)
+            .and_then(Written::durably)
             .unwrap();
         store.write_marker(&[2; 32], 6, 42).unwrap();
         let record = Stored::Record {
@@ -451,7 +497,10 @@ mod tests {
     fn a_file_whose_bytes_changed_is_skipped_and_kept() {
         let dir = TestDir::new();
         let store = DurableDir::open(dir.path().to_path_buf()).unwrap();
-        store.write_record(&[1; 32], b"record", 7).unwrap();
+        store
+            .write_record(&[1; 32], b"record", 7)
+            .and_then(Written::durably)
+            .unwrap();
         store.write_marker(&[2; 32], 6, 42).unwrap();
         for (key, at) in [([1u8; 32], HEADER_LEN + 8 + 2), ([2u8; 32], HEADER_LEN + 7)] {
             let path = dir.path().join(format!("{}.rec", hex::encode(key)));
@@ -471,7 +520,10 @@ mod tests {
         let dir = TestDir::new();
         let store = DurableDir::open(dir.path().to_path_buf()).unwrap();
         for (key, value) in [(1u8, &b"six"[..]), (2, b"seven"), (3, b"eight")] {
-            store.write_record(&[key; 32], value, 100).unwrap();
+            store
+                .write_record(&[key; 32], value, 100)
+                .and_then(Written::durably)
+                .unwrap();
         }
         let mut renewals = Renewals::with_capacity(3);
         for (key, record, expires) in [(1u8, &b"six"[..], 200), (2, b"six", 200), (3, b"eight", 50)]

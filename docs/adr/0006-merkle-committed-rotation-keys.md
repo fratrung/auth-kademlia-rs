@@ -480,6 +480,21 @@ replica of 20 records. The default batching interval is now one day, as is
 the republication (point 10), well within the 14-day TTL: a power cut loses
 at most a day of TTL, never a record.
 
+**Amended, 2026-11-27: a file renamed into place whose directory was not
+flushed.** A file is replaced by writing a temporary one, flushing it,
+renaming it over the old one and flushing the directory. When only that
+last flush fails, the new file is already in place: a restart loads it, a
+power cut may not. The write was reported as failed and memory kept the
+old record, so memory and disk disagreed until the next write of the key or
+a restart, and the custody, whose state had 1 written as signed, signed 1
+again when asked again (found in a review, reproduced on Linux with a
+directory that can be written but not opened). Since then memory follows
+what the directory holds: the replica holds 6, the custody holds 1 as
+signed and returns the same bytes when asked again, and neither confirms
+the write, since its durability is unknown: the STORE gets no answer, the
+custody returns an error. A restart loads the complete 6, or after a power
+cut the complete 5; nothing was confirmed that it may lose.
+
 At the ADR 0005 estimate of 6.5 KB per record, 20 DIDs require about 130 KB
 of record bytes before filesystem and ADR 0006 format overhead. A weekly
 rotation at every DID would add about 130 KB of new record payload writes
@@ -492,6 +507,8 @@ per week. Neither number estimates physical writes to the storage medium.
   with all peers offline. GET must return the exact bytes of 6.
 - Fail the durable write for 6 while 5 is still live. The STORE or UPDATE
   must not confirm 6. Recovery must still yield the complete 5.
+- Rename the file of 6 into place, then fail the flush of its directory.
+  The STORE must not confirm 6; memory and a restart must both hold 6.
 - Renew identical 6 from expiry E1 to E2. After a crash before the flush,
   restart before E1 and check that 6 has the original durable expiry E1.
   Repeat with a completed flush and check that 6 survives until E2.

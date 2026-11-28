@@ -659,6 +659,9 @@ any list the issuer signed, an older one included.
   other node answers. A new or changed record is on the device before the
   replica acknowledges it; if the disk refuses the write, nothing changes
   and the replica does not answer, so the sender counts it as unavailable.
+  If only the flush of the directory fails, the new file is already in
+  place: the replica holds the new record in memory too, as a restart
+  would, and still does not answer, since a power cut may lose it.
   A renewal of the same bytes only moves the expiry, so the record file is
   not written again: once a day the expiries that renewals moved later are
   written all in one file, each with the SHA-256 of the record it renews, so

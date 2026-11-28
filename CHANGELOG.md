@@ -193,6 +193,11 @@ application.
 
 ### Security
 
+- A durable write whose file was renamed into place but whose directory
+  could not be flushed no longer leaves memory behind the disk: a replica
+  holds the new record, unconfirmed, and the custody holds the position as
+  signed and returns the same record when asked again, where it signed that
+  position a second time.
 - `MlDsaKeyManager.store_private_key` writes the private key readable by its
   owner only (`0600`), through a new file renamed over the old one: it was
   created with the permissions of the umask, usually readable by every user

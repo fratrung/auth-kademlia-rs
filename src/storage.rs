@@ -23,7 +23,7 @@ use dashmap::mapref::entry::{Entry, VacantEntry};
 use dashmap::DashMap;
 
 use crate::auth_handler::tree::tree_form;
-use crate::durable::{DurableDir, Renewals, Stored};
+use crate::durable::{DurableDir, Renewals, Stored, Written};
 use crate::utils::{digest_bytes, ID_LEN};
 
 /// Two weeks in seconds — the default record TTL used by AuthKademlia.
@@ -472,11 +472,24 @@ impl ForgetfulStorage {
     }
 
     /// Write the record `value`, renewed at `now`, as the file of `key`.
-    /// `true` when it is durable, or when this store keeps no files.
-    fn persist_record(&self, key: &[u8], value: &[u8], now: u64) -> bool {
-        self.durable
-            .as_ref()
-            .is_none_or(|durable| report(key, durable.write_record(key, value, self.expires(now))))
+    fn persist_record(&self, key: &[u8], value: &[u8], now: u64) -> Persisted {
+        let Some(durable) = &self.durable else {
+            return Persisted::Durably;
+        };
+        match durable.write_record(key, value, self.expires(now)) {
+            Ok(Written::Durably) => Persisted::Durably,
+            Ok(Written::NotFlushed(error)) => {
+                log::error!(
+                    "storage: the file of {} is in place, its directory not flushed: {error}",
+                    hex::encode(key)
+                );
+                Persisted::NotFlushed
+            }
+            Err(error) => {
+                log::error!("storage: the file of {}: {error}", hex::encode(key));
+                Persisted::Failed
+            }
+        }
     }
 
     /// Insert the record `value`, written at `now`, under a vacant key:
@@ -491,7 +504,8 @@ impl ForgetfulStorage {
         if !self.reserve_bytes(cost) {
             return StorageWriteStatus::CapacityExceeded;
         }
-        if !self.persist_record(entry.key(), &value, now) {
+        let persisted = self.persist_record(entry.key(), &value, now);
+        if persisted == Persisted::Failed {
             self.release_bytes(cost);
             return StorageWriteStatus::WriteFailed;
         }
@@ -500,7 +514,7 @@ impl ForgetfulStorage {
             renewed_at: now,
             written_at: now,
         });
-        StorageWriteStatus::Stored
+        persisted.status()
     }
 
     /// Make `slot`, of `key`, the record `value` written at `now`: first on
@@ -516,7 +530,8 @@ impl ForgetfulStorage {
         if new > old && !self.reserve_bytes(new - old) {
             return StorageWriteStatus::CapacityExceeded;
         }
-        if !self.persist_record(key, &value, now) {
+        let persisted = self.persist_record(key, &value, now);
+        if persisted == Persisted::Failed {
             self.release_bytes(new.saturating_sub(old));
             return StorageWriteStatus::WriteFailed;
         }
@@ -526,7 +541,7 @@ impl ForgetfulStorage {
             renewed_at: now,
             written_at: now,
         };
-        StorageWriteStatus::Stored
+        persisted.status()
     }
 
     fn reserve_bytes(&self, additional: usize) -> bool {
@@ -565,6 +580,29 @@ impl ForgetfulStorage {
 
 /// `true` when `result`, a file operation for `key`, succeeded; a failure
 /// is logged.
+/// Whether the record of a write is in its file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Persisted {
+    /// Flushed, its directory too, or this store keeps no files.
+    Durably,
+    /// In its file, which a restart loads, but the directory was not
+    /// flushed: memory takes it, as a restart would, and the write is not
+    /// confirmed (`WriteFailed`), since a power cut may lose it.
+    NotFlushed,
+    /// Not written: nothing changed.
+    Failed,
+}
+
+impl Persisted {
+    /// What a write that reached its file reports.
+    fn status(self) -> StorageWriteStatus {
+        match self {
+            Self::Durably => StorageWriteStatus::Stored,
+            Self::NotFlushed | Self::Failed => StorageWriteStatus::WriteFailed,
+        }
+    }
+}
+
 fn report(key: &[u8], result: io::Result<()>) -> bool {
     result
         .inspect_err(|error| log::error!("storage: the file of {}: {error}", hex::encode(key)))
@@ -863,7 +901,7 @@ mod tests {
     use std::sync::atomic::AtomicU64;
 
     use crate::auth_handler::test_tree::TreeOwner;
-    use crate::durable::test_dir::{set_read_only, TestDir};
+    use crate::durable::test_dir::{refuse_directory_flush, set_read_only, TestDir};
 
     const TTL: i64 = 100;
     const TTL_MS: u64 = 100_000;
@@ -900,6 +938,33 @@ mod tests {
         );
         drop(store);
         assert_eq!(reopen(&dir, &clock).get(b"k"), Some(b"six".to_vec()));
+    }
+
+    /// The files of 6 and of another key are renamed into place, then the
+    /// directory cannot be flushed: neither write is confirmed, but memory
+    /// holds what a restart finds, 6 and the other record.
+    #[test]
+    fn a_record_renamed_into_place_is_held_though_the_directory_was_not_flushed() {
+        let (_, clock) = clock();
+        let dir = TestDir::new();
+        let store = reopen(&dir, &clock);
+        store.set(b"k".to_vec(), b"five".to_vec());
+        if !refuse_directory_flush(dir.path(), true) {
+            eprintln!("skipped: this process opens a directory it may not read");
+            return;
+        }
+        let six = store.replace_if(b"k", b"five", b"six".to_vec());
+        let other = store.insert_if_absent(b"other".to_vec(), b"value".to_vec());
+        refuse_directory_flush(dir.path(), false);
+        assert_eq!(six, ReplaceStatus::WriteFailed);
+        assert_eq!(other, StorageWriteStatus::WriteFailed);
+        assert_eq!(store.get(b"k"), Some(b"six".to_vec()));
+        assert_eq!(store.get(b"other"), Some(b"value".to_vec()));
+        assert_eq!(store.current_storage_bytes(), 1 + 3 + 5 + 5);
+        drop(store);
+        let reopened = reopen(&dir, &clock);
+        assert_eq!(reopened.get(b"k"), Some(b"six".to_vec()));
+        assert_eq!(reopened.get(b"other"), Some(b"value".to_vec()));
     }
 
     /// The write of 6 fails while 5 is live: 6 is not confirmed, and the

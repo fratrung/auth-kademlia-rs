@@ -15,7 +15,7 @@ use crate::auth_handler::owner::OwnerError;
 use crate::auth_handler::tree::{document_at, tree_form, Genesis, MAX_RECORD_LEN, RESERVED};
 use crate::auth_handler::{DIDSignatureVerifierHandler, SignatureVerifierHandler};
 use crate::crypto::mldsa::MlDsa65KeyPair;
-use crate::durable::test_dir::{set_read_only, TestDir};
+use crate::durable::test_dir::{refuse_directory_flush, set_read_only, TestDir};
 use crate::utils::digest_bytes;
 
 use super::*;
@@ -320,6 +320,28 @@ fn an_authorized_early_activation_signs_the_next_position_and_keeps_it() {
     owner = owner.restart();
     assert_eq!(owner.custody.due(), Due::Position(6));
     assert_eq!(owner.custody.pending(), Some(six));
+}
+
+/// The state with 1 signed is renamed into place, then the directory cannot
+/// be flushed: 1 is not returned, but the custody holds it as signed, as a
+/// restart finds it, so 1 is signed once: asked again, the same bytes come
+/// back.
+#[test]
+fn a_position_whose_directory_was_not_flushed_is_signed_once() {
+    let mut owner = Owner::new();
+    owner.publish(0);
+    owner.at(slot(1));
+    if !refuse_directory_flush(owner.dir.path(), true) {
+        eprintln!("skipped: this process opens a directory it may not read");
+        return;
+    }
+    let first = owner.custody.prepare(1, &template());
+    refuse_directory_flush(owner.dir.path(), false);
+    assert!(matches!(first, Err(CustodyError::Io(_))), "{first:?}");
+    let signed = owner.custody.pending().expect("held as signed");
+    assert_eq!(owner.custody.prepare(1, &template()).unwrap(), signed);
+    owner = owner.restart();
+    assert_eq!(owner.custody.pending(), Some(signed));
 }
 
 /// The record leaves only once 6 is stored as the highest activated: when

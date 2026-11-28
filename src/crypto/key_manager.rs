@@ -157,7 +157,8 @@ impl KeyManager for MlDsaKeyManager {
             &self.keys_dir.join(name),
             private_key,
             true,
-        )?;
+        )?
+        .durably()?;
         Ok(())
     }
 

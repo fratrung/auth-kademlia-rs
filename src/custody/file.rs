@@ -33,6 +33,7 @@
 //! defence against a party that can write the files: it can recompute it.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -45,7 +46,7 @@ use crate::auth_handler::tree::{
     draft_body_hash, leaf_hash, tree_form, Genesis, Hash, Tree, CODE_LEN, POSITIONS,
 };
 use crate::crypto::mldsa::MlDsa65KeyPair;
-use crate::durable::write_durably;
+use crate::durable::{write_durably, Written};
 use crate::storage::{system_clock, Clock};
 use crate::utils::{digest_bytes, ID_LEN};
 
@@ -306,13 +307,14 @@ impl FileCustody {
             published: None,
         };
         // The state last: until it exists, provisioning can start again.
-        write_file(&dir, SECRETS.0, &secrets.encode())?;
+        write_file(&dir, SECRETS.0, &secrets.encode())?.durably()?;
         write_file(
             &dir,
             TREE.0,
             &encode_tree(&calendar, &genesis.initial_body_hash, &leaves),
-        )?;
-        write_file(&dir, STATE.0, &state.encode())?;
+        )?
+        .durably()?;
+        write_file(&dir, STATE.0, &state.encode())?.durably()?;
         Ok(Self {
             dir,
             calendar,
@@ -412,10 +414,14 @@ impl FileCustody {
         Ok(record)
     }
 
+    /// Write `next` as the state, then make it the state in memory. A state
+    /// renamed into place whose directory could not be flushed is the state
+    /// in memory too, as a restart finds it, and the commit fails: a
+    /// position written as signed is never signed again.
     fn commit(&self, state: &mut State, next: State) -> Result<(), CustodyError> {
-        write_file(&self.dir, STATE.0, &next.encode())?;
+        let written = write_file(&self.dir, STATE.0, &next.encode())?;
         *state = next;
-        Ok(())
+        Ok(written.durably()?)
     }
 
     #[cfg(test)]
@@ -523,24 +529,20 @@ impl Custody for FileCustody {
         // Also when called again: an erasure that failed is retried.
         let mut secrets = self.read_secrets()?;
         if secrets.erase_below(position) {
-            write_file(&self.dir, SECRETS.0, &secrets.encode())?;
+            write_file(&self.dir, SECRETS.0, &secrets.encode())?.durably()?;
         }
         Ok(())
     }
 }
 
-/// Make the file `name` of `dir` hold `bytes` followed by their SHA-256.
-fn write_file(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), CustodyError> {
+/// Make the file `name` of `dir` hold `bytes` followed by their SHA-256:
+/// `Written::NotFlushed` when it is in place but `dir` could not be
+/// flushed.
+fn write_file(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<Written> {
     let temporary = dir.join(format!("{name}.tmp"));
     let mut sealed = bytes.to_vec();
     sealed.extend_from_slice(&digest_bytes(bytes));
-    Ok(write_durably(
-        dir,
-        &temporary,
-        &dir.join(name),
-        &sealed,
-        true,
-    )?)
+    write_durably(dir, &temporary, &dir.join(name), &sealed, true)
 }
 
 /// The bytes `write_file` wrote as the file `name` of `dir`, if they still
