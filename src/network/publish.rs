@@ -273,7 +273,8 @@ impl Server {
                     match self.storage.replace_if(dkey, value, value.to_vec()) {
                         ReplaceStatus::Replaced => StoreStatus::AlreadyStored,
                         ReplaceStatus::CapacityExceeded => StoreStatus::CapacityExceeded,
-                        ReplaceStatus::Changed | ReplaceStatus::WriteFailed => continue,
+                        ReplaceStatus::WriteFailed => return None,
+                        ReplaceStatus::Changed => continue,
                     }
                 }
                 Local::VerifyAndReplace => {

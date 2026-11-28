@@ -35,6 +35,7 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use aws_lc_rs::rand;
@@ -245,6 +246,10 @@ pub struct FileCustody {
     tree: Tree,
     clock: Clock,
     state: Mutex<State>,
+    /// The state in memory was renamed into place but its directory could
+    /// not be flushed (`commit`), so a power cut may still lose it. Read and
+    /// written under the lock of `state`.
+    unconfirmed: AtomicBool,
     /// Held while this instance lives.
     _lock: File,
 }
@@ -321,6 +326,7 @@ impl FileCustody {
             tree,
             clock,
             state: Mutex::new(state),
+            unconfirmed: AtomicBool::new(false),
             _lock: lock,
         })
     }
@@ -340,6 +346,7 @@ impl FileCustody {
             tree,
             clock,
             state: Mutex::new(state),
+            unconfirmed: AtomicBool::new(false),
             _lock: lock,
         };
         let key = custody.genesis.key();
@@ -420,7 +427,25 @@ impl FileCustody {
     fn commit(&self, state: &mut State, next: State) -> Result<(), CustodyError> {
         let written = write_file(&self.dir, STATE.0, &next.encode())?;
         *state = next;
+        let unconfirmed = matches!(written, Written::NotFlushed(_));
+        self.unconfirmed.store(unconfirmed, Ordering::Relaxed);
         Ok(written.durably()?)
+    }
+
+    /// Make sure the files hold `state`, the state in memory, durably,
+    /// before a record of it leaves: a state renamed into place whose
+    /// directory could not be flushed (`commit`) is written whole again
+    /// first. A flush that succeeds after a failed one does not prove that
+    /// the earlier rename reached the device (PostgreSQL wiki, "Fsync
+    /// Errors"), and a power cut that lost it would make the position it
+    /// holds as signed signable again, by a record other than the one
+    /// released.
+    fn confirm(&self, state: &State) -> Result<(), CustodyError> {
+        if self.unconfirmed.load(Ordering::Relaxed) {
+            write_file(&self.dir, STATE.0, &state.encode())?.durably()?;
+            self.unconfirmed.store(false, Ordering::Relaxed);
+        }
+        Ok(())
     }
 
     #[cfg(test)]
@@ -465,6 +490,7 @@ impl Custody for FileCustody {
         if template_of(document_of(saved)?)? != *template {
             return Err(CustodyError::AlreadySigned(position));
         }
+        self.confirm(&state)?;
         Ok(saved.clone())
     }
 
@@ -504,7 +530,15 @@ impl Custody for FileCustody {
     }
 
     fn pending(&self) -> Option<Vec<u8>> {
-        self.lock().pending.clone()
+        let state = self.lock();
+        let pending = state.pending.as_ref()?;
+        match self.confirm(&state) {
+            Ok(()) => Some(pending.clone()),
+            Err(error) => {
+                log::error!("custody: the pending record waits for a durable state: {error}");
+                None
+            }
+        }
     }
 
     fn published(&self) -> Option<Vec<u8>> {

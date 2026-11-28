@@ -107,6 +107,9 @@ impl KademliaProtocol {
                 Local::AlreadyStored => {
                     match self.storage.replace_if(&key, &value, value.clone()) {
                         ReplaceStatus::Replaced => StoreStatus::AlreadyStored,
+                        // Held unconfirmed, and its file could not be made
+                        // durable again.
+                        ReplaceStatus::WriteFailed => return None,
                         _ => continue,
                     }
                 }

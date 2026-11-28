@@ -854,7 +854,8 @@ impl PyCustody {
             .map_err(custody_err)
     }
 
-    /// The record prepared and not yet published, or ``None``.
+    /// The record prepared and not yet published, or ``None``; ``None``
+    /// also while the custody files cannot hold it durably.
     fn pending<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyBytes>> {
         self.inner
             .pending()

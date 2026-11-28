@@ -244,8 +244,14 @@ application.
 - A durable write whose file was renamed into place but whose directory
   could not be flushed no longer leaves memory behind the disk: a replica
   holds the new record, unconfirmed, and the custody holds the position as
-  signed and returns the same record when asked again, where it signed that
-  position a second time.
+  signed, where it signed that position a second time. Until the file is
+  written whole again, durably, nothing confirms or releases that record:
+  the same bytes again get no answer at a replica, the custody's
+  `pending()` returns `None` and `prepare` an error, and the next attempt
+  writes the file again. A flush that succeeds after a failed one does not
+  prove that the rename reached the device: a retry was answered
+  `AlreadyStored`, and the custody released the record, while a power cut
+  could still lose the rename and make the position signable again.
 - `MlDsaKeyManager.store_private_key` writes the private key readable by its
   owner only (`0600`), through a new file renamed over the old one: it was
   created with the permissions of the umask, usually readable by every user

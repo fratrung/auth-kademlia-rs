@@ -430,7 +430,11 @@ The custody keeps the order that makes a rotation safe across a crash:
    refused (`ValueError`), however often it is made.
 2. **Saved before it leaves.** A new position is written as the highest
    activated, flushed to the device, before `prepare` returns its record. A
-   restart, or a clock set back, never reopens a lower position.
+   restart, or a clock set back, never reopens a lower position. When the
+   disk fails once the new state is in place, `prepare` raises
+   `RuntimeError` and keeps the position as signed; neither `prepare` nor
+   `pending()` returns its record until the custody has written that state
+   again, durably, on a later call.
 3. **Signed once.** Within the slot, `prepare` returns the same bytes again,
    also after a restart; another template for a position already signed is
    refused. Retries therefore always resend the saved bytes.

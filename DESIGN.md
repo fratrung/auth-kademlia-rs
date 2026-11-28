@@ -676,7 +676,12 @@ any list the issuer signed, an older one included.
   and the replica does not answer, so the sender counts it as unavailable.
   If only the flush of the directory fails, the new file is already in
   place: the replica holds the new record in memory too, as a restart
-  would, and still does not answer, since a power cut may lose it.
+  would, and still does not answer, since a power cut may lose it. It
+  answers the same bytes again only once it has written the file whole
+  again, durably: a flush that succeeds after a failed one does not prove
+  that the rename reached the device. The owner's custody likewise
+  returns a record only once the state that holds its position as signed
+  is durable.
   One store at a time holds a data directory, through an exclusive lock
   taken before it reads anything: two stores on one directory each
   decided from their own copy of it, both acknowledged a record for one

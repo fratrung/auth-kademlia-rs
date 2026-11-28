@@ -21,9 +21,9 @@ Application-layer logic (provisioning, REST APIs, orchestration) remains in Pyth
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 432 tests
-cargo test --features counters       # 436: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 440: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 434 tests
+cargo test --features counters       # 438: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 442: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -74,7 +74,8 @@ maturin develop --features python
   `due()` (`{"status": "due"|"skipped"|"exhausted", "position": ...}`),
   `prepare(position, template)`, `activate_early(position, template,
   authorization, verifier)` with `verifier(did, position, authorization) ->
-  bool`, `skip(position)`, `pending()`, `published()`,
+  bool`, `skip(position)`, `pending()` (`None` also while the custody
+  cannot write its state durably), `published()`,
   `mark_published(record)`. One `Custody` at a time holds a directory, in
   one process or several: another `Custody(dir)` or `provision` on it
   raises `RuntimeError` until the first is garbage collected or its process
@@ -437,6 +438,18 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
   state it renamed into place and returns an error, so a position written
   as signed is never signed again. Do not keep the old value in memory
   there: memory and disk disagreed, and the custody signed a position twice.
+  Until that file is written whole again, durably, it is unconfirmed: a
+  write of the same bytes rewrites it before it answers (`renew_held`, the
+  slot `unconfirmed`), and so no answer to the STORE while the disk still
+  fails; the custody writes its whole state again before `pending` or
+  `prepare` returns a record (`confirm`), and `pending` gives `None` while
+  it cannot. Do not settle for flushing the directory again: a flush that
+  succeeds after a failed one does not prove that the rename reached the
+  device (PostgreSQL wiki, "Fsync Errors"); confirmed at once, a retry was
+  answered `AlreadyStored`, and the custody released a record, while a
+  power cut could still lose the rename and make that position signable
+  again. A process restarted after such a failure takes the files it loads
+  as they are.
   One store at a time holds a data directory (`DurableDir::open` takes
   `lock_dir` before `load`; another store on it is refused with
   `WouldBlock`). Do not drop the lock: each store decides from its own map
@@ -561,7 +574,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/repair_tests.rs` | 3 | Repair over real UDP: the expected record found, stored and served locally; no match without it; no answer |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: a rotation that reaches every replica, the owner restoring empty replicas, refusals of `set` that count only once shown, forged and old genuine records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps, a node whose seed is silent while another reaches it; with counters, a node that synchronizes once per listen, counted by its `ListKeys`, again after `stop` and `listen` |
-| `src/**` (inline) | 307 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, the bounds of a lookup, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
+| `src/**` (inline) | 309 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, the bounds of a lookup, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
 
 All tests are network-clean (loopback only) and run in parallel without interference when port ranges are respected.
 

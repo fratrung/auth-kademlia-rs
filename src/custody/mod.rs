@@ -221,7 +221,8 @@ pub trait Custody {
     /// activated.
     fn skip(&self, position: u64) -> Result<(), CustodyError>;
 
-    /// The record prepared and not yet published, if any.
+    /// The record prepared and not yet published, if any; none while the
+    /// state that holds it cannot be made durable.
     fn pending(&self) -> Option<Vec<u8>>;
 
     /// The record published last, which republication sends again.

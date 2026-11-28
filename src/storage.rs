@@ -121,11 +121,14 @@ fn position_of(key: &[u8], value: &[u8]) -> Option<u64> {
 enum Slot {
     /// A record, written or last renewed at `renewed_at`. `written_at` is
     /// the time its file was written, the renewal that file holds; a later
-    /// renewal reaches the disk in the file of renewals.
+    /// renewal reaches the disk in the file of renewals. `unconfirmed` when
+    /// its file was renamed into place but the directory could not be
+    /// flushed, so that a power cut may still lose it (`renew_held`).
     Record {
         value: Vec<u8>,
         renewed_at: u64,
         written_at: u64,
+        unconfirmed: bool,
     },
     /// The highest position accepted for the key, remembered until `until`
     /// after its record expired.
@@ -222,6 +225,7 @@ impl ForgetfulStorage {
                         renewed_at: renewed
                             .map_or(written_at, |later| store.renewed_at_of(later, now)),
                         written_at,
+                        unconfirmed: false,
                     }
                 }
                 Stored::Marker { seq, until } => Slot::Marker { seq, until },
@@ -376,6 +380,7 @@ impl ForgetfulStorage {
                 value,
                 renewed_at,
                 written_at,
+                ..
             } = entry.value()
             {
                 if renewed_at > written_at {
@@ -524,6 +529,7 @@ impl ForgetfulStorage {
             value,
             renewed_at: now,
             written_at: now,
+            unconfirmed: persisted == Persisted::NotFlushed,
         });
         persisted.status()
     }
@@ -551,6 +557,7 @@ impl ForgetfulStorage {
             value,
             renewed_at: now,
             written_at: now,
+            unconfirmed: persisted == Persisted::NotFlushed,
         };
         persisted.status()
     }
@@ -585,6 +592,39 @@ impl ForgetfulStorage {
         if let Slot::Record { renewed_at, .. } = slot {
             *renewed_at = now;
             self.renewed.store(true, Ordering::Release);
+        }
+    }
+
+    /// A write of the bytes that `slot`, a live record of `key`, holds: a
+    /// renewal, `AlreadyStored`. A record whose file was renamed into place
+    /// without its directory flushed is written whole again instead, and
+    /// confirmed only once that write is durable: a flush that succeeds
+    /// after a failed one does not prove that the earlier rename reached
+    /// the device (PostgreSQL wiki, "Fsync Errors"); confirmed at once, it
+    /// counted for its sender as a copy that a power cut could still lose.
+    fn renew_held(&self, key: &[u8], slot: &mut Slot, now: u64) -> StorageWriteStatus {
+        match slot {
+            Slot::Record {
+                value,
+                renewed_at,
+                written_at,
+                unconfirmed,
+            } if *unconfirmed => match self.persist_record(key, value, now) {
+                Persisted::Failed => StorageWriteStatus::WriteFailed,
+                persisted => {
+                    (*renewed_at, *written_at) = (now, now);
+                    *unconfirmed = persisted == Persisted::NotFlushed;
+                    if *unconfirmed {
+                        StorageWriteStatus::WriteFailed
+                    } else {
+                        StorageWriteStatus::AlreadyStored
+                    }
+                }
+            },
+            _ => {
+                self.renew(slot, now);
+                StorageWriteStatus::AlreadyStored
+            }
         }
     }
 }
@@ -635,11 +675,10 @@ impl IStorage for ForgetfulStorage {
         match self.data.entry(key) {
             Entry::Vacant(entry) => self.insert_new(entry, value, now),
             Entry::Occupied(mut entry) => {
-                if self.live_value(entry.get(), now) == Some(&value) {
-                    self.renew(entry.get_mut(), now);
-                    return StorageWriteStatus::AlreadyStored;
-                }
                 let key = entry.key().clone();
+                if self.live_value(entry.get(), now) == Some(&value) {
+                    return self.renew_held(&key, entry.get_mut(), now);
+                }
                 self.write_slot(&key, entry.get_mut(), value, now)
             }
         }
@@ -651,8 +690,8 @@ impl IStorage for ForgetfulStorage {
             Entry::Vacant(entry) => self.insert_new(entry, value, now),
             Entry::Occupied(mut entry) => match self.live_value(entry.get(), now) {
                 Some(held) if *held == value => {
-                    self.renew(entry.get_mut(), now);
-                    StorageWriteStatus::AlreadyStored
+                    let key = entry.key().clone();
+                    self.renew_held(&key, entry.get_mut(), now)
                 }
                 Some(_) => StorageWriteStatus::Conflict,
                 // An expired record, or a marker, is as good as absent.
@@ -675,8 +714,10 @@ impl IStorage for ForgetfulStorage {
             return ReplaceStatus::Changed;
         }
         if new == expected {
-            self.renew(&mut entry, now);
-            return ReplaceStatus::Replaced;
+            return match self.renew_held(key, &mut entry, now) {
+                StorageWriteStatus::AlreadyStored => ReplaceStatus::Replaced,
+                _ => ReplaceStatus::WriteFailed,
+            };
         }
         match self.write_slot(key, &mut entry, new, now) {
             StorageWriteStatus::CapacityExceeded => ReplaceStatus::CapacityExceeded,
@@ -1009,6 +1050,42 @@ mod tests {
         let reopened = reopen(&dir, &clock);
         assert_eq!(reopened.get(b"k"), Some(b"six".to_vec()));
         assert_eq!(reopened.get(b"other"), Some(b"value".to_vec()));
+    }
+
+    /// The file of 5 is renamed into place but the directory cannot be
+    /// flushed, so a power cut may still lose it. The same bytes again are
+    /// not confirmed until their file is written whole once more: a flush
+    /// that succeeds after a failed one does not prove that the rename
+    /// reached the device. Here the rename is lost, as a power cut would
+    /// lose it, before the directory can be flushed again.
+    #[test]
+    fn the_same_record_after_an_unflushed_write_is_confirmed_once_written_again() {
+        let (_, clock) = clock();
+        let dir = TestDir::new();
+        let store = reopen(&dir, &clock);
+        if !refuse_directory_flush(dir.path(), true) {
+            eprintln!("skipped: this process opens a directory it may not read");
+            return;
+        }
+        let first = store.set(b"k".to_vec(), b"five".to_vec());
+        let again = [
+            store.set(b"k".to_vec(), b"five".to_vec()),
+            store.insert_if_absent(b"k".to_vec(), b"five".to_vec()),
+        ];
+        let replaced = store.replace_if(b"k", b"five", b"five".to_vec());
+        refuse_directory_flush(dir.path(), false);
+        assert_eq!(first, StorageWriteStatus::WriteFailed);
+        assert_eq!(again, [StorageWriteStatus::WriteFailed; 2]);
+        assert_eq!(replaced, ReplaceStatus::WriteFailed);
+        assert_eq!(store.get(b"k"), Some(b"five".to_vec()));
+
+        std::fs::remove_file(dir.path().join(format!("{}.rec", hex::encode(b"k")))).unwrap();
+        assert_eq!(
+            store.insert_if_absent(b"k".to_vec(), b"five".to_vec()),
+            StorageWriteStatus::AlreadyStored
+        );
+        drop(store);
+        assert_eq!(reopen(&dir, &clock).get(b"k"), Some(b"five".to_vec()));
     }
 
     /// The write of 6 fails while 5 is live: 6 is not confirmed, and the

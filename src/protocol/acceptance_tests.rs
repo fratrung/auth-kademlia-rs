@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::auth_handler::test_tree::{body, sha256, sign, TreeOwner, PLACEHOLDER};
-use crate::durable::test_dir::{set_read_only, TestDir};
+use crate::durable::test_dir::{refuse_directory_flush, set_read_only, TestDir};
 use crate::node::Node;
 use crate::protocol::messages::{record_hash, rpc_message_name, RpcMessage, StoreStatus, WireNode};
 use crate::protocol::test_support::*;
@@ -481,6 +481,34 @@ async fn a_shown_higher_position_that_cannot_be_written_gets_no_answer() {
     set_read_only(dir.path(), false);
     assert_eq!(answer, None);
     assert_eq!(protocol.storage.get(&owner.key), None);
+}
+
+/// The file of 5 is renamed into place but the directory cannot be
+/// flushed: the replica holds 5, unconfirmed. The same 5 again gets no
+/// answer while the directory still cannot be flushed, so its sender does
+/// not count a copy a power cut may lose, and `AlreadyStored` once the
+/// file is written whole again.
+#[tokio::test]
+async fn the_same_record_gets_no_answer_until_its_unflushed_file_is_written_again() {
+    let dir = TestDir::new();
+    let storage =
+        ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, DEFAULT_MAX_STORAGE_BYTES).unwrap();
+    if !refuse_directory_flush(dir.path(), true) {
+        eprintln!("skipped: this process opens a directory it may not read");
+        return;
+    }
+    let (protocol, _) = replica_with(Arc::new(storage)).await;
+    let owner = TreeOwner::new(1);
+    let v5 = owner.record(5, Some(b"4"));
+    let first = store(&protocol, owner.key, &v5).await;
+    let again = store(&protocol, owner.key, &v5).await;
+    refuse_directory_flush(dir.path(), false);
+    assert_eq!(first, None);
+    assert_eq!(again, None);
+    assert_eq!(
+        store(&protocol, owner.key, &v5).await,
+        Some(StoreStatus::AlreadyStored)
+    );
 }
 
 /// A claim of 6 proves nothing: not shown, not shown in time, shown with

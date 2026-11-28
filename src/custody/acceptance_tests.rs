@@ -324,20 +324,33 @@ fn an_authorized_early_activation_signs_the_next_position_and_keeps_it() {
 
 /// The state with 1 signed is renamed into place, then the directory cannot
 /// be flushed: 1 is not returned, but the custody holds it as signed, as a
-/// restart finds it, so 1 is signed once: asked again, the same bytes come
-/// back.
+/// restart finds it, so 1 is signed once. A power cut may still lose that
+/// state and make 1 signable again, so neither `pending` nor `prepare`
+/// gives the record until the state is written whole once more: a flush
+/// that succeeds after a failed one does not prove that the rename reached
+/// the device. Here the rename is lost, as a power cut would lose it,
+/// before the directory can be flushed again; then the same bytes come
+/// back, also after a restart.
 #[test]
 fn a_position_whose_directory_was_not_flushed_is_signed_once() {
     let mut owner = Owner::new();
     owner.publish(0);
     owner.at(slot(1));
+    let state = owner.dir.path().join("state");
+    let before = std::fs::read(&state).unwrap();
     if !refuse_directory_flush(owner.dir.path(), true) {
         eprintln!("skipped: this process opens a directory it may not read");
         return;
     }
     let first = owner.custody.prepare(1, &template());
+    let pending = owner.custody.pending();
+    let again = owner.custody.prepare(1, &template());
     refuse_directory_flush(owner.dir.path(), false);
     assert!(matches!(first, Err(CustodyError::Io(_))), "{first:?}");
+    assert_eq!(pending, None, "released before its state is durable");
+    assert!(matches!(again, Err(CustodyError::Io(_))), "{again:?}");
+
+    std::fs::write(&state, before).unwrap();
     let signed = owner.custody.pending().expect("held as signed");
     assert_eq!(owner.custody.prepare(1, &template()).unwrap(), signed);
     owner = owner.restart();
