@@ -147,6 +147,10 @@ application.
 
 ### Changed
 
+- Opening a persistent store removes no file from its directory: it
+  removed every file whose name ended in `.tmp`, those of other programs
+  included. A temporary file that a crash leaves is never loaded, and the
+  next write of its key replaces it.
 - With `k` = 1, a publication whose one replica due is the publishing node
   is `Complete`, one replica of one, when peers answered its lookup: it was
   reported `Degraded`, with one replica unavailable, as if the node were

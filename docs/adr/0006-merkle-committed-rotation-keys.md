@@ -516,6 +516,17 @@ renewals, in either order. `stop` now writes the renewals once its tasks
 have ended, and one flush runs at a time, in the order they take the
 renewals.
 
+**Amended, 2026-11-28: no file removed at opening.** An opening removed
+every file whose name ended in `.tmp`, as the temporary file of a write
+that a crash cut before its rename, including files of other programs in
+the directory (found in a review, with an application's `provisioning.tmp`).
+Telling the store's own names apart still removed a file of another
+program that happened to be named as one of them. An opening now removes
+no file: a temporary file is never loaded, since only the files of keys
+are read, and the next write of its key starts from a new one, as it
+already did. A crash during a write may leave one such file, about the
+size of a record, until its key is written again.
+
 At the ADR 0005 estimate of 6.5 KB per record, 20 DIDs require about 130 KB
 of record bytes before filesystem and ADR 0006 format overhead. A weekly
 rotation at every DID would add about 130 KB of new record payload writes
@@ -533,6 +544,9 @@ per week. Neither number estimates physical writes to the storage medium.
 - Open a second store on the directory of a live one. It must be refused,
   the first must keep writing, and once the first is dropped the directory
   must open again with its records.
+- Open a directory holding files of other programs whose names end in
+  `.tmp`, one of them named as a temporary file of the store. None must be
+  removed.
 - Renew 6 while the node stops, after the point where it wrote its
   renewals before. Once `stop` returns, no renewal must be left to write.
 - Renew identical 6 from expiry E1 to E2. After a crash before the flush,

@@ -676,7 +676,10 @@ any list the issuer signed, an older one included.
   record file made every flush rewrite every record, about 7 KB to move 8
   bytes. A file is replaced by writing a temporary one,
   flushing it, renaming it over the old one and flushing the directory, so a
-  power cut leaves the old file or the new one. The marker of an expired
+  power cut leaves the old file or the new one. A temporary file a crash
+  leaves is never loaded, and the next write of its key replaces it; an
+  opening removes no file, since the directory may hold files of other
+  programs. The marker of an expired
   record lives in the same file. Each file ends with the SHA-256 of its
   other bytes, and a file that does not match it, such as one with a bit
   the device flipped, is not loaded: the replica would otherwise serve a

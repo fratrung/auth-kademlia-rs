@@ -215,8 +215,11 @@ impl DurableDir {
     }
 
     /// Every key and what its file holds, a record with the later expiry a
-    /// renewal of its exact bytes gave it. A temporary file is what a crash
-    /// left before its rename, and is removed; a file that cannot be read
+    /// renewal of its exact bytes gave it. Only the files of keys are read,
+    /// and no file is removed: a temporary file a crash left before its
+    /// rename is never loaded, and the next write of its key starts from a
+    /// new one (`write_durably`). Removing every `.tmp` file also removed
+    /// files of other programs in the directory. A file that cannot be read
     /// is logged and left where it is.
     pub(crate) fn load(&self) -> io::Result<Vec<(Vec<u8>, Stored)>> {
         let renewals = self.renewals();
@@ -224,10 +227,6 @@ impl DurableDir {
         for entry in fs::read_dir(&self.dir)? {
             let path = entry?.path();
             let extension = path.extension().and_then(|extension| extension.to_str());
-            if extension == Some(TEMPORARY) {
-                fs::remove_file(&path)?;
-                continue;
-            }
             if extension != Some(EXTENSION) {
                 continue;
             }
@@ -522,10 +521,36 @@ mod tests {
         assert!(store.load().unwrap().is_empty());
     }
 
-    /// A crash before the rename leaves the temporary file and the old one:
-    /// the old one is read, the temporary one removed.
+    /// Opening a directory removes no file the store did not write: not one
+    /// whose name ends in `.tmp`, whatever the rest of its name, nor one
+    /// named as a temporary file of the store could be.
     #[test]
-    fn a_temporary_file_left_by_a_crash_is_removed_and_the_old_file_kept() {
+    fn opening_a_directory_removes_no_file() {
+        let dir = TestDir::new();
+        std::fs::create_dir_all(dir.path()).unwrap();
+        let others: Vec<_> = [
+            "provisioning.tmp",
+            "deadbeef.tmp",
+            "ABCD.tmp",
+            "renewals.tmp",
+        ]
+        .iter()
+        .map(|name| dir.path().join(name))
+        .collect();
+        for path in &others {
+            std::fs::write(path, b"not the store's").unwrap();
+        }
+        let store = DurableDir::open(dir.path().to_path_buf()).unwrap();
+        assert!(store.load().unwrap().is_empty());
+        assert!(others.iter().all(|path| path.exists()));
+    }
+
+    /// A crash before the rename leaves the temporary file and the old one:
+    /// the old one is read, the temporary one is not loaded, and the next
+    /// write of the key starts from a new temporary file and renames it
+    /// into place.
+    #[test]
+    fn a_temporary_file_left_by_a_crash_is_not_loaded_and_the_next_write_replaces_it() {
         let dir = TestDir::new();
         let store = DurableDir::open(dir.path().to_path_buf()).unwrap();
         store.write_marker(&[1; 32], 5, 1).unwrap();
@@ -533,7 +558,12 @@ mod tests {
         let half_written = dir.path().join(format!("{}.tmp", hex::encode([1u8; 32])));
         std::fs::write(&half_written, b"AKRS\x01").unwrap();
         assert_eq!(store.load().unwrap(), vec![(vec![1; 32], five)]);
+        assert!(half_written.exists());
+
+        store.write_marker(&[1; 32], 6, 2).unwrap();
+        let six = Stored::Marker { seq: 6, until: 2 };
         assert!(!half_written.exists());
+        assert_eq!(store.load().unwrap(), vec![(vec![1; 32], six)]);
     }
 
     /// A byte changed on the device, in a record or in a marker: the file is
