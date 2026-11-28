@@ -256,6 +256,15 @@ The state "before" is read about 0.1 s before the update, so a replica can be
 refilled in between. `testbed.py up --image TAG` runs another build, for
 example one without a fix, built with `testbed.py build --tag TAG --context DIR`.
 
+Every build labels its image with the commit of the directory it was built
+from (`org.opencontainers.image.revision`, the OCI annotation), ending in
+`-dirty` when any file differs from that commit, untracked ones included,
+or `unknown` outside a git repository. `up` writes that revision and the
+image's immutable id to `.generated/config.json` (`image_revision`,
+`image_id`), so every measurement's file, which holds the configuration,
+names the source and the image that produced it: a tag can be built again
+from another commit. Every measurement's file also holds its arguments.
+
 Results on 2026-11-03, 10 nodes, k=3, alpha=3, attacker without extra delay:
 
 | Network | Code | Attacker wins | Owner's outcome | Plain reads returning the forged record |

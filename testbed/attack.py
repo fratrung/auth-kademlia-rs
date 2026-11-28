@@ -206,7 +206,8 @@ def cmd_race(args):
     attacker_summary(started_at)
     GENERATED.mkdir(exist_ok=True)
     out = GENERATED / f"race-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    out.write_text(json.dumps({"config": config, "rounds": rounds}, indent=2) + "\n")
+    out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds},
+                              indent=2) + "\n")
     print(f"  details: {out}")
 
 
@@ -278,7 +279,8 @@ def cmd_restart(args):
     attacker_summary(started_at)
     GENERATED.mkdir(exist_ok=True)
     out = GENERATED / f"restart-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    out.write_text(json.dumps({"config": config, "rounds": rounds}, indent=2) + "\n")
+    out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds},
+                              indent=2) + "\n")
     print(f"  details: {out}")
 
 

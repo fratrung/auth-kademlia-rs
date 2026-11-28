@@ -28,6 +28,8 @@ GENERATED = HERE / ".generated"
 COMPOSE_FILE = GENERATED / "compose.yaml"
 CONFIG_FILE = GENERATED / "config.json"
 IMAGE = "auth-kademlia-testbed:latest"
+# The OCI annotation of the source revision an image was built from.
+REVISION_LABEL = "org.opencontainers.image.revision"
 # Where a node keeps its records with `up --data-dir`: inside the container,
 # so they survive `docker kill` and `docker start` as a disk survives a crash.
 DATA_DIR = "/app/data"
@@ -239,11 +241,37 @@ def wait_ready(nodes, timeout):
 # ---------------------------------------------------------------------------
 
 
+def source_revision(context):
+    """The commit `context` is checked out at, with `-dirty` when any of its
+    files differ from it, untracked ones included, since the build copies
+    them; `unknown` outside a git repository."""
+    head = run(["git", "-C", str(context), "rev-parse", "HEAD"], capture=True, check=False)
+    if head.returncode != 0:
+        return "unknown"
+    status = run(["git", "-C", str(context), "status", "--porcelain"], capture=True, check=False)
+    return head.stdout.strip() + ("-dirty" if status.stdout.strip() else "")
+
+
+def image_provenance(tag):
+    """The immutable id of the image `tag` and the revision `build` labelled
+    it with, each None when it cannot be read: a tag can be built again from
+    another commit, its id and label cannot."""
+    result = run(["docker", "image", "inspect", tag], capture=True, check=False)
+    try:
+        image = json.loads(result.stdout)[0]
+    except (ValueError, IndexError, TypeError):
+        return None, None
+    labels = (image.get("Config") or {}).get("Labels") or {}
+    return image.get("Id"), labels.get(REVISION_LABEL)
+
+
 def cmd_build(args):
     tag = getattr(args, "tag", None) or IMAGE
     context = Path(getattr(args, "context", None) or ROOT)
-    print(f"building {tag} from {context} (the first build compiles the whole crate)")
-    run(["docker", "build", "-f", str(context / "testbed" / "Dockerfile"), "-t", tag, str(context)])
+    revision = source_revision(context)
+    print(f"building {tag} from {context} at {revision} (the first build compiles the whole crate)")
+    run(["docker", "build", "-f", str(context / "testbed" / "Dockerfile"),
+         "--label", f"{REVISION_LABEL}={revision}", "-t", tag, str(context)])
 
 
 def cmd_up(args):
@@ -260,6 +288,7 @@ def cmd_up(args):
     GENERATED.mkdir(exist_ok=True)
     COMPOSE_FILE.write_text(generate(args))
     delay, jitter, loss = netem_values(args)
+    image_id, image_revision = image_provenance(args.image)
     config = {
         "nodes": args.nodes,
         "k": args.k,
@@ -272,6 +301,8 @@ def cmd_up(args):
         "loss_pct": loss,
         "cpus": args.cpus,
         "image": args.image,
+        "image_id": image_id,
+        "image_revision": image_revision,
         "data_dir": args.data_dir,
         "no_sync": args.no_sync,
     }
@@ -283,6 +314,7 @@ def cmd_up(args):
         f"jitter {jitter:g} ms, loss {loss:g}% per direction"
         + (f"; records on disk in {DATA_DIR}" if args.data_dir else "")
         + ("; no synchronization at start" if args.no_sync else "")
+        + f"; image {args.image} at {image_revision or 'an unknown revision'}"
     )
     compose("up", "-d", "--remove-orphans", "--force-recreate")
     wait_ready(args.nodes, args.timeout)

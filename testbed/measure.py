@@ -277,7 +277,8 @@ def cmd_publish(args):
     print_read_counters(rounds)
     GENERATED.mkdir(exist_ok=True)
     out = GENERATED / f"publish-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    out.write_text(json.dumps({"config": config, "rounds": rounds}, indent=2) + "\n")
+    out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds},
+                              indent=2) + "\n")
     print(f"  details: {out}")
 
 

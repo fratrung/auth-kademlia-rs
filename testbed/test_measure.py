@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import sys
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,7 @@ from unittest import mock
 sys.dont_write_bytecode = True  # no __pycache__ inside the repository
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import measure  # noqa: E402
+import testbed  # noqa: E402
 
 CONFIG = {"nodes": 10, "k": 3, "profile": "lan", "data_dir": False, "no_sync": False}
 DID = "did:iiot:" + base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("=")
@@ -73,13 +75,14 @@ class FakeTestbed:
             return {"did": DID}
         answers = {
             "publish": {"record": {"signing_key": "k0"}, "outcome": "complete", "stored": 3,
-                        "stale": 0, "unavailable": 0},
+                        "stale": 0, "unavailable": 0, "ms": 1.0, "started_unix_ms": 0,
+                        "expected_replicas": 3},
             "update": {"to_key": "k1", "outcome": self.rotation, "ms": 1.0,
                        "pending_rotation": self.rotation.startswith("rejected")},
             "republish": {"outcome": "complete", "ms": 1.0},
             "storage": {"records": []},
             "counters": {"counters": {"sent": {"ListKeys": {"datagrams": self.list_keys, "bytes": 0}}}},
-            "get": {"record": {"signing_key": "k1"}},
+            "get": {"record": {"signing_key": "k1"}, "found": True, "ms": 1.0, "local_copy": False},
             "push": {"answers": {}},
         }
         return answers[command[0]]
@@ -229,6 +232,66 @@ class CountersDelta(unittest.TestCase):
                                        {"node-1": None, "node-2": snapshot(3)})
         self.assertEqual(total["sent"]["Store"]["datagrams"], 2)
         self.assertEqual((total["restarted"], total["unread"]), ([], ["node-1"]))
+
+
+def done(stdout="", code=0):
+    return subprocess.CompletedProcess([], code, stdout=stdout, stderr="")
+
+
+class Provenance(unittest.TestCase):
+    """Which source and which image produced a measurement: `build` labels
+    the image with the commit it was built from, `up` writes the commit and
+    the image's immutable id to the configuration every measurement saves,
+    and every measurement saves its arguments."""
+
+    def test_build_labels_the_image_with_its_commit(self):
+        for status, revision in (("", "abc123"), (" M src/lib.rs\n", "abc123-dirty")):
+            calls = []
+
+            def answer(args, capture=False, check=True):
+                calls.append(args)
+                if args[:2] == ["git", "-C"] and "rev-parse" in args:
+                    return done("abc123\n")
+                if args[:2] == ["git", "-C"] and "status" in args:
+                    return done(status)
+                return done()
+
+            with mock.patch.object(testbed, "run", side_effect=answer), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                testbed.cmd_build(argparse.Namespace(tag="t:1", context="/src"))
+            (build,) = [c for c in calls if c[:2] == ["docker", "build"]]
+            self.assertIn(f"{testbed.REVISION_LABEL}={revision}", build)
+
+    def test_a_source_outside_git_is_unknown(self):
+        with mock.patch.object(testbed, "run", return_value=done(code=128)):
+            self.assertEqual(testbed.source_revision(Path("/src")), "unknown")
+
+    def test_up_writes_the_commit_and_the_image_id(self):
+        inspect = json.dumps([{"Id": "sha256:feed", "Config": {"Labels": {testbed.REVISION_LABEL: "abc123"}}}])
+        args = argparse.Namespace(nodes=4, seeds=1, k=3, alpha=3, no_build=True, image="t:1", subnet="s",
+                                  profile="lan", cpus=None, data_dir=False, no_sync=False, timeout=1)
+        with tempfile.TemporaryDirectory() as out:
+            with (
+                mock.patch.object(testbed, "GENERATED", Path(out)),
+                mock.patch.object(testbed, "COMPOSE_FILE", Path(out) / "compose.yaml"),
+                mock.patch.object(testbed, "CONFIG_FILE", Path(out) / "config.json"),
+                mock.patch.object(testbed, "generate", return_value=""),
+                mock.patch.object(testbed, "netem_values", return_value=(0, 0, 0)),
+                mock.patch.object(testbed, "compose"),
+                mock.patch.object(testbed, "wait_ready"),
+                mock.patch.object(testbed, "run", return_value=done(inspect)),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                testbed.cmd_up(args)
+            config = json.loads((Path(out) / "config.json").read_text())
+        self.assertEqual((config["image_id"], config["image_revision"]), ("sha256:feed", "abc123"))
+
+    def test_publish_saves_its_arguments(self):
+        args = argparse.Namespace(owner="node-1", rounds=1, watchers=0, watch_ms=10, lead=0,
+                                  counters=False, settle=0)
+        with tempfile.TemporaryDirectory() as out:
+            result = FakeTestbed().run(out, measure.cmd_publish, args, "publish")
+        self.assertEqual(result["args"]["rounds"], 1)
 
 
 if __name__ == "__main__":
