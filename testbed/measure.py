@@ -706,6 +706,13 @@ def cmd_sync(args):
     neighbours for them once it has looked itself up. How long until it
     holds the current version again, and what it holds after `--wait`."""
     config = load_config()
+    # A replica that keeps its records on disk holds them again as soon as
+    # it starts, and one that does not synchronize stays empty: neither
+    # shows the synchronization, and a record read back from disk was
+    # counted as refilled in about a millisecond.
+    if config.get("data_dir") or config.get("no_sync"):
+        fail("sync measures a replica restarted empty that asks its neighbours for its records: "
+             "start the testbed without --data-dir and --no-sync")
     check_node(args.owner, config)
     nodes = [f"node-{i}" for i in range(1, config["nodes"] + 1)]
     rounds = []
@@ -714,7 +721,7 @@ def cmd_sync(args):
         f"around the restarted replica, owner {args.owner}, {config['nodes']} nodes, k={config['k']}, "
         f"profile {config['profile']}, image {config.get('image', IMAGE)}{node_setup(config)}"
     )
-    print(f"{'round':>5}  {'victim':<9} {'holds':<8} {'refilled':>10}  records held")
+    print(f"{'round':>5}  {'victim':<9} {'holds':<8} {'refilled':>10}  {'ListKeys':>8}  records held")
     with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
         for number in range(1, args.rounds + 1):
             did = ctl(args.owner, "new")["did"]
@@ -759,6 +766,10 @@ def cmd_sync(args):
                     before[victim] = zeroed(after[victim])
                 counters = counters_delta(before, after)
             set_liars(liars, False)
+            # Evidence that the synchronization ran: the ListKeys the replica
+            # sent since it started, its counters counting again from zero.
+            sent = ((ctl(victim, "counters", check=False) or {}).get("counters") or {}).get("sent")
+            list_keys = None if sent is None else sent.get("ListKeys", {}).get("datagrams", 0)
             label = version_label(versions)
             storage = ctl(victim, "storage", check=False) or {}
             entry = {
@@ -768,13 +779,15 @@ def cmd_sync(args):
                 "versions": versions,
                 "holds": label(record_key(victim, did)),
                 "refilled_ms": refilled_ms,
+                "list_keys_sent": list_keys,
                 "records_held": len(storage.get("records", [])),
             }
             if counters is not None:
                 entry["counters"] = counters
             rounds.append(entry)
             refilled = f"{refilled_ms:.0f} ms" if refilled_ms is not None else "-"
-            print(f"{number:>5}  {victim:<9} {entry['holds']:<8} {refilled:>10}  {entry['records_held']}")
+            asked = "-" if list_keys is None else list_keys
+            print(f"{number:>5}  {victim:<9} {entry['holds']:<8} {refilled:>10}  {asked:>8}  {entry['records_held']}")
 
     if not rounds:
         fail("no round ran")
@@ -787,6 +800,11 @@ def cmd_sync(args):
     print(f"  time to hold the current version, from when it answers again: "
           f"{summary([r['refilled_ms'] for r in rounds if r['refilled_ms'] is not None])}")
     print(f"  records held by the restarted replica: {summary_counts([r['records_held'] for r in rounds])}")
+    silent = sum(1 for r in rounds if r["list_keys_sent"] == 0)
+    unknown = sum(1 for r in rounds if r["list_keys_sent"] is None)
+    if silent or unknown:
+        print(f"  rounds in which the restarted replica sent no ListKeys: {silent}, "
+              f"its counters unreadable: {unknown}: those rounds do not measure the synchronization")
     print_counters(rounds, per="restart")
     GENERATED.mkdir(exist_ok=True)
     out = GENERATED / f"sync-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"

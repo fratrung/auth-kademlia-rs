@@ -440,8 +440,14 @@ neighbours once it has looked itself up. With `--liars L` the `L` nodes
 closest to it, never the owner, lie in `ListKeys` (`ctl <node> lie list`)
 for the round. It prints, from when the replica answers again, how long it
 takes to hold the current position (it polls its storage every 100 ms, up
-to `--wait`, 35 s, beyond the 30 s of a synchronization), and how many
-records it holds then: a made-up key is never shown, so never stored.
+to `--wait`, 35 s, beyond the 30 s of a synchronization), how many
+`ListKeys` it sent since it started, from its counters, and how many
+records it holds then: a made-up key is never shown, so never stored. A
+round in which it sent no `ListKeys` does not measure the synchronization,
+and the summary counts those rounds. It refuses a testbed started with
+`--data-dir`, whose replica holds its records again as soon as it starts
+(a record read back from disk was counted as refilled in about a
+millisecond), or with `--no-sync`, whose replica never asks.
 
 Measured on 2026-11-26 before `9faef5c`, 10 nodes, `k` = 3, LAN, an image
 of the working tree: a replica restarted empty among honest neighbours

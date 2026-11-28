@@ -26,6 +26,7 @@ cargo test --features counters       # 424: also the counters' own tests
 cargo test --features testbed        # 428: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
+python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
 ```
 ML-DSA, ML-KEM and the protocol's SHA-256 come from `aws-lc-rs` (ADR 0003): its C code is built by
 the `cc` crate, so a C compiler is needed (no cmake on Linux x86-64/AArch64).
@@ -179,7 +180,8 @@ default cap of 512 blocking threads, which thrashes the CPU on low-core SoCs.
 | `testbed/node.rs` | Testbed node (`testbed_node` binary): one DHT node per container, driven through a control socket inside the container; keeps its DID's tree and published record |
 | `testbed/testbed.py` | Testbed driver: generates the Docker network, applies `tc netem` profiles, sends commands to nodes |
 | `testbed/attack.py` | Testbed attack mode: starts the attacker (`race`, `burst`, `successor`, `spoof`, `persist`) and runs the `race` and `restart` scenarios on a running network |
-| `testbed/measure.py` | Testbed measurement mode: publication time and availability (`publish`), rotations with restarted replicas and liars (`update`), copies over time under churn (`churn`), replicas lost while the owner is offline (`outage`), a replica restarted empty with liars in `ListKeys` around it (`sync`) |
+| `testbed/test_measure.py` | Tests of the measurement driver without Docker (`python3 testbed/test_measure.py`, standard `unittest`): stand-ins for the nodes, Docker and the configuration |
+| `testbed/measure.py` | Testbed measurement mode: publication time and availability (`publish`), rotations with restarted replicas and liars (`update`), copies over time under churn (`churn`), replicas lost while the owner is offline (`outage`), a replica restarted empty with liars in `ListKeys` around it (`sync`, refused on a testbed with `--data-dir` or `--no-sync`, and recording the `ListKeys` the replica sent) |
 | `testbed/attacker.rs` | Testbed attacker (`testbed_attacker` binary): sniffs the host's packets, sends forged records as STOREs and spoofed `FindHash` answers |
 | `testbed/did.rs` | DID records shared by the two testbed binaries: a new DID's tree, the record of a position, forged records |
 
