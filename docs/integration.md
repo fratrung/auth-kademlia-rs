@@ -384,7 +384,7 @@ store the record, and is counted in `unproven_refusals`.
 | Outcome | Meaning | Action |
 |---|---|---|
 | `complete` | Every replica that answered holds the record | None |
-| `degraded` | Some replicas did not acknowledge it, or refused it without showing why | Retry later with the same bytes |
+| `degraded` | Some replicas did not acknowledge it, refused it without showing why, or may have been missed by a lookup cut short | Retry later with the same bytes |
 | `rejected`, `unavailable`, `no_responsible_nodes` or `capacity_exceeded` | No replica took it | Retry later with the same bytes |
 | `rejected`, `invalid_record` | The record does not verify for the DID, so it never left the node; or no replica stored it and replicas called it invalid | Fix the construction of the document |
 | `rejected`, `existing_record` | A replica showed another valid record at this position | If the application signed this position twice, publish only the saved record. Otherwise the key of this position has leaked: see [section 9](#9-key-custody) |

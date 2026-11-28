@@ -7,16 +7,35 @@
 /// - `NodeSpiderCrawl`   — lookup terminating when the k-closest nodes are found
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use log;
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 
 use crate::node::{Node, NodeHeap};
 use crate::utils::ID_LEN;
 
 /// When a lookup gives up at its deadline, a peer silent for at least this
 /// long counts as not responding. One asked just before the deadline does not.
-const SILENT_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+const SILENT_AFTER: Duration = Duration::from_secs(1);
+
+/// How long a lookup may go on asking: no round starts after it, and
+/// `ValueSpiderCrawl::search` stops waiting for answers at it. The slowest
+/// publication measured on the testbed, its lookup and its STOREs together,
+/// took about 5 s; a round that asks a peer that is gone waits for the
+/// request's timeout, 2.5 s.
+pub const LOOKUP_DEADLINE: Duration = Duration::from_secs(10);
+
+/// The most requests one lookup sends: 8 × (`ksize` + `alpha`). In a
+/// simulation of honest networks of 100 to 10 000 nodes, each node knowing
+/// all the others or a sample of them, a lookup sent at most 17 requests with
+/// k = 3, 21 with k = 5 and 63 with k = 20, less than 3 × (k + alpha) with
+/// alpha = 3. A peer that answers every request with closer nodes made up on
+/// the spot kept a lookup sending requests without end.
+fn max_requests(ksize: usize, alpha: usize) -> usize {
+    ksize.saturating_add(alpha).saturating_mul(8)
+}
 
 /// Raw tuple returned by a protocol `call_find_*` method:
 /// `(response_received, payload)`.
@@ -102,16 +121,19 @@ pub enum ValueSearch {
     Found(Vec<u8>),
     /// Every peer asked answered, none with an approved value.
     NotFound,
-    /// A peer asked did not answer, by the deadline or at all.
+    /// A peer asked did not answer, by the deadline or at all, or the lookup
+    /// reached its bounds with peers left to ask.
     Incomplete,
 }
 
-/// The nodes a lookup found, all of which responded, and how many others it
-/// knows did not respond.
+/// The nodes a lookup found, all of which responded, how many others it
+/// knows did not respond, and whether it reached its bounds with peers left
+/// to ask, so that nodes closer to the target may exist.
 #[derive(Debug, Clone, Default)]
 pub struct LookupNodes {
     pub nodes: Vec<Node>,
     pub unresponsive: usize,
+    pub cut_short: bool,
 }
 
 /// Shared state for iterative Kademlia lookups.
@@ -137,6 +159,12 @@ pub struct SpiderCrawl<P: SpiderProtocol> {
     rounds: usize,
     /// Peers asked so far.
     asked: usize,
+    /// When the lookup started: no round starts `LOOKUP_DEADLINE` later.
+    started: Instant,
+    /// The most peers the lookup asks (`max_requests`).
+    max_asked: usize,
+    /// It reached `LOOKUP_DEADLINE` or `max_asked` with peers left to ask.
+    cut_short: bool,
 }
 
 impl<P: SpiderProtocol> SpiderCrawl<P> {
@@ -160,7 +188,38 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
             ask_everyone: false,
             rounds: 0,
             asked: 0,
+            started: Instant::now(),
+            max_asked: max_requests(ksize, alpha),
+            cut_short: false,
         }
+    }
+
+    fn deadline(&self) -> Instant {
+        self.started + LOOKUP_DEADLINE
+    }
+
+    /// Whether to start another round: some of the closest nodes met are
+    /// still to ask, and the lookup is within its time and its requests. A
+    /// peer can keep a lookup going without end by reporting, in each answer,
+    /// closer nodes made up on the spot; past its bounds the lookup ends with
+    /// the closest nodes that answered, as cut short.
+    fn more_to_ask(&mut self) -> bool {
+        if self.nearest.have_contacted_all() {
+            return false;
+        }
+        if self.asked < self.max_asked && Instant::now() < self.deadline() {
+            return true;
+        }
+        if !self.cut_short {
+            self.cut_short = true;
+            log::warn!(
+                "Lookup for {} cut short after {} requests in {:.1?}, with nodes left to ask",
+                self.node,
+                self.asked,
+                self.started.elapsed()
+            );
+        }
+        false
     }
 
     /// Add contacts reported by a peer, leaving out those that failed in this
@@ -193,6 +252,7 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
         LookupNodes {
             nodes: self.nearest.to_vec(),
             unresponsive: self.failed.union(&self.skipped).count(),
+            cut_short: self.cut_short,
         }
     }
 
@@ -238,7 +298,8 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
         futures::future::join_all(futs).await.into_iter().collect()
     }
 
-    /// Select up to `limit` peers for the next round and mark them as contacted.
+    /// Select up to `limit` peers for the next round, within the requests
+    /// left to the lookup, and mark them as contacted.
     fn next_peers(&mut self, limit: usize) -> Vec<Node> {
         log::info!("Crawling with nearest: {}", self.nearest);
 
@@ -248,7 +309,8 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
         } else {
             self.alpha
         }
-        .min(limit);
+        .min(limit)
+        .min(self.max_asked.saturating_sub(self.asked));
         self.last_ids_crawled = current_ids;
 
         let peers: Vec<Node> = self
@@ -374,7 +436,7 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
                 return (value, LookupNodes::default());
             }
 
-            if self.base.nearest.have_contacted_all() {
+            if !self.base.more_to_ask() {
                 return (None, self.base.lookup_nodes());
             }
         }
@@ -403,10 +465,11 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
     /// `FindValue` or a `FindHash` call), gives `accept` the peer that
     /// answered with each value, tells a lookup in which every peer asked
     /// answered from one in which some did not, and stops waiting for
-    /// answers at `deadline`. Peers known not to respond are not asked, so
-    /// they do not count. The peers silent for `SILENT_AFTER` at the deadline
-    /// count as not responding, as after a timeout, so the next lookup does
-    /// not wait for them again.
+    /// answers at `deadline`, or at `LOOKUP_DEADLINE` from the start of the
+    /// lookup if that comes first. Peers known not to respond are not asked,
+    /// so they do not count. The peers silent for `SILENT_AFTER` at the
+    /// deadline count as not responding, as after a timeout, so the next
+    /// lookup does not wait for them again.
     ///
     /// Each request runs as its own task. Between two answers the lookup
     /// awaits other work that reads or writes the routing table, and a request
@@ -417,7 +480,7 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
     /// requests still running when the lookup returns are aborted.
     pub async fn search<R, RFut, A, Fut>(
         &mut self,
-        deadline: Option<tokio::time::Instant>,
+        deadline: Option<Instant>,
         rpc: R,
         accept: A,
     ) -> ValueSearch
@@ -427,14 +490,16 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
         A: Fn(Node, Vec<u8>) -> Fut,
         Fut: std::future::Future<Output = Option<Vec<u8>>>,
     {
+        let own = self.base.deadline();
+        let deadline = deadline.map_or(own, |deadline| deadline.min(own));
         let mut incomplete = false;
-        while !self.base.nearest.have_contacted_all() {
-            if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
+        while self.base.more_to_ask() {
+            if Instant::now() >= deadline {
                 return ValueSearch::Incomplete;
             }
             let mut in_flight = JoinSet::new();
             let mut waiting: HashMap<[u8; ID_LEN], Node> = HashMap::new();
-            let asked_at = tokio::time::Instant::now();
+            let asked_at = Instant::now();
             for peer in self.base.next_peers(usize::MAX) {
                 let protocol = Arc::clone(&self.base.protocol);
                 let target = self.base.node.clone();
@@ -446,20 +511,15 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
 
             let mut to_remove: Vec<[u8; ID_LEN]> = vec![];
             loop {
-                let next = match deadline {
-                    Some(deadline) => {
-                        match tokio::time::timeout_at(deadline, in_flight.join_next()).await {
-                            Ok(next) => next,
-                            Err(_) => {
-                                if asked_at.elapsed() >= SILENT_AFTER {
-                                    let silent: Vec<Node> = waiting.into_values().collect();
-                                    self.base.protocol.note_no_answer(&silent).await;
-                                }
-                                return ValueSearch::Incomplete;
-                            }
+                let next = match tokio::time::timeout_at(deadline, in_flight.join_next()).await {
+                    Ok(next) => next,
+                    Err(_) => {
+                        if asked_at.elapsed() >= SILENT_AFTER {
+                            let silent: Vec<Node> = waiting.into_values().collect();
+                            self.base.protocol.note_no_answer(&silent).await;
                         }
+                        return ValueSearch::Incomplete;
                     }
-                    None => in_flight.join_next().await,
                 };
                 let (peer_id, raw) = match next {
                     None => break,
@@ -490,7 +550,7 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
             }
             self.base.remove_failed(to_remove);
         }
-        if incomplete {
+        if incomplete || self.base.cut_short {
             ValueSearch::Incomplete
         } else {
             ValueSearch::NotFound
@@ -516,7 +576,7 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
             }
 
             let remaining_votes = maximum_votes.saturating_sub(found_values.len());
-            if remaining_votes == 0 || self.base.nearest.have_contacted_all() {
+            if remaining_votes == 0 || !self.base.more_to_ask() {
                 break;
             }
 
@@ -590,7 +650,7 @@ impl<P: SpiderProtocol + 'static> NodeSpiderCrawl<P> {
             }
             self.base.remove_failed(to_remove);
 
-            if self.base.nearest.have_contacted_all() {
+            if !self.base.more_to_ask() {
                 return self.base.lookup_nodes();
             }
         }
@@ -606,7 +666,7 @@ mod tests {
 
     use super::{
         strict_quorum_value, FindPayload, Node, NodeSpiderCrawl, RawResponse, SpiderCrawl,
-        SpiderProtocol, ValueSearch, ValueSpiderCrawl, ID_LEN,
+        SpiderProtocol, ValueSearch, ValueSpiderCrawl, ID_LEN, LOOKUP_DEADLINE,
     };
 
     struct RecordingProtocol {
@@ -889,6 +949,206 @@ mod tests {
             let ids: Vec<_> = lookup.nodes.iter().map(|node| node.id).collect();
             assert_eq!(ids, vec![b.id, c.id, d.id]);
             assert_eq!(lookup.unresponsive, 1);
+            assert!(!lookup.cut_short, "it asked every node it met");
+        });
+    }
+
+    /// Answers every request, after `delay`, with `ksize` nodes met nowhere
+    /// before, each closer to the target (all zeros) than every node before
+    /// it: a lookup never runs out of closer nodes to ask.
+    struct EndlessProtocol {
+        delay: Duration,
+        ksize: usize,
+        closest: Mutex<u64>,
+        asked: Mutex<usize>,
+    }
+
+    impl EndlessProtocol {
+        fn new(delay: Duration, ksize: usize) -> Arc<Self> {
+            Arc::new(Self {
+                delay,
+                ksize,
+                closest: Mutex::new(u64::MAX),
+                asked: Mutex::new(0),
+            })
+        }
+
+        fn asked(&self) -> usize {
+            *self.asked.lock().unwrap()
+        }
+
+        async fn closer_nodes(&self) -> RawResponse {
+            *self.asked.lock().unwrap() += 1;
+            tokio::time::sleep(self.delay).await;
+            let mut closest = self.closest.lock().unwrap();
+            let nodes = (0..self.ksize)
+                .map(|_| {
+                    *closest -= 1;
+                    let mut id = [0; ID_LEN];
+                    id[ID_LEN - 8..].copy_from_slice(&closest.to_be_bytes());
+                    (id.to_vec(), Some("127.0.0.1".to_string()), Some(7000))
+                })
+                .collect();
+            RawResponse(true, FindPayload::Nodes(nodes))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl SpiderProtocol for EndlessProtocol {
+        async fn call_find_node(self: Arc<Self>, _peer: Node, _target: Node) -> RawResponse {
+            self.closer_nodes().await
+        }
+
+        async fn call_find_value(self: Arc<Self>, _peer: Node, _target: Node) -> RawResponse {
+            self.closer_nodes().await
+        }
+
+        async fn failing_among(&self, _nodes: &[Node]) -> HashSet<[u8; ID_LEN]> {
+            HashSet::new()
+        }
+    }
+
+    /// A runtime whose clock moves only when every task waits, straight to
+    /// the next timer: seconds of lookups take milliseconds.
+    fn paused_runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()
+            .unwrap()
+    }
+
+    /// A peer that answers each request with closer nodes made up on the
+    /// spot keeps a lookup going without end. It stops after 8 × (k + alpha)
+    /// requests, with the closest nodes it found, as cut short.
+    #[test]
+    fn a_node_lookup_that_keeps_meeting_closer_nodes_stops_at_its_budget() {
+        paused_runtime().block_on(async {
+            let protocol = EndlessProtocol::new(Duration::from_millis(100), 3);
+            let lookup = NodeSpiderCrawl::new(
+                protocol.clone(),
+                Node::from_id([0; ID_LEN]),
+                vec![contact(0xff)],
+                3,
+                3,
+            )
+            .find_lookup_nodes();
+            let lookup = tokio::time::timeout(Duration::from_secs(5), lookup)
+                .await
+                .expect("the lookup does not stop");
+            assert_eq!(protocol.asked(), 48, "8 × (k + alpha) requests");
+            assert!(lookup.cut_short);
+            assert_eq!(lookup.nodes.len(), 3);
+        });
+    }
+
+    /// The same for the lookups of a value: a GET's, which then tells that
+    /// it is incomplete, the Status List's quorum, and `find`.
+    #[test]
+    fn a_value_lookup_that_keeps_meeting_closer_nodes_stops_at_its_budget() {
+        paused_runtime().block_on(async {
+            let target = Node::from_id([0; ID_LEN]);
+            let within = Duration::from_secs(5);
+
+            let protocol = EndlessProtocol::new(Duration::from_millis(100), 3);
+            let mut crawl =
+                ValueSpiderCrawl::new(protocol, target.clone(), vec![contact(0xff)], 3, 3);
+            let search = crawl.search(
+                None,
+                |protocol, peer, target| protocol.call_find_value(peer, target),
+                |_, _| async { None },
+            );
+            let outcome = tokio::time::timeout(within, search)
+                .await
+                .expect("the search does not stop");
+            assert_eq!(outcome, ValueSearch::Incomplete);
+            assert_eq!(crawl.asked(), 48, "8 × (k + alpha) requests");
+
+            let protocol = EndlessProtocol::new(Duration::from_millis(100), 3);
+            let quorum =
+                ValueSpiderCrawl::new(protocol.clone(), target.clone(), vec![contact(0xff)], 3, 3)
+                    .find_quorum(vec![], 2, 3);
+            let value = tokio::time::timeout(within, quorum)
+                .await
+                .expect("the quorum lookup does not stop");
+            assert_eq!(value, None);
+            assert_eq!(protocol.asked(), 48);
+
+            let protocol = EndlessProtocol::new(Duration::from_millis(100), 3);
+            let find =
+                ValueSpiderCrawl::new(protocol.clone(), target, vec![contact(0xff)], 3, 3).find();
+            let (value, lookup) = tokio::time::timeout(within, find)
+                .await
+                .expect("the value lookup does not stop");
+            assert_eq!(value, None);
+            assert!(lookup.cut_short);
+            assert_eq!(protocol.asked(), 48);
+        });
+    }
+
+    /// A peer that answers slowly, each time with closer nodes, keeps a
+    /// lookup asking well past the time any honest lookup takes before it
+    /// sends that many requests. No round starts after `LOOKUP_DEADLINE`;
+    /// the lookup ends with the round in flight.
+    #[test]
+    fn a_slow_node_lookup_stops_at_its_deadline() {
+        paused_runtime().block_on(async {
+            let delay = Duration::from_secs(1);
+            let protocol = EndlessProtocol::new(delay, 20);
+            let started = tokio::time::Instant::now();
+            let lookup = NodeSpiderCrawl::new(
+                protocol.clone(),
+                Node::from_id([0; ID_LEN]),
+                vec![contact(0xff)],
+                20,
+                3,
+            )
+            .find_lookup_nodes();
+            let lookup = tokio::time::timeout(Duration::from_secs(60), lookup)
+                .await
+                .expect("the lookup does not stop");
+            let took = started.elapsed();
+            assert!(lookup.cut_short);
+            assert!(
+                protocol.asked() < 8 * (20 + 3),
+                "stopped by the deadline, not by the requests"
+            );
+            assert!(
+                took >= LOOKUP_DEADLINE && took <= LOOKUP_DEADLINE + delay,
+                "{took:?}"
+            );
+        });
+    }
+
+    /// A search stops waiting at `LOOKUP_DEADLINE` even when its caller set
+    /// no deadline, as a GET does, also for the requests in flight.
+    #[test]
+    fn a_slow_search_stops_waiting_at_its_deadline() {
+        paused_runtime().block_on(async {
+            let protocol = EndlessProtocol::new(Duration::from_millis(1500), 20);
+            let started = tokio::time::Instant::now();
+            let mut crawl = ValueSpiderCrawl::new(
+                protocol,
+                Node::from_id([0; ID_LEN]),
+                vec![contact(0xff)],
+                20,
+                3,
+            );
+            let search = crawl.search(
+                None,
+                |protocol, peer, target| protocol.call_find_value(peer, target),
+                |_, _| async { None },
+            );
+            let outcome = tokio::time::timeout(Duration::from_secs(60), search)
+                .await
+                .expect("the search does not stop");
+            assert_eq!(outcome, ValueSearch::Incomplete);
+            // The requests asked at 9 s would answer at 10.5 s.
+            let took = started.elapsed();
+            assert!(
+                took >= LOOKUP_DEADLINE && took < LOOKUP_DEADLINE + Duration::from_millis(100),
+                "{took:?}"
+            );
         });
     }
 

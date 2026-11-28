@@ -117,7 +117,7 @@ mod tests {
     use tokio::net::UdpSocket;
 
     use crate::auth_handler::test_tree::{body, TreeOwner, PLACEHOLDER};
-    use crate::protocol::messages::RpcMessage;
+    use crate::protocol::messages::{RpcMessage, WireNode};
     use crate::protocol::test_support::*;
     use crate::storage::ForgetfulStorage;
 
@@ -237,6 +237,63 @@ mod tests {
         let answers = holder.republish_to(owner.key, v5, &replicas).await;
         assert_eq!(answers, vec![Some(StoreStatus::Stale); 4]);
         assert_eq!(fetches.load(Ordering::Relaxed), 1);
+    }
+
+    /// A neighbour that answers each FIND_NODE with `k` nodes closer to the
+    /// key than any before, made up on the spot at its own address, and
+    /// each STORE as stored. It counts the FIND_NODE requests.
+    fn endless_neighbour(socket: UdpSocket, lookups: Arc<AtomicUsize>) {
+        tokio::spawn(async move {
+            let port = socket.local_addr().unwrap().port();
+            let mut closest = u64::MAX;
+            while let Some((frame, from)) = try_read_message(&socket, Duration::from_secs(5)).await
+            {
+                let answer = match frame.message {
+                    RpcMessage::FindNode { key, .. } => {
+                        lookups.fetch_add(1, Ordering::Relaxed);
+                        let nodes = (0..20)
+                            .map(|_| {
+                                closest -= 1;
+                                let mut id = key;
+                                for (byte, distance) in
+                                    id[ID_LEN - 8..].iter_mut().zip(closest.to_be_bytes())
+                                {
+                                    *byte ^= distance;
+                                }
+                                WireNode::from(&contact_at(id, port))
+                            })
+                            .collect();
+                        RpcMessage::FindNodeResult { nodes }
+                    }
+                    RpcMessage::Store { .. } => RpcMessage::StoreResult {
+                        status: StoreStatus::Stored,
+                    },
+                    _ => continue,
+                };
+                send_raw(&socket, from, frame.msg_id, false, answer).await;
+            }
+        });
+    }
+
+    /// The daily republication sends one record after another, so a lookup
+    /// without end held it up for every record. A neighbour that keeps
+    /// answering with closer nodes made up on the spot holds the
+    /// republication of a record for at most 8 × (k + alpha) requests.
+    #[tokio::test]
+    async fn a_neighbour_that_always_reports_closer_nodes_does_not_hold_up_a_republication() {
+        let owner = TreeOwner::new(1);
+        let v5 = owner.record(5, Some(b"4"));
+        let holder = holder_of(owner.key, &v5).await;
+        let (socket, neighbour) = raw_peer([9; ID_LEN]).await;
+        holder.router.write().await.add_contact(neighbour);
+        let lookups = Arc::new(AtomicUsize::new(0));
+        endless_neighbour(socket, Arc::clone(&lookups));
+
+        let answers = tokio::time::timeout(Duration::from_secs(5), holder.republish(owner.key, v5))
+            .await
+            .expect("the republication is held up in its lookup");
+        assert!(lookups.load(Ordering::Relaxed) <= 8 * (20 + 3));
+        assert_eq!(answers, vec![Some(StoreStatus::Stored); 20]);
     }
 
     /// A writer stores 7 while the holder of 5 fetches 6: 7 stays.

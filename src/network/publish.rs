@@ -323,9 +323,15 @@ impl Server {
         // off, not alone: it holds at most one copy of a wider set of replicas.
         let cut_off =
             !answered && (proto.router.read().await.has_contacts() || !proto.seeds().is_empty());
+        // A lookup cut short at its bounds may have missed nodes closer to the
+        // key than those it found. Either way one replica counts as not
+        // reached, so the publication is not complete and the owner retries.
+        let unreached = cut_off || lookup.cut_short;
         let mut report = SetReport {
-            expected_replicas: remote_nodes.len() + usize::from(store_local) + usize::from(cut_off),
-            unavailable_nodes: lookup.unresponsive.max(usize::from(cut_off)),
+            expected_replicas: remote_nodes.len()
+                + usize::from(store_local)
+                + usize::from(unreached),
+            unavailable_nodes: lookup.unresponsive.max(usize::from(unreached)),
             ..SetReport::default()
         };
 
@@ -404,6 +410,8 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use crate::auth_handler::rules::Conflict;
+    use crate::auth_handler::test_tree::TreeOwner;
+    use crate::auth_handler::DIDSignatureVerifierHandler;
 
     use super::*;
 
@@ -524,5 +532,47 @@ mod tests {
             reason(classify_set_report(invalid, Proof::Nothing)),
             Some(SetRejection::InvalidRecord)
         );
+    }
+
+    /// A lookup that stopped at its bound with nodes left to ask may have
+    /// missed nodes closer to the key: the publication is degraded even when
+    /// every node it found holds the record, so the owner publishes again.
+    /// Ports 16083-16084.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_publication_whose_lookup_was_cut_short_is_degraded() {
+        let owner = TreeOwner::new(1);
+        let record = owner.record(0, None);
+        let handler = Arc::new(DIDSignatureVerifierHandler::new("unused"));
+        let mut publisher = Server::new(handler.clone(), 20, 3, Some([1; ID_LEN]), None, false);
+        publisher.listen(16083, "127.0.0.1").await.unwrap();
+        let mut replica = Server::new(handler, 20, 3, Some([2; ID_LEN]), None, false);
+        replica.listen(16084, "127.0.0.1").await.unwrap();
+        let lookup = |cut_short| LookupNodes {
+            nodes: vec![Node::new(
+                [2; ID_LEN],
+                Some("127.0.0.1".to_string()),
+                Some(16084),
+            )],
+            unresponsive: 0,
+            cut_short,
+        };
+
+        let outcome = publisher
+            .set_digest_detailed(&owner.did, owner.key, record.clone(), lookup(false))
+            .await;
+        assert!(matches!(outcome, SetOutcome::Complete(_)), "{outcome:?}");
+        match publisher
+            .set_digest_detailed(&owner.did, owner.key, record, lookup(true))
+            .await
+        {
+            SetOutcome::Degraded(report) => {
+                assert_eq!(report.acknowledged_replicas(), 2);
+                assert_eq!(report.expected_replicas, 3);
+                assert_eq!(report.unavailable_nodes, 1);
+            }
+            outcome => panic!("{outcome:?}"),
+        }
+        publisher.stop().await;
+        replica.stop().await;
     }
 }

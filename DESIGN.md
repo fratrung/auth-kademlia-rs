@@ -105,7 +105,7 @@ Each property, the mechanism that provides it, and what it rests on:
 | **Order**: a lower position does not replace a higher one | `seq` at a replica that holds the DID; at an empty one, a higher record that a node shows | At an empty replica, one holder of the higher position answers in time | 7 |
 | **Answers** come from the nodes asked | Message ids drawn at random, matched with the source address | The attacker cannot read the traffic | 4 |
 | **Availability** of a record | `k` replicas; republication by the holders and by the owner | One holder, or the owner, is online | 11, 13 |
-| **Bounded resources** under load | Storage budget, bounded reassembly, bounded queues, lookups and fetches | | 4, 7, 12 |
+| **Bounded resources** under load | Storage budget, bounded reassembly, bounded queues, lookups and fetches | | 4, 5, 7, 12 |
 | **Post-quantum** security | ML-DSA-65 for records; key agreement by ephemeral ML-KEM-768, outside the DHT | | 3 |
 
 Not provided: that a record read is the owner's current one, or that the
@@ -278,6 +278,14 @@ The routing table is Kademlia's: k-buckets over the 256-bit space, split when
 they cover the node's own id or when the depth is not a multiple of 5. A
 lookup asks `alpha` nodes at a time and moves towards the key until the `k`
 closest nodes it knows have all answered. Defaults: `k = 20`, `alpha = 3`.
+A lookup also stops after 10 s, or after 8 × (`k` + `alpha`) requests: a
+peer that answers every request with closer nodes made up on the spot kept
+a lookup going without end, and with it the daily republication of every
+record. In a simulation of honest networks of 100 to 10 000 nodes a lookup
+sent at most 63 requests with `k = 20`, of the 184 allowed. A lookup stopped
+with nodes left to ask is cut short: a publication on it is degraded
+(section 6), and a read that has not found a valid record by then returns
+nothing.
 
 A node that sends a message enters the routing table at once (Kademlia §2.2),
 however busy the node is sending records to other new nodes (section 11). When
@@ -318,7 +326,8 @@ per replica:
   answered the lookup; a node that did not is not counted as one.
 - **Degraded:** at least one replica stored it, but some did not answer the
   STORE, had no room, or refused it without showing why
-  (`unproven_refusals`).
+  (`unproven_refusals`), or the lookup was cut short (section 5), so closer
+  nodes may lack it.
 - **Rejected:** a replica showed another valid record at the same position
   (`existing_record`) or a valid higher position (`newer_version`), the
   record is invalid, or no replica stored it.

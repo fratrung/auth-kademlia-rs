@@ -218,6 +218,14 @@ application.
 
 ### Security
 
+- A lookup stops after 10 s, or after 8 × (`k` + `alpha`) requests (184
+  with the default `k` = 20). A peer that answered every request with
+  closer nodes made up on the spot kept a lookup going without end: the
+  daily republication, which sends one record after another, stopped for
+  every record, and so did `set`, `get`, the join of a node, and Python's
+  `stop()`, which waits for them. A publication whose lookup stopped with
+  nodes left to ask reports `Degraded`, since closer nodes may lack the
+  record; a read that has found no valid record by then returns `None`.
 - A peer can no longer crash the task that sends it a record by answering
   with receipts without end: each receipt makes the next copy wait longer,
   never beyond the call's deadline. About 64 receipts for one STORE
