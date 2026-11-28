@@ -128,12 +128,20 @@ impl KademliaProtocol {
                                 hex::encode(key),
                                 sender_addr.0
                             );
-                            if self.storage.insert_if_absent(key.to_vec(), newer)
-                                == StorageWriteStatus::Conflict
-                            {
-                                continue;
-                            }
-                            return Some(StoreStatus::Stale);
+                            // `Stale` only once the higher record is held:
+                            // the sender asks for it as the proof of the
+                            // refusal. The incoming record stays out
+                            // whatever the write of the higher one gives.
+                            return match self.storage.insert_if_absent(key.to_vec(), newer) {
+                                StorageWriteStatus::Stored | StorageWriteStatus::AlreadyStored => {
+                                    Some(StoreStatus::Stale)
+                                }
+                                StorageWriteStatus::Conflict => continue,
+                                StorageWriteStatus::CapacityExceeded => {
+                                    Some(StoreStatus::CapacityExceeded)
+                                }
+                                StorageWriteStatus::WriteFailed => None,
+                            };
                         }
                         CheckOutcome::Store => {}
                     }

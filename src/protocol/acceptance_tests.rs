@@ -11,10 +11,11 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::auth_handler::test_tree::{body, sha256, sign, TreeOwner, PLACEHOLDER};
+use crate::durable::test_dir::{set_read_only, TestDir};
 use crate::node::Node;
 use crate::protocol::messages::{record_hash, rpc_message_name, RpcMessage, StoreStatus, WireNode};
 use crate::protocol::test_support::*;
-use crate::storage::{ForgetfulStorage, IStorage, DEFAULT_MAX_STORAGE_BYTES};
+use crate::storage::{ForgetfulStorage, IStorage, DEFAULT_MAX_STORAGE_BYTES, DEFAULT_TTL};
 use crate::utils::ID_LEN;
 
 use super::KademliaProtocol;
@@ -439,6 +440,47 @@ async fn one_shown_higher_position_refuses_and_is_stored() {
     );
     assert_eq!(protocol.storage.get(&owner.key), Some(v6));
     assert_eq!(handler.verified(), 1, "only the shown 6 is verified");
+}
+
+/// A peer shows a valid 6, but the replica has no room for it: it answers
+/// `CapacityExceeded`, since it holds nothing it could show as `Stale`, and
+/// the 5 stays out.
+#[tokio::test]
+async fn a_shown_higher_position_with_no_room_for_it_is_capacity_exceeded() {
+    let storage = ForgetfulStorage::with_max_storage_bytes(-1, 64);
+    let (protocol, _) = replica_with(Arc::new(storage)).await;
+    let owner = TreeOwner::new(1);
+    let v5 = owner.record(5, Some(b"4"));
+    let v6 = owner.record(6, Some(&v5));
+    neighbours(&protocol, owner.key, vec![Neighbour::Holder(6, v6)]).await;
+    assert_eq!(
+        store(&protocol, owner.key, &v5).await,
+        Some(StoreStatus::CapacityExceeded)
+    );
+    assert_eq!(protocol.storage.get(&owner.key), None);
+}
+
+/// A peer shows a valid 6, but the replica's disk refuses the write: it
+/// gives no answer, as for any write that cannot be made durable, and the
+/// 5 stays out.
+#[tokio::test]
+async fn a_shown_higher_position_that_cannot_be_written_gets_no_answer() {
+    let dir = TestDir::new();
+    let storage =
+        ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, DEFAULT_MAX_STORAGE_BYTES).unwrap();
+    if !set_read_only(dir.path(), true) {
+        eprintln!("skipped: this process writes to a read-only directory");
+        return;
+    }
+    let (protocol, _) = replica_with(Arc::new(storage)).await;
+    let owner = TreeOwner::new(1);
+    let v5 = owner.record(5, Some(b"4"));
+    let v6 = owner.record(6, Some(&v5));
+    neighbours(&protocol, owner.key, vec![Neighbour::Holder(6, v6)]).await;
+    let answer = store(&protocol, owner.key, &v5).await;
+    set_read_only(dir.path(), false);
+    assert_eq!(answer, None);
+    assert_eq!(protocol.storage.get(&owner.key), None);
 }
 
 /// A claim of 6 proves nothing: not shown, not shown in time, shown with

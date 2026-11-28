@@ -21,9 +21,9 @@ Application-layer logic (provisioning, REST APIs, orchestration) remains in Pyth
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 419 tests
-cargo test --features counters       # 422: also the counters' own tests
-cargo test --features testbed        # 426: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 421 tests
+cargo test --features counters       # 424: also the counters' own tests
+cargo test --features testbed        # 428: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 ```
@@ -247,7 +247,7 @@ fragment as full again: the receiver then dropped messages of 261 801 to
 | Variant | Direction | Purpose |
 |---|---|---|
 | `Ping` / `Pong` | req/resp | Liveness check + node discovery |
-| `Store` / `StoreResult` | req/resp | Store a record of any position; result is `Stored`, `AlreadyStored`, `Conflict` (another record at the held position), `Stale` (a higher position is held, or the check verified one and stored it instead), `CapacityExceeded`, or `InvalidRecord` |
+| `Store` / `StoreResult` | req/resp | Store a record of any position; result is `Stored`, `AlreadyStored`, `Conflict` (another record at the held position), `Stale` (a higher position is held, or the check verified one and stored it instead), `CapacityExceeded` (also when the check verified a higher position it had no room for), or `InvalidRecord`; no answer when a write cannot be made durable |
 | `UpdateStatusList` / `UpdateStatusListResult` | req/resp | Issuer-signed status-list update |
 | `FindNode` / `FindNodeResult` | req/resp | Kademlia FIND_NODE |
 | `FindValue` / `FindValueHit` / `FindValueNodes` | req/resp | Kademlia FIND_VALUE |
@@ -485,7 +485,11 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
     higher position, and its signature verifies (`shows_higher`), checked in
     the fetch's own task. One is enough: the first ends the check (a
     `select!` of the lookup and the records shown, which drops the lookup),
-    and the replica stores it instead and answers `Stale`. Do not move the
+    and the replica stores it instead and answers `Stale`; with no room for
+    it, `CapacityExceeded`, and no answer when its write fails, the incoming
+    record staying out either way. Do not answer `Stale` there: the sender
+    asks for the record as the proof of the refusal, and a replica that
+    holds none counted as a refusal not shown. Do not move the
     fetches back after the lookup: a node that stays silent then spends the
     deadline, and the replica stored 5 while a holder had shown 6 at once
     (`a_silent_neighbour_does_not_keep_a_shown_higher_record_out`). Taken in
@@ -554,7 +558,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/repair_tests.rs` | 3 | Repair over real UDP: the expected record found, stored and served locally; no match without it; no answer |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: a rotation that reaches every replica, the owner restoring empty replicas, refusals of `set` that count only once shown, forged and old genuine records at empty replicas |
 | `tests/sync_tests.rs` | 4 | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps, a node whose seed is silent while another reaches it |
-| `src/**` (inline) | 294 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
+| `src/**` (inline) | 296 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
 
 All tests are network-clean (loopback only) and run in parallel without interference when port ranges are respected.
 

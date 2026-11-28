@@ -147,6 +147,10 @@ application.
 
 ### Changed
 
+- An empty replica whose check verifies a higher position but cannot store
+  it answers `CapacityExceeded` when it has no room for it, and nothing
+  when its disk refuses the write. It answered `Stale`, so the publisher
+  asked it for a record it did not hold and counted a refusal not shown.
 - A neighbour answering `ListKeys` counts itself among the `k` nodes
   closest to each key: it listed a key to the node after the `k` closest
   when it was one of them, and that node took a copy beyond the `k`

@@ -379,7 +379,10 @@ an empty replica asks the network before storing:
    position, and its signature verifies.
 4. **A higher record verified:** the check ends there; the replica stores
    it instead and answers `Stale`. One is enough, however many nodes claim
-   lower positions, and the nodes still silent are not waited for.
+   lower positions, and the nodes still silent are not waited for. With no
+   room for it the replica answers `CapacityExceeded`, and nothing when its
+   disk refuses the write: `Stale` promises the record the sender asks for
+   as proof. The record it was sent stays out either way.
 5. **Otherwise:** it verifies the signature of the record it was sent and
    stores it, whether every node answered, some did not, or it knew nobody
    to ask.
