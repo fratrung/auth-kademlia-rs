@@ -313,12 +313,16 @@ impl Server {
         };
 
         let target = Node::from_id(dkey);
+        // Told from the lookup's answers, before the selection: with `k` = 1
+        // the one replica due may be this node, and then no remote node is
+        // selected though peers answered.
+        let answered = !lookup.nodes.is_empty();
         let (store_local, remote_nodes) =
             select_responsible_nodes(&self.node, &target, lookup.nodes, self.ksize);
-        // A node with no reachable peer but with known contacts or seeds is cut
+        // A node that no peer answered but with known contacts or seeds is cut
         // off, not alone: it holds at most one copy of a wider set of replicas.
-        let cut_off = remote_nodes.is_empty()
-            && (proto.router.read().await.has_contacts() || !proto.seeds().is_empty());
+        let cut_off =
+            !answered && (proto.router.read().await.has_contacts() || !proto.seeds().is_empty());
         let mut report = SetReport {
             expected_replicas: remote_nodes.len() + usize::from(store_local) + usize::from(cut_off),
             unavailable_nodes: lookup.unresponsive.max(usize::from(cut_off)),

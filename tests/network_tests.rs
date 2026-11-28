@@ -741,3 +741,27 @@ async fn a_republication_sends_no_copy_beyond_the_k_closest() {
     );
     assert_eq!(b.storage.get(&near_b.key), Some(record_b));
 }
+
+/// With `k` = 1 and A the node closest to the key, A's own copy is the one
+/// replica due. B answers A's lookup, so A is not cut off: the publication
+/// is complete, one replica of one, none unavailable.
+#[tokio::test]
+async fn a_publication_whose_one_replica_is_the_publisher_is_complete() {
+    let chain = Chain::new();
+    let mut a_id = chain.key;
+    a_id[ID_LEN - 1] ^= 1;
+    let a = start_k1(16074, a_id).await;
+    let _b = start_k1(16075, [7; ID_LEN]).await;
+    assert!(!a
+        .bootstrap(vec![("127.0.0.1".into(), 16075)])
+        .await
+        .is_empty());
+
+    match a.set_detailed(&chain.did, chain.version(0)).await {
+        SetOutcome::Complete(report) => {
+            assert_eq!(report.expected_replicas, 1);
+            assert_eq!(report.unavailable_nodes, 0);
+        }
+        outcome => panic!("{outcome:?}"),
+    }
+}

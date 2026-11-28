@@ -147,6 +147,10 @@ application.
 
 ### Changed
 
+- With `k` = 1, a publication whose one replica due is the publishing node
+  is `Complete`, one replica of one, when peers answered its lookup: it was
+  reported `Degraded`, with one replica unavailable, as if the node were
+  cut off. A node that no peer answers still reports `Degraded`.
 - `Server::listen` (`listen` in Python) on a server that already listens
   fails with `AlreadyExists` (`RuntimeError` in Python) before it binds
   anything: it started a second socket and set of tasks in place of the
