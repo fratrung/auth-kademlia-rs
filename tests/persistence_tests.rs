@@ -157,7 +157,10 @@ fn id_near(key: &[u8; ID_LEN], distance: u8) -> [u8; ID_LEN] {
 /// the key: with nobody else in its table it would take itself for the
 /// closest node to the key and send it its record, which may have been
 /// superseded while it was down. It sends it to nobody until its bootstrap
-/// lookup is over; then a node that joins close to the key receives it.
+/// lookup is over; then a node that joins close to the key holds it. That
+/// node also pulls its records once it has joined, so this shows that the
+/// record reaches it, by either path; that the replica pushes it once it has
+/// joined is shown with the joiner's pull off, in `src/network/mod.rs`.
 #[test]
 fn a_restarted_replica_sends_its_records_only_once_it_has_joined() {
     runtime().block_on(async {

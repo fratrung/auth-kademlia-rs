@@ -391,6 +391,67 @@ mod tests {
         });
     }
 
+    /// A replica restarted from its data directory, holding a record, joins
+    /// through a seed far from the key: it sends the seed nothing, since it
+    /// had not joined when it met it. Once it has joined, a node close to
+    /// the key joins through it and receives the record. Neither of the two
+    /// asks for records itself, so what reaches them was pushed (Kademlia,
+    /// section 2.5): the whole path of a restarted replica, from its files
+    /// to the end of its join and the push. With the joiner pulling, as in
+    /// `tests/persistence_tests.rs`, its own synchronization brings the
+    /// record whether or not the replica pushes it.
+    #[test]
+    fn a_restarted_replica_pushes_its_records_once_its_bootstrap_has_joined() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let owner = crate::auth_handler::test_tree::TreeOwner::new(7);
+            let record = owner.record(0, None);
+            let near = |distance: u8| {
+                let mut id = owner.key;
+                id[ID_LEN - 1] ^= distance;
+                id
+            };
+            let mut far = owner.key;
+            far[0] ^= 0x80;
+            let dir = TestDir::new();
+            ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, 1 << 20)
+                .expect("data dir")
+                .set(owner.key.to_vec(), record.clone());
+
+            let start = |id: [u8; ID_LEN], storage: Option<Arc<ForgetfulStorage>>, port: u16| async move {
+                let handler = Arc::new(DIDSignatureVerifierHandler::new(Path::new("unused")));
+                let mut node = Server::new(handler, 20, 3, Some(id), storage, false);
+                node.listen(port, "127.0.0.1").await.expect("listen");
+                assert!(node.skip_synchronization());
+                node
+            };
+            let seed = start(far, None, 16076).await;
+            let restarted = Arc::new(
+                ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, 1 << 20).expect("data dir"),
+            );
+            let replica = start(near(0x01), Some(restarted), 16077).await;
+            assert!(!replica
+                .bootstrap(vec![("127.0.0.1".to_string(), 16076)])
+                .await
+                .is_empty());
+
+            let joiner = start(near(0x10), None, 16078).await;
+            assert!(!joiner
+                .bootstrap(vec![("127.0.0.1".to_string(), 16077)])
+                .await
+                .is_empty());
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            while joiner.storage.get(&owner.key).is_none() && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert_eq!(joiner.storage.get(&owner.key), Some(record));
+            assert_eq!(seed.storage.get(&owner.key), None, "the seed was sent the record");
+        });
+    }
+
     /// A second `listen` while the first runs is refused before it binds:
     /// it replaced the protocol the server holds, and the first one's tasks
     /// kept running with its socket after `stop` and after the server was

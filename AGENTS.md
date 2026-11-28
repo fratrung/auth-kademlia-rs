@@ -21,9 +21,9 @@ Application-layer logic (provisioning, REST APIs, orchestration) remains in Pyth
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 421 tests
-cargo test --features counters       # 424: also the counters' own tests
-cargo test --features testbed        # 428: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 422 tests
+cargo test --features counters       # 425: also the counters' own tests
+cargo test --features testbed        # 429: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -549,7 +549,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/crypto_tests.rs` | 19 | Crypto layer unit + DID handler unit tests |
 | `tests/routing_tests.rs` | 22 | Routing table unit tests |
 | `tests/storage_tests.rs` | 20 | `ForgetfulStorage` unit tests (includes `insert_if_absent` and `replace_if` cases) |
-| `tests/persistence_tests.rs` | 3 | A persistent replica over real UDP: its record served after a power cut with no peer; no answer when its disk refuses a write; once restarted, its record sent to a joining node but not to the seed met before its bootstrap lookup was over |
+| `tests/persistence_tests.rs` | 3 | A persistent replica over real UDP: its record served after a power cut with no peer; no answer when its disk refuses a write; once restarted, its record held by a joining node (pushed, or pulled by the joiner) but not sent to the seed met before its bootstrap lookup was over; the push alone, with the joiner's pull off, is a test of `src/network/mod.rs` |
 | `tests/dht_integration.rs` | 1 | Legacy 3-node end-to-end scenario |
 | `tests/scenarios/replication.rs` | 1 | replication to a joining node (3-node join) |
 | `tests/scenarios/cache.rs` | 2 | SignatureCache hit-rate + false caching |
@@ -560,7 +560,7 @@ All RPCs are serialised with `bincode` and framed with a `(msg_id: u32, is_reque
 | `tests/repair_tests.rs` | 3 | Repair over real UDP: the expected record found, stored and served locally; no match without it; no answer |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: a rotation that reaches every replica, the owner restoring empty replicas, refusals of `set` that count only once shown, forged and old genuine records at empty replicas |
 | `tests/sync_tests.rs` | 4 | The synchronization at start over real UDP, each node at its own loopback address: a node restarted empty at once, one restarted from its data directory after a rotation it missed, a seed that never bootstraps, a node whose seed is silent while another reaches it |
-| `src/**` (inline) | 296 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
+| `src/**` (inline) | 297 | Module-level `#[test]` blocks (incl. the custody's acceptance cases and calendar, persistence and markers in `storage.rs` and `durable.rs`, Kademlia convergence, strict-quorum selection, XOR-metric regression, the 256-bit key space, fragmentation, the DID suffix and canonical JSON, the Merkle tree and genesis with a Python test vector, the owner's tree, the STORE rules, the holder's repair after `Stale`, the write of a repair, random message ids, the synchronization at start in `sync.rs`, and the protocol tests of `acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more (the `FindHash` and `ListKeys` lie switches, and the skip of the synchronization) |
 
 All tests are network-clean (loopback only) and run in parallel without interference when port ranges are respected.
 
@@ -608,8 +608,9 @@ All tests are network-clean (loopback only) and run in parallel without interfer
 | 16071 | renewals written by `stop` (`src/network/mod.rs`) |
 | 16072–16073 | a second `listen` refused (`src/network/mod.rs`) |
 | 16074–16075 | a publication whose one replica is the publisher (`tests/network_tests.rs`) |
+| 16076–16078 | a restarted replica pushes its records once it has joined (`src/network/mod.rs`) |
 
-When adding a new integration test use ports **16076+** and document them here (15900 is reserved below).
+When adding a new integration test use ports **16079+** and document them here (15900 is reserved below).
 
 | 15900 | resilience test: Node A victim (host-exposed UDP, Docker only) |
 

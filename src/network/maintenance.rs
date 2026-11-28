@@ -121,10 +121,10 @@ impl Server {
             .is_some()
     }
 
-    /// Testbed only: this node never asks its neighbours for its records
-    /// (`KademliaProtocol::skip_synchronization`). False when it is not
-    /// listening.
-    #[cfg(feature = "testbed")]
+    /// Testbed and the crate's own tests only: this node never asks its
+    /// neighbours for its records (`KademliaProtocol::skip_synchronization`).
+    /// False when it is not listening.
+    #[cfg(any(test, feature = "testbed"))]
     pub fn skip_synchronization(&self) -> bool {
         self.protocol
             .as_ref()
