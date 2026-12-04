@@ -226,7 +226,11 @@ triple, not its id alone.
        id named at many triples from using up the requests; since an
        answer names each id once, a peer fills those places only with
        `alpha` answers. Honest peers name a node at one triple, so in an
-       honest network nothing changes.
+       honest network nothing changes. The triple the routing table holds
+       for the id, and a peer the lookup starts from, are asked besides
+       those `alpha`: counted among them, `alpha` answers naming the id at
+       wrong triples before an honest peer would keep the lookup from
+       asking it at the triple the table holds.
      - Among the triples of one id, the one the routing table holds for
        it, if the table does not know it is failing, is asked first. A
        k-bucket keeps "the oldest live contacts" and "one cannot flush
@@ -260,9 +264,10 @@ triple, not its id alone.
    request, not the holder, whether the address is silent or answers under
    the holder's id. Two limits remain, both a matter of admission (Not in
    this ADR):
-   - `alpha` answers that each name the holder at another wrong triple
-     before an honest peer does still use up its places: as many attacker
-     ids as the silent made-up nodes need to deny a read (point 7).
+   - For a holder the reader's routing table does not hold, `alpha`
+     answers that each name it at another wrong triple before an honest
+     peer does still use up its places: as many attacker ids as the silent
+     made-up nodes need to deny a read (point 7).
    - For a node the reader's routing table does not hold, a peer that
      answers under its id at a triple of its own, before the node does,
      is the triple a lookup of nodes returns for that id, and the
@@ -333,8 +338,8 @@ whether it denies its result. Made-up nodes that answer, as in the Context,
 are never set aside: they hold a lookup until its bound, the read returns
 nothing, and, since they answered, the publication sends them its STOREs
 and is `Degraded`. So do three or more attacker ids met by the reader with
-silent made-up nodes, or that name a holder at `alpha` wrong triples before
-honest peers do. A peer that answers under a holder's id at its own triple,
+silent made-up nodes, or that name a holder the reader's routing table does
+not hold at `alpha` wrong triples before honest peers do. A peer that answers under a holder's id at its own triple,
 before the holder, takes the holder's place in a lookup of nodes and the
 STORE meant for it, unless the reader's routing table already holds the
 holder (point 6). Ids cost nothing, and nothing binds one to
@@ -354,7 +359,7 @@ cut short where requests are slow and nodes gone: the publication is then
 `Degraded` and the owner publishes again later, and a read returns nothing.
 None of this has been measured yet (Open point A).
 
-With point 6 a lookup can send up to `alpha` − 1 more requests per id,
+With point 6 a lookup can send up to `alpha` more requests per id,
 only for ids named at several triples, which honest peers do not do; they
 count within the bound on requests.
 
@@ -490,6 +495,7 @@ republication, which use real nodes over loopback.
 | A peer names the holder at a triple that does not answer, another names it at its own, while the first request is still waiting | The holder is asked at its triple and counts as a node that answered, at that triple |
 | A peer names the holder at a triple of its own and answers there under the holder's id with a forged record; an honest peer names the holder at its triple | The forged record is discarded and the read finds the holder's record |
 | Peers name one id at more than `alpha` triples that do not answer | It is asked at `alpha` of them, no more |
+| The routing table holds the holder at its triple, not among the peers the lookup starts from; `alpha` peers, asked first, name it at triples of their own where nobody answers, and an honest peer, asked later, at its triple | The holder is asked at its triple and the read finds its record |
 | A peer names each of the `k` closest also at triples of its own, which answer under their ids | The lookup of nodes asks every one of the `k` closest ids and returns `k` distinct ids |
 | The routing table holds a node at a triple it knows is not responding; peers name the node at that triple and at another | It is asked at the other triple, not at that one |
 | The routing table holds the holder at its triple, not failing; a peer names the holder at a triple of its own and answers there first under its id | The holder's triple is asked first, and the lookup of nodes returns the holder at it |

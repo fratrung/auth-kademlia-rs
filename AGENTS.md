@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 453 tests
-cargo test --features counters       # 457: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 461: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 454 tests
+cargo test --features counters       # 458: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 462: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -359,8 +359,9 @@ All RPCs are serialised with `bincode` and framed with a
     the STORE check leaves failing contacts out entirely.
   - A contact is a triple, id, IP address and port (ADR 0008, point 6): a
     lookup drops a reported triple whose address does not parse, takes each
-    id once per answer, and asks an id at up to `alpha` triples, the one the
-    routing table holds first (`add_reported`). A triple that failed is not
+    id once per answer, and asks an id at the triple the routing table holds,
+    first, and at up to `alpha` others (`add_reported`); the peers the lookup
+    starts from do not count among them either. A triple that failed is not
     admitted again, the same id at another triple still is; a reported
     triple the table holds and knows is failing is not asked
     (`SpiderProtocol::held_among`). Initial peers are exempt, so
@@ -594,7 +595,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 328 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 329 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.

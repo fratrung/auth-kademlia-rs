@@ -306,9 +306,9 @@ A contact is a triple: an id, an IP address and a port (Kademlia §2.3).
 Nothing binds an id to an address, so any peer can name a node at an address
 of its choosing: one where nobody answers, or one where the peer answers
 itself under the node's id. A lookup therefore drops a triple whose address
-does not parse, takes each id once from one answer, and asks an id at up to
-`alpha` of the triples peers name for it, the one the routing table holds
-first; a triple that fails leaves the lookup, not the id. The triples of one
+does not parse, takes each id once from one answer, and asks an id at the
+triple the routing table holds, first, and at up to `alpha` other triples
+peers name for it; a triple that fails leaves the lookup, not the id. The triples of one
 id hold one place among the `k` closest, so they cannot push other nodes out.
 A lookup of nodes returns each id once: at the triple the routing table holds,
 if that triple answered, otherwise at the first that answered. Until December

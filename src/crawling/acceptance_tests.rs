@@ -482,3 +482,31 @@ fn the_triple_the_table_holds_is_returned_though_it_answers_later() {
         assert_eq!(returned_as(&lookup, &holder), Some(holder));
     });
 }
+
+/// The reader's routing table holds the holder at its triple, though not
+/// among the peers the lookup starts from. Three peers, asked first, each
+/// name the holder at a triple of their own where nobody answers; an
+/// honest peer, asked later, names it at its triple. The holder is still
+/// asked there and the read finds its record: the triple the table holds
+/// does not count among the `alpha` triples of its id.
+#[test]
+fn the_triple_the_table_holds_is_asked_after_alpha_wrong_ones() {
+    paused_runtime().block_on(async {
+        let holder = at(0x08, 0);
+        let attackers: Vec<Node> = (1..=3).map(|i| at(0x40 + i, 0)).collect();
+        let honest = at(0x48, 0);
+        let mut peers: Vec<(Node, Peer)> = attackers
+            .iter()
+            .zip(7001..)
+            .map(|(attacker, port)| (attacker.clone(), naming(vec![moved(&holder, port)])))
+            .collect();
+        peers.push((holder.clone(), holding(b"record")));
+        peers.push((honest.clone(), naming(vec![holder.clone()])));
+        let network = Network::with_table(20, peers, [(holder.clone(), Held::Live)]);
+        let mut initial = attackers;
+        initial.push(honest);
+        let outcome = read_record(&network, initial).await;
+        assert_eq!(outcome, ValueSearch::Found(b"record".to_vec()));
+        assert!(network.was_asked(&holder), "{holder} was not asked");
+    });
+}

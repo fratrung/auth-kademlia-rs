@@ -250,9 +250,9 @@ application.
   `ValueSpiderCrawl::find` now returns the first value an answer carries,
   and `SpiderProtocol` adds `set_aside_after`, with a default.
 - A lookup takes a contact as its id, IP address and port together, as
-  Kademlia does: an id named at several addresses is asked at up to `alpha`
-  of them, the one the routing table holds first, and a lookup of nodes
-  returns it at that one if it answered. It asked an id only at the first
+  Kademlia does: an id named at several addresses is asked at the one the
+  routing table holds, first, and at up to `alpha` others, and a lookup of
+  nodes returns it at the table's one if it answered. It asked an id only at the first
   address named for it, so one answer that named the holder at an address
   where nobody listens, or where the attacker answered under the holder's
   id with a forged record, hid the holder from a read. An answer naming an

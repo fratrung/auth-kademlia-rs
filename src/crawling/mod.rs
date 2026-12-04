@@ -200,7 +200,9 @@ pub struct SpiderCrawl<P: SpiderProtocol> {
     /// Triples that answered during this lookup, each with the order of its
     /// answer: the result is the `ksize` closest ids among them.
     answered: HashMap<Node, usize>,
-    /// How many triples of each id joined the lookup: at most `alpha`.
+    /// How many reported triples of each id the routing table does not hold
+    /// joined the lookup: at most `alpha`. The triple the table holds, and
+    /// the peers the lookup starts from, are not counted.
     triples: HashMap<[u8; ID_LEN], usize>,
     /// The distance to the target of the closest node met so far.
     closest_seen: Option<U256>,
@@ -236,10 +238,6 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
             peers.len()
         );
         let closest_seen = peers.iter().map(|peer| peer.distance_to(&node)).min();
-        let mut triples = HashMap::new();
-        for peer in &peers {
-            *triples.entry(peer.id).or_insert(0) += 1;
-        }
         nearest.push_preferred(peers);
         Self {
             protocol,
@@ -251,7 +249,7 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
             failed: HashSet::new(),
             skipped: HashSet::new(),
             answered: HashMap::new(),
-            triples,
+            triples: HashMap::new(),
             closest_seen,
             unimproved: 0,
             in_rounds: false,

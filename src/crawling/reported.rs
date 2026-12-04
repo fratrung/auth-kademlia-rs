@@ -1,7 +1,8 @@
 //! The nodes a lookup meets, each a triple, an id, an IP address and a port
 //! (Kademlia §2.3): those answers report, which join it unless they failed
-//! in it, this node knows they are not responding, or their id has `alpha`
-//! triples in it already; those that failed and those that answered; and
+//! in it, this node knows they are not responding, or, when the routing
+//! table does not hold them, their id has `alpha` such triples in it
+//! already; those that failed and those that answered; and
 //! the result of a lookup of nodes, the `k` closest ids that answered, each
 //! at one triple.
 
@@ -27,7 +28,7 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
                 Some(Held::Failing) => {
                     self.skipped.insert(node);
                 }
-                Some(Held::Live) if self.admits(&node) => preferred.push(node),
+                Some(Held::Live) if self.is_new(&node) => preferred.push(node),
                 None if self.admits(&node) => others.push(node),
                 _ => {}
             }
@@ -62,14 +63,17 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
         nodes
     }
 
-    /// Whether a reported triple joins the lookup: one it has not met, and
-    /// at most `alpha` triples per id. An answer at one triple does not show
-    /// that the triple is the node's, since nothing binds an id to an
-    /// address, so each is asked, even after the id answered at another;
-    /// the bound keeps one id named at many triples from using up the
-    /// requests.
+    /// Whether a reported triple the routing table does not hold joins the
+    /// lookup: one it has not met, and at most `alpha` such triples per id.
+    /// An answer at one triple does not show that the triple is the node's,
+    /// since nothing binds an id to an address, so each is asked, even after
+    /// the id answered at another; the bound keeps one id named at many
+    /// triples from using up the requests. The triple the table holds, and
+    /// the peers the lookup starts from, do not count: otherwise `alpha`
+    /// answers naming an id at wrong triples first would keep the lookup
+    /// from asking it at the triple the table holds.
     fn admits(&mut self, node: &Node) -> bool {
-        if self.nearest.contains(node) || self.failed.contains(node) {
+        if !self.is_new(node) {
             return false;
         }
         let triples = self.triples.entry(node.id).or_insert(0);
@@ -78,6 +82,11 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
         }
         *triples += 1;
         true
+    }
+
+    /// Whether the lookup has not met `node` yet, nor seen it fail.
+    fn is_new(&self, node: &Node) -> bool {
+        !self.nearest.contains(node) && !self.failed.contains(node)
     }
 
     /// Drop triples that did not respond from this lookup for good, so that
