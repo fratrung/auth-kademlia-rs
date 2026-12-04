@@ -35,7 +35,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # no __pycache__ inside the repository
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from testbed import (  # noqa: E402
-    GENERATED, IMAGE, check_node, container, ctl, fail, load_config, node_setup, run,
+    GENERATED, IMAGE, check_node, container, ctl, fail, load_config, node_setup, run, shown,
 )
 from attack import keys_of, record_key, wait_answering  # noqa: E402
 
@@ -336,7 +336,7 @@ def cmd_publish(args):
     out = GENERATED / f"publish-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds},
                               indent=2) + "\n")
-    print(f"  details: {out}")
+    print(f"  details: {shown(out)}")
 
 
 # Run batches from inside the container so Docker's per-exec startup does
@@ -409,7 +409,7 @@ def cmd_gateway(args):
     GENERATED.mkdir(exist_ok=True)
     out = GENERATED / f"gateway-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps(result, indent=2) + "\n")
-    print(f"  details: {out}")
+    print(f"  details: {shown(out)}")
 
 
 def node_id(node):
@@ -614,7 +614,7 @@ def cmd_update(args):
     GENERATED.mkdir(exist_ok=True)
     out = GENERATED / f"update-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds}, indent=2) + "\n")
-    print(f"  details: {out}")
+    print(f"  details: {shown(out)}")
 
 
 def summary_counts(values):
@@ -720,7 +720,7 @@ def cmd_churn(args):
                                "rotations": rotations,
                                "samples": samples, "crashes": crashes,
                                "republications": republications}, indent=2) + "\n")
-    print(f"  details: {out}")
+    print(f"  details: {shown(out)}")
 
 
 def read_everywhere(readers, did, label):
@@ -895,7 +895,7 @@ def cmd_outage(args):
     out = GENERATED / f"outage-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds},
                               indent=2) + "\n")
-    print(f"  details: {out}")
+    print(f"  details: {shown(out)}")
 
 
 def cmd_sync(args):
@@ -1002,7 +1002,7 @@ def cmd_sync(args):
     out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds}, indent=2) + "\n")
     measured = [r for r in rounds if "skipped" not in r]
     if not measured:
-        fail(f"no round could be measured: no replica held the current version (details: {out})")
+        fail(f"no round could be measured: no replica held the current version (details: {shown(out)})")
     print("\nsummary")
     skipped = len(rounds) - len(measured)
     print(f"  rounds measured: {len(measured)} of {len(rounds)}"
@@ -1022,7 +1022,7 @@ def cmd_sync(args):
         print(f"  rounds in which the restarted replica sent no ListKeys: {silent}, "
               f"its counters unreadable: {unknown}: those rounds do not measure the synchronization")
     print_counters(measured, per="restart")
-    print(f"  details: {out}")
+    print(f"  details: {shown(out)}")
 
 
 def main():

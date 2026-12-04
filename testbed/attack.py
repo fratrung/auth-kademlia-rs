@@ -40,6 +40,7 @@ from testbed import (  # noqa: E402
     load_config,
     node_setup,
     run,
+    shown,
 )
 
 
@@ -208,7 +209,7 @@ def cmd_race(args):
     out = GENERATED / f"race-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds},
                               indent=2) + "\n")
-    print(f"  details: {out}")
+    print(f"  details: {shown(out)}")
 
 
 def cmd_restart(args):
@@ -281,7 +282,7 @@ def cmd_restart(args):
     out = GENERATED / f"restart-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds},
                               indent=2) + "\n")
-    print(f"  details: {out}")
+    print(f"  details: {shown(out)}")
 
 
 

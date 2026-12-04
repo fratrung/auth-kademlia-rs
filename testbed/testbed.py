@@ -37,6 +37,14 @@ PROJECT = "aktestbed"
 DHT_PORT = 4000
 ATTACKER = "tb-attacker"
 
+
+def shown(path):
+    """`path` as the drivers print it, relative to the repository: the
+    output of a measurement copied into `experiments/` names no directory
+    of the machine that ran it. A path outside the repository, as a test's
+    temporary directory, stays whole."""
+    return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+
 # One-way delay added to every container's egress. A request and its reply
 # cross two containers, so the round trip is twice this value.
 PROFILES = {
