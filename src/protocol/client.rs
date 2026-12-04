@@ -4,12 +4,14 @@
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 
 use crate::crawling::{FindPayload, RawResponse, SpiderProtocol};
 use crate::node::Node;
 use crate::protocol::messages::{Frame, KeyEntry, RpcMessage, StoreStatus, RECORD_HASH_LEN};
+use crate::retransmit::INITIAL_RESEND_AFTER;
 use crate::utils::ID_LEN;
 
 use super::KademliaProtocol;
@@ -67,6 +69,15 @@ impl SpiderProtocol for KademliaProtocol {
         for node in nodes {
             self.note_failure(node).await;
         }
+    }
+
+    /// The wait before the first resend of a request to `peer`
+    /// (`RoundTrips::resend_after`): from then on `call` takes the request
+    /// as possibly lost.
+    fn set_aside_after(&self, peer: &Node) -> Duration {
+        socket_addr_of(peer).map_or(INITIAL_RESEND_AFTER, |addr| {
+            self.round_trips.resend_after(addr)
+        })
     }
 }
 

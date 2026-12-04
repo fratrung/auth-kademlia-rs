@@ -226,6 +226,22 @@ application.
   `stop()`, which waits for them. A publication whose lookup stopped with
   nodes left to ask reports `Degraded`, since closer nodes may lack the
   record; a read that has found no valid record by then returns `None`.
+- A lookup no longer waits for whole rounds (Kademlia §2.3): as soon as a
+  request answers, fails, or goes unanswered for the wait before its first
+  resend (500 ms for a node never heard from), it asks the next closest
+  node; the request set aside goes on, and its answer still counts. One
+  peer that reported 20 made-up nodes closer to the key than the holder, at
+  addresses where nobody answers, held four rounds of 2.5 s and the whole
+  10 s of a read, which returned `None`, and of a publication, which
+  reported `Degraded`; the read now finds the record in about 3 s. The
+  check of an empty replica and the quorum read of the Status List still
+  ask in rounds.
+- A lookup of nodes returns only nodes that answered, the `k` closest of
+  them, also when it was cut short: it returned the closest nodes it had
+  met, asked or not, and a publication or the daily republication sent its
+  record to addresses an attacker had made up. In Rust,
+  `ValueSpiderCrawl::find` now returns the first value an answer carries,
+  and `SpiderProtocol` adds `set_aside_after`, with a default.
 - A peer can no longer crash the task that sends it a record by answering
   with receipts without end: each receipt makes the next copy wait longer,
   never beyond the call's deadline. About 64 receipts for one STORE

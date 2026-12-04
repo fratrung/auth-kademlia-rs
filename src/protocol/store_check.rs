@@ -259,13 +259,17 @@ impl KademliaProtocol {
         }
         let deadline = tokio::time::Instant::now() + STORE_LOOKUP_TIMEOUT;
         let find_hash = |protocol: Arc<Self>, peer, target| protocol.call_find_hash(peer, target);
+        // In rounds: the claims of made-up nodes, asked only after the round
+        // whose answers name them, cannot arrive before the answers of the
+        // nodes this node knew and use up the fetches.
         let mut crawl = ValueSpiderCrawl::new(
             Arc::clone(self),
             target.clone(),
             nearest,
             self.ksize,
             self.alpha,
-        );
+        )
+        .in_rounds();
         // A replica asks the nodes it knows at once, so that an answer full
         // of made-up nodes closer to the key cannot push a known holder out
         // of the lookup before it is asked. A node far from the key keeps

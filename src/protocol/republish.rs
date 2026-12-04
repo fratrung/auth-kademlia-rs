@@ -111,7 +111,9 @@ impl KademliaProtocol {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
     use std::time::Duration;
 
     use tokio::net::UdpSocket;
@@ -241,8 +243,9 @@ mod tests {
 
     /// A neighbour that answers each FIND_NODE with `k` nodes closer to the
     /// key than any before, made up on the spot at its own address, and
-    /// each STORE as stored. It counts the FIND_NODE requests.
-    fn endless_neighbour(socket: UdpSocket, lookups: Arc<AtomicUsize>) {
+    /// each STORE as stored. It keeps the message ids of the FIND_NODE
+    /// requests: a resend keeps its request's id, and is the same request.
+    fn endless_neighbour(socket: UdpSocket, lookups: Arc<Mutex<HashSet<u32>>>) {
         tokio::spawn(async move {
             let port = socket.local_addr().unwrap().port();
             let mut closest = u64::MAX;
@@ -250,7 +253,7 @@ mod tests {
             {
                 let answer = match frame.message {
                     RpcMessage::FindNode { key, .. } => {
-                        lookups.fetch_add(1, Ordering::Relaxed);
+                        lookups.lock().unwrap().insert(frame.msg_id);
                         let nodes = (0..20)
                             .map(|_| {
                                 closest -= 1;
@@ -286,13 +289,13 @@ mod tests {
         let holder = holder_of(owner.key, &v5).await;
         let (socket, neighbour) = raw_peer([9; ID_LEN]).await;
         holder.router.write().await.add_contact(neighbour);
-        let lookups = Arc::new(AtomicUsize::new(0));
+        let lookups = Arc::new(Mutex::new(HashSet::new()));
         endless_neighbour(socket, Arc::clone(&lookups));
 
         let answers = tokio::time::timeout(Duration::from_secs(5), holder.republish(owner.key, v5))
             .await
             .expect("the republication is held up in its lookup");
-        assert!(lookups.load(Ordering::Relaxed) <= 8 * (20 + 3));
+        assert!(lookups.lock().unwrap().len() <= 8 * (20 + 3));
         assert_eq!(answers, vec![Some(StoreStatus::Stored); 20]);
     }
 

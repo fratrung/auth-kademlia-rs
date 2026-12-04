@@ -278,6 +278,19 @@ The routing table is Kademlia's: k-buckets over the 256-bit space, split when
 they cover the node's own id or when the depth is not a multiple of 5. A
 lookup asks `alpha` nodes at a time and moves towards the key until the `k`
 closest nodes it knows have all answered. Defaults: `k = 20`, `alpha = 3`.
+It does not wait for rounds (Kademlia §2.3): as soon as a request answers,
+fails, or goes unanswered for the wait before its first resend (section 4),
+500 ms for a node never heard from, the lookup asks the next closest node.
+A request set aside goes on until its timeout, and its answer still counts;
+among the `k` closest it also holds the end of the lookup, so a slow node
+there is still found. When `alpha` answers in a row bring no closer node,
+the lookup asks every one of the `k` closest it has not asked. Waiting for
+whole rounds, a peer that reported 20 made-up nodes closer to the key than
+the holder, at addresses where nobody answers, spent four rounds of 2.5 s
+and the whole lookup on them; now they cost about 3 s. The check of an
+empty replica (section 7) and the quorum read of the Status List (section
+10) still ask in rounds.
+
 A lookup also stops after 10 s, or after 8 × (`k` + `alpha`) requests: a
 peer that answers every request with closer nodes made up on the spot kept
 a lookup going without end, and with it the daily republication of every
@@ -285,7 +298,9 @@ record. In a simulation of honest networks of 100 to 10 000 nodes a lookup
 sent at most 63 requests with `k = 20`, of the 184 allowed. A lookup stopped
 with nodes left to ask is cut short: a publication on it is degraded
 (section 6), and a read that has not found a valid record by then returns
-nothing.
+nothing. Whether cut short or not, a lookup of nodes returns the `k`
+closest of the nodes that answered: a publication sends no STORE to a node
+that was never asked, or never answered.
 
 A node that sends a message enters the routing table at once (Kademlia §2.2),
 however busy the node is sending records to other new nodes (section 11). When
@@ -743,17 +758,17 @@ any list the issuer signed, an older one included.
   scan reads the routing table 256 records at a time, so a node making contact
   meanwhile does not wait for the whole scan to enter the table.
 - The routing table sits behind Tokio's `RwLock`, which is fair: a waiting
-  writer goes before readers that come after it. A value lookup (a DID read,
-  and the check of section 7) therefore runs each request to a peer as its own
-  task. Between two answers the lookup reads or writes the table, and a request
+  writer goes before readers that come after it. A lookup therefore runs each
+  request to a peer as its own task. Between two answers the lookup reads or writes the table, and a request
   may be waiting to write it, because a node met in an answer enters the table.
   If the lookup polled its requests itself, it would stop polling them while it
   waits for the table. The lock would then be handed to a request nobody polls,
   and the whole node would stop. This is the "futurelock" of [Oxide RFD 609],
   which recommends a `JoinSet` for such sets of requests. It happened in the
   testbed with 127 nodes, `k = 20`: a node stopped answering two seconds after
-  the first publication. Lookups that wait for every answer of a round before
-  touching the table (`join_all`) are not affected.
+  the first publication. The quorum read of the Status List, which waits for
+  every answer of a round before touching the table (`join_all`), is not
+  affected.
 
 ## 13. Known limits
 

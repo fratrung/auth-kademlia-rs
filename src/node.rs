@@ -221,6 +221,18 @@ impl NodeHeap {
     pub fn to_vec(&self) -> Vec<Node> {
         self.iter().collect()
     }
+
+    /// The `count` closest nodes that `keep` accepts, among every node in
+    /// the heap, not only the closest `maxsize` (closest first).
+    pub fn closest_matching(&self, count: usize, keep: impl Fn(&Node) -> bool) -> Vec<Node> {
+        self.entries
+            .iter()
+            .map(|entry| &entry.node)
+            .filter(|node| keep(node))
+            .take(count)
+            .cloned()
+            .collect()
+    }
 }
 
 impl fmt::Display for NodeHeap {

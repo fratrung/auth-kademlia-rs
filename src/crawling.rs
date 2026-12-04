@@ -2,7 +2,8 @@
 ///
 /// Implements the three-class crawl hierarchy from the original Python:
 ///
-/// - `SpiderCrawl`       — shared crawl state and the `find_round` driver
+/// - `SpiderCrawl`       — shared crawl state; asks without rounds
+///   (`ask_more`), or in rounds (`find_round`)
 /// - `ValueSpiderCrawl`  — lookup terminating when a value is found
 /// - `NodeSpiderCrawl`   — lookup terminating when the k-closest nodes are found
 use std::collections::{HashMap, HashSet};
@@ -13,7 +14,10 @@ use log;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
+use primitive_types::U256;
+
 use crate::node::{Node, NodeHeap};
+use crate::retransmit::INITIAL_RESEND_AFTER;
 use crate::utils::ID_LEN;
 
 /// When a lookup gives up at its deadline, a peer silent for at least this
@@ -112,6 +116,13 @@ pub trait SpiderProtocol: Send + Sync {
     /// `nodes` did not answer before a lookup gave up on them, so their
     /// requests never reached a timeout: count them as if they had.
     async fn note_no_answer(&self, _nodes: &[Node]) {}
+    /// How long a lookup waits for `peer` before it sets its request aside
+    /// and asks another node in its place: the wait before the first resend
+    /// of a request to it. The request goes on until it is answered or
+    /// times out.
+    fn set_aside_after(&self, _peer: &Node) -> Duration {
+        INITIAL_RESEND_AFTER
+    }
 }
 
 /// Outcome of a value lookup that must hear from every peer it asks.
@@ -126,9 +137,9 @@ pub enum ValueSearch {
     Incomplete,
 }
 
-/// The nodes a lookup found, all of which responded, how many others it
-/// knows did not respond, and whether it reached its bounds with peers left
-/// to ask, so that nodes closer to the target may exist.
+/// The nodes a lookup found, the `k` closest of those that responded, how
+/// many others it knows did not respond, and whether it reached its bounds
+/// with peers left to ask, so that nodes closer to the target may exist.
 #[derive(Debug, Clone, Default)]
 pub struct LookupNodes {
     pub nodes: Vec<Node>,
@@ -152,6 +163,16 @@ pub struct SpiderCrawl<P: SpiderProtocol> {
     failed: HashSet<[u8; ID_LEN]>,
     /// Reported peers left out because this node knows they are not responding.
     skipped: HashSet<[u8; ID_LEN]>,
+    /// Peers that answered during this lookup: its result is the `ksize`
+    /// closest of them.
+    answered: HashSet<[u8; ID_LEN]>,
+    /// The distance to the target of the closest node met so far.
+    closest_seen: Option<U256>,
+    /// Answers in a row that brought no node closer than `closest_seen`.
+    unimproved: usize,
+    /// Ask in rounds, each waiting for every request it sent
+    /// (`ValueSpiderCrawl::in_rounds`).
+    in_rounds: bool,
     /// Ask every uncontacted peer in each round, not `alpha`
     /// (`ValueSpiderCrawl::asking_everyone`).
     ask_everyone: bool,
@@ -159,12 +180,77 @@ pub struct SpiderCrawl<P: SpiderProtocol> {
     rounds: usize,
     /// Peers asked so far.
     asked: usize,
-    /// When the lookup started: no round starts `LOOKUP_DEADLINE` later.
+    /// When the lookup started: no request starts `LOOKUP_DEADLINE` later.
     started: Instant,
     /// The most peers the lookup asks (`max_requests`).
     max_asked: usize,
     /// It reached `LOOKUP_DEADLINE` or `max_asked` with peers left to ask.
     cut_short: bool,
+}
+
+/// A request of a lookup without rounds, running in its own task.
+struct Waiting {
+    node: Node,
+    asked_at: Instant,
+    /// When the lookup stops counting it among the `alpha` and asks another
+    /// node in its place, unless it has answered by then.
+    set_aside_at: Instant,
+    set_aside: bool,
+}
+
+/// The requests a lookup without rounds waits for. Each runs as its own
+/// task, owned by the lookup, and those still running when the lookup
+/// returns or is dropped are aborted (futurelock: see
+/// `ValueSpiderCrawl::search`).
+struct Requests {
+    tasks: JoinSet<([u8; ID_LEN], RawResponse)>,
+    waiting: HashMap<[u8; ID_LEN], Waiting>,
+}
+
+impl Requests {
+    fn new() -> Self {
+        Self {
+            tasks: JoinSet::new(),
+            waiting: HashMap::new(),
+        }
+    }
+
+    /// Requests not set aside: they hold one of the `alpha` places.
+    fn holding_a_place(&self) -> usize {
+        self.waiting
+            .values()
+            .filter(|request| !request.set_aside)
+            .count()
+    }
+
+    /// The nodes asked at least `silent_for` ago that have not answered.
+    fn silent_for(&self, silent_for: Duration) -> Vec<Node> {
+        self.waiting
+            .values()
+            .filter(|request| request.asked_at.elapsed() >= silent_for)
+            .map(|request| request.node.clone())
+            .collect()
+    }
+}
+
+/// What a lookup without rounds met while it waited.
+enum Event {
+    /// A node answered, or its request failed.
+    Answer(Node, RawResponse),
+    /// Requests reached the time to be set aside, or the deadline came.
+    Timer,
+    /// No request is waiting.
+    Idle,
+}
+
+/// What an answer brought to a lookup.
+enum Answered {
+    /// Nothing: the request failed, and the node left the lookup.
+    Nothing,
+    /// Nodes, which joined the lookup.
+    Nodes,
+    /// A value, for the caller to check.
+    Value(Vec<u8>),
 }
 
 impl<P: SpiderProtocol> SpiderCrawl<P> {
@@ -175,6 +261,7 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
             node,
             peers.len()
         );
+        let closest_seen = peers.iter().map(|peer| peer.distance_to(&node)).min();
         nearest.push(peers);
         Self {
             protocol,
@@ -185,6 +272,10 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
             last_ids_crawled: vec![],
             failed: HashSet::new(),
             skipped: HashSet::new(),
+            answered: HashSet::new(),
+            closest_seen,
+            unimproved: 0,
+            in_rounds: false,
             ask_everyone: false,
             rounds: 0,
             asked: 0,
@@ -199,14 +290,17 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
     }
 
     /// Whether to start another round: some of the closest nodes met are
-    /// still to ask, and the lookup is within its time and its requests. A
-    /// peer can keep a lookup going without end by reporting, in each answer,
-    /// closer nodes made up on the spot; past its bounds the lookup ends with
-    /// the closest nodes that answered, as cut short.
+    /// still to ask, and the lookup is within its time and its requests.
     fn more_to_ask(&mut self) -> bool {
-        if self.nearest.have_contacted_all() {
-            return false;
-        }
+        !self.nearest.have_contacted_all() && self.may_ask()
+    }
+
+    /// Whether the lookup may send one more request, asked when some of the
+    /// closest nodes met are still to ask: within `LOOKUP_DEADLINE` and
+    /// `max_asked`. A peer can keep a lookup going without end by reporting,
+    /// in each answer, closer nodes made up on the spot; past its bounds the
+    /// lookup is cut short and ends with the closest nodes that answered.
+    fn may_ask(&mut self) -> bool {
         if self.asked < self.max_asked && Instant::now() < self.deadline() {
             return true;
         }
@@ -227,18 +321,27 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
     /// nodes may not have tried them yet, so they can keep reporting them.
     /// An answer counts for at most `ksize` nodes, those closest to the target,
     /// as FIND_NODE returns: a longer list would only grow the lookup.
-    async fn add_reported(&mut self, mut nodes: Vec<Node>) {
+    /// Whether one of them is closer to the target than every node met
+    /// before.
+    async fn add_reported(&mut self, mut nodes: Vec<Node>) -> bool {
         if nodes.len() > self.ksize {
             nodes.sort_unstable_by_key(|node| node.distance_to(&self.node));
             nodes.truncate(self.ksize);
         }
         let known_failing = self.protocol.failing_among(&nodes).await;
-        let usable = nodes
+        let usable: Vec<Node> = nodes
             .into_iter()
             .filter(|node| !self.failed.contains(&node.id) && !known_failing.contains(&node.id))
             .collect();
         self.skipped.extend(known_failing);
+        let closest = usable.iter().map(|node| node.distance_to(&self.node)).min();
+        let closer =
+            closest.is_some_and(|closest| self.closest_seen.is_none_or(|seen| closest < seen));
+        if closer {
+            self.closest_seen = closest;
+        }
         self.nearest.push(usable);
+        closer
     }
 
     /// Drop peers that did not respond from this lookup for good, so that the
@@ -248,12 +351,154 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
         self.failed.extend(peers);
     }
 
+    /// The `ksize` closest nodes that answered, however the lookup ended. One
+    /// that ends by the rule of Kademlia (§2.3) has heard from the `ksize`
+    /// closest nodes it met, so these are they; one cut short may have met
+    /// closer nodes that it never asked, or that never answered, and a
+    /// publication would send them its STOREs.
     fn lookup_nodes(&self) -> LookupNodes {
         LookupNodes {
-            nodes: self.nearest.to_vec(),
+            nodes: self
+                .nearest
+                .closest_matching(self.ksize, |node| self.answered.contains(&node.id)),
             unresponsive: self.failed.union(&self.skipped).count(),
             cut_short: self.cut_short,
         }
+    }
+
+    /// Ask, without rounds, the closest nodes met and not yet asked, while
+    /// fewer than `alpha` requests hold a place and the lookup is within its
+    /// bounds: "this recursion can begin before all α of the previous RPCs
+    /// have returned" (Kademlia §2.3). Once `alpha` answers in a row brought
+    /// no node closer than the closest met, up to `ksize` hold a place, so
+    /// that every one of the `ksize` closest not yet asked is asked, the
+    /// paper's rule for "a round of FIND_NODEs" that "fails to return a node
+    /// any closer". A request is set aside, and gives up its place, after
+    /// the wait before its first resend (`SpiderProtocol::set_aside_after`).
+    fn ask_more<R, RFut>(&mut self, requests: &mut Requests, rpc: &R)
+    where
+        R: Fn(Arc<P>, Node, Node) -> RFut,
+        RFut: std::future::Future<Output = RawResponse> + Send + 'static,
+    {
+        let alpha = self.alpha.max(1);
+        let places = if self.unimproved >= alpha {
+            self.ksize.max(alpha)
+        } else {
+            alpha
+        };
+        while requests.holding_a_place() < places {
+            let Some(peer) = self.nearest.get_uncontacted().into_iter().next() else {
+                return;
+            };
+            if !self.may_ask() {
+                return;
+            }
+            log::debug!("Lookup for {} asks {}", self.node, peer);
+            self.nearest.mark_contacted(&peer);
+            self.asked += 1;
+            let asked_at = Instant::now();
+            let set_aside_at = asked_at + self.protocol.set_aside_after(&peer);
+            let id = peer.id;
+            let request = rpc(Arc::clone(&self.protocol), peer.clone(), self.node.clone());
+            requests.tasks.spawn(async move { (id, request.await) });
+            requests.waiting.insert(
+                id,
+                Waiting {
+                    node: peer,
+                    asked_at,
+                    set_aside_at,
+                    set_aside: false,
+                },
+            );
+        }
+    }
+
+    /// Wait for the next answer, the next request to set aside, or
+    /// `deadline` if it has not passed, whichever comes first. The requests
+    /// run in their own tasks, so nothing here stops them from being polled.
+    async fn next_event(&self, requests: &mut Requests, deadline: Instant) -> Event {
+        let now = Instant::now();
+        let next_set_aside = requests
+            .waiting
+            .values()
+            .filter(|request| !request.set_aside)
+            .map(|request| request.set_aside_at)
+            .min();
+        let wake = match (next_set_aside, (deadline > now).then_some(deadline)) {
+            (Some(set_aside), Some(deadline)) => Some(set_aside.min(deadline)),
+            (set_aside, deadline) => set_aside.or(deadline),
+        };
+        loop {
+            let joined = match wake {
+                Some(wake) => {
+                    match tokio::time::timeout_at(wake, requests.tasks.join_next()).await {
+                        Ok(joined) => joined,
+                        Err(_) => {
+                            let now = Instant::now();
+                            for request in requests.waiting.values_mut() {
+                                if request.set_aside_at <= now {
+                                    request.set_aside = true;
+                                }
+                            }
+                            return Event::Timer;
+                        }
+                    }
+                }
+                None => requests.tasks.join_next().await,
+            };
+            match joined {
+                None => return Event::Idle,
+                Some(Ok((id, raw))) => {
+                    let node = requests
+                        .waiting
+                        .remove(&id)
+                        .map_or_else(|| Node::from_id(id), |request| request.node);
+                    return Event::Answer(node, raw);
+                }
+                // A request that panicked takes the lookup down, as when it
+                // was polled from here.
+                Some(Err(error)) if error.is_panic() => {
+                    std::panic::resume_unwind(error.into_panic())
+                }
+                // Only `abort` cancels a request, and nothing aborts one
+                // while the set is alive.
+                Some(Err(_)) => continue,
+            }
+        }
+    }
+
+    /// A node's answer: it answered, and the nodes it reports join the
+    /// lookup, or it brought a value; or its request failed, and it leaves
+    /// the lookup.
+    async fn take_answer(&mut self, peer: &Node, raw: RawResponse) -> Answered {
+        let response = RPCFindResponse::new(raw);
+        if !response.happened() {
+            self.remove_failed(vec![peer.id]);
+            return Answered::Nothing;
+        }
+        self.answered.insert(peer.id);
+        if let Some(value) = response.get_value() {
+            self.unimproved += 1;
+            return Answered::Value(value);
+        }
+        let closer = self.add_reported(response.get_node_list()).await;
+        self.unimproved = if closer { 0 } else { self.unimproved + 1 };
+        Answered::Nodes
+    }
+
+    /// Whether a lookup without rounds is over. Cut short, once no request
+    /// is waiting, since any of them may still answer. Otherwise once it has
+    /// asked, and heard from or dropped, each of the `ksize` closest nodes
+    /// met (Kademlia §2.3): a node set aside among them may still answer, as
+    /// a slow honest node does, so the lookup waits for it until its request
+    /// times out. Requests to nodes no longer among them are aborted.
+    fn finished(&self, requests: &Requests) -> bool {
+        if self.cut_short {
+            return requests.waiting.is_empty();
+        }
+        self.nearest.iter().all(|node| {
+            self.nearest.contacted.contains(&node.id) && !requests.waiting.contains_key(&node.id)
+        })
     }
 
     /// Execute one round of the iterative lookup.
@@ -371,19 +616,33 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
         }
     }
 
-    /// Ask every peer in the shortlist at once, and in each later round every
-    /// peer that entered it, rather than `alpha` per round until the shortlist
-    /// stops changing. For a lookup that has to hear all of them anyway and
-    /// starts among the nodes closest to the key: the STORE check of an empty
-    /// replica. A peer asked late can be pushed out of the shortlist before it
-    /// is asked, by made-up nodes in an earlier answer. `search` still waits
-    /// for every peer it asked, including one pushed out since.
+    /// Ask in rounds, each waiting for every request it sent, instead of
+    /// asking the next node as soon as a request answers or is set aside:
+    /// for the STORE check of an empty replica. Its rounds keep the claims
+    /// of made-up nodes, asked only after the round whose answers name them,
+    /// from arriving before the answers of the nodes it knew
+    /// (`made_up_claims_cannot_use_up_the_fetches_before_a_known_holder`).
+    pub fn in_rounds(mut self) -> Self {
+        self.base.in_rounds = true;
+        self
+    }
+
+    /// Ask in rounds (`in_rounds`), every peer in the shortlist at once, and
+    /// in each later round every peer that entered it, rather than `alpha`
+    /// per round until the shortlist stops changing. For a lookup that has
+    /// to hear all of them anyway and starts among the nodes closest to the
+    /// key: the STORE check of an empty replica. A peer asked late can be
+    /// pushed out of the shortlist before it is asked, by made-up nodes in
+    /// an earlier answer. `search` still waits for every peer it asked,
+    /// including one pushed out since.
     pub fn asking_everyone(mut self) -> Self {
+        self.base.in_rounds = true;
         self.base.ask_everyone = true;
         self
     }
 
-    /// Rounds of this lookup so far that asked at least one peer.
+    /// Rounds of this lookup so far that asked at least one peer, when it
+    /// asks in rounds.
     pub fn rounds(&self) -> usize {
         self.base.rounds
     }
@@ -393,52 +652,20 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
         self.base.asked
     }
 
-    /// Run the lookup. Returns the found value and the k-closest nodes discovered.
+    /// Run the lookup. Returns the first value a peer answered with, unchecked,
+    /// or the k closest nodes that answered.
     ///
     /// On a value hit: `(Some(value), empty)`.
     /// On a miss: `(None, k_closest)` — the caller can use the nodes directly
     /// for a subsequent STORE without a second traversal (Kademlia §2.3).
     pub async fn find(mut self) -> (Option<Vec<u8>>, LookupNodes) {
-        loop {
-            let responses = self
-                .base
-                .find_round(
-                    |proto, peer, node| async move { proto.call_find_value(peer, node).await },
-                )
-                .await;
-
-            let mut to_remove: Vec<[u8; ID_LEN]> = vec![];
-            let mut found_values: Vec<Vec<u8>> = vec![];
-
-            for (peer_id, raw) in &responses {
-                let r = RPCFindResponse::new(raw.clone());
-                if !r.happened() {
-                    to_remove.push(*peer_id);
-                } else if r.has_value() {
-                    if let Some(v) = r.get_value() {
-                        found_values.push(v);
-                    }
-                } else {
-                    self.base.add_reported(r.get_node_list()).await;
-                }
-            }
-            self.base.remove_failed(to_remove);
-
-            if !found_values.is_empty() {
-                let value = strict_quorum_value(&found_values, 1);
-                if value.is_none() {
-                    log::warn!(
-                        "Multiple equally supported values found for key {:?} — no value selected",
-                        self.base.node.long_id
-                    );
-                    return (None, self.base.lookup_nodes());
-                }
-                return (value, LookupNodes::default());
-            }
-
-            if !self.base.more_to_ask() {
-                return (None, self.base.lookup_nodes());
-            }
+        let find_value = |protocol: Arc<P>, peer, target| protocol.call_find_value(peer, target);
+        match self
+            .search(None, find_value, |_, value| async move { Some(value) })
+            .await
+        {
+            ValueSearch::Found(value) => (Some(value), LookupNodes::default()),
+            ValueSearch::NotFound | ValueSearch::Incomplete => (None, self.base.lookup_nodes()),
         }
     }
 
@@ -471,6 +698,8 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
     /// deadline count as not responding, as after a timeout, so the next
     /// lookup does not wait for them again.
     ///
+    /// It asks without rounds (`SpiderCrawl::ask_more`), unless `in_rounds`.
+    ///
     /// Each request runs as its own task. Between two answers the lookup
     /// awaits other work that reads or writes the routing table, and a request
     /// can be waiting for that table too (a node met in an answer enters it).
@@ -492,6 +721,74 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
     {
         let own = self.base.deadline();
         let deadline = deadline.map_or(own, |deadline| deadline.min(own));
+        if self.base.in_rounds {
+            self.search_in_rounds(deadline, rpc, accept).await
+        } else {
+            self.search_without_rounds(deadline, rpc, accept).await
+        }
+    }
+
+    async fn search_without_rounds<R, RFut, A, Fut>(
+        &mut self,
+        deadline: Instant,
+        rpc: R,
+        accept: A,
+    ) -> ValueSearch
+    where
+        R: Fn(Arc<P>, Node, Node) -> RFut,
+        RFut: std::future::Future<Output = RawResponse> + Send + 'static,
+        A: Fn(Node, Vec<u8>) -> Fut,
+        Fut: std::future::Future<Output = Option<Vec<u8>>>,
+    {
+        let mut requests = Requests::new();
+        let mut incomplete = false;
+        loop {
+            if Instant::now() >= deadline {
+                let silent = requests.silent_for(SILENT_AFTER);
+                if !silent.is_empty() {
+                    self.base.protocol.note_no_answer(&silent).await;
+                }
+                return ValueSearch::Incomplete;
+            }
+            self.base.ask_more(&mut requests, &rpc);
+            if self.base.finished(&requests) {
+                break;
+            }
+            match self.base.next_event(&mut requests, deadline).await {
+                Event::Answer(peer, raw) => match self.base.take_answer(&peer, raw).await {
+                    Answered::Nothing => incomplete = true,
+                    Answered::Nodes => {}
+                    Answered::Value(value) => {
+                        if let Some(accepted) = accept(peer, value).await {
+                            return ValueSearch::Found(accepted);
+                        }
+                    }
+                },
+                Event::Timer => {}
+                Event::Idle => break,
+            }
+        }
+        // Requests left to nodes no longer among the closest are aborted:
+        // those nodes did not answer.
+        if incomplete || self.base.cut_short || !requests.waiting.is_empty() {
+            ValueSearch::Incomplete
+        } else {
+            ValueSearch::NotFound
+        }
+    }
+
+    async fn search_in_rounds<R, RFut, A, Fut>(
+        &mut self,
+        deadline: Instant,
+        rpc: R,
+        accept: A,
+    ) -> ValueSearch
+    where
+        R: Fn(Arc<P>, Node, Node) -> RFut,
+        RFut: std::future::Future<Output = RawResponse> + Send + 'static,
+        A: Fn(Node, Vec<u8>) -> Fut,
+        Fut: std::future::Future<Output = Option<Vec<u8>>>,
+    {
         let mut incomplete = false;
         while self.base.more_to_ask() {
             if Instant::now() >= deadline {
@@ -540,7 +837,10 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
                 if !response.happened() {
                     to_remove.push(peer_id);
                     incomplete = true;
-                } else if let Some(value) = response.get_value() {
+                    continue;
+                }
+                self.base.answered.insert(peer_id);
+                if let Some(value) = response.get_value() {
                     if let Some(accepted) = accept(peer, value).await {
                         return ValueSearch::Found(accepted);
                     }
@@ -562,6 +862,10 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
     /// collected; peers returning only closer-node lists do not consume a vote.
     /// `initial_values` lets the caller include a local status-list copy. Only
     /// the selected winner is returned for signature checking.
+    ///
+    /// It asks in rounds, each of at most the votes still missing: without
+    /// rounds the answers that come first would be the votes, which is to be
+    /// decided with the version of the Status List.
     pub async fn find_quorum(
         mut self,
         initial_values: Vec<Vec<u8>>,
@@ -592,7 +896,10 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
                 let response = RPCFindResponse::new(raw.clone());
                 if !response.happened() {
                     to_remove.push(*peer_id);
-                } else if let Some(value) = response.get_value() {
+                    continue;
+                }
+                self.base.answered.insert(*peer_id);
+                if let Some(value) = response.get_value() {
                     found_values.push(value);
                 } else {
                     self.base.add_reported(response.get_node_list()).await;
@@ -629,31 +936,28 @@ impl<P: SpiderProtocol + 'static> NodeSpiderCrawl<P> {
         self.find_lookup_nodes().await.nodes
     }
 
-    /// Run the lookup and also report how many nodes did not respond.
+    /// Run the lookup, without rounds (`SpiderCrawl::ask_more`), and also
+    /// report how many nodes did not respond. Its requests run in their own
+    /// tasks, as those of `ValueSpiderCrawl::search`, for the same reason:
+    /// between two answers it reads the routing table.
     pub async fn find_lookup_nodes(mut self) -> LookupNodes {
+        let find_node = |protocol: Arc<P>, peer, target| protocol.call_find_node(peer, target);
+        let deadline = self.base.deadline();
+        let mut requests = Requests::new();
         loop {
-            let responses = self
-                .base
-                .find_round(
-                    |proto, peer, node| async move { proto.call_find_node(peer, node).await },
-                )
-                .await;
-
-            let mut to_remove: Vec<[u8; ID_LEN]> = vec![];
-            for (peer_id, raw) in &responses {
-                let r = RPCFindResponse::new(raw.clone());
-                if !r.happened() {
-                    to_remove.push(*peer_id);
-                } else {
-                    self.base.add_reported(r.get_node_list()).await;
-                }
+            self.base.ask_more(&mut requests, &find_node);
+            if self.base.finished(&requests) {
+                break;
             }
-            self.base.remove_failed(to_remove);
-
-            if !self.base.more_to_ask() {
-                return self.base.lookup_nodes();
+            match self.base.next_event(&mut requests, deadline).await {
+                Event::Answer(peer, raw) => {
+                    self.base.take_answer(&peer, raw).await;
+                }
+                Event::Timer => {}
+                Event::Idle => break,
             }
         }
+        self.base.lookup_nodes()
     }
 }
 
@@ -668,6 +972,7 @@ mod tests {
         strict_quorum_value, FindPayload, Node, NodeSpiderCrawl, RawResponse, SpiderCrawl,
         SpiderProtocol, ValueSearch, ValueSpiderCrawl, ID_LEN, LOOKUP_DEADLINE,
     };
+    use crate::utils::digest;
 
     struct RecordingProtocol {
         contacted: Mutex<Vec<[u8; ID_LEN]>>,
@@ -742,13 +1047,8 @@ mod tests {
         reports: HashMap<[u8; ID_LEN], (Duration, Vec<Node>)>,
     }
 
-    #[async_trait::async_trait]
-    impl SpiderProtocol for TableProtocol {
-        async fn call_find_node(self: Arc<Self>, _peer: Node, _target: Node) -> RawResponse {
-            RawResponse(true, FindPayload::Empty)
-        }
-
-        async fn call_find_value(self: Arc<Self>, peer: Node, _target: Node) -> RawResponse {
+    impl TableProtocol {
+        async fn answer(&self, peer: Node) -> RawResponse {
             if peer.id == self.writer {
                 let _table = self.table.write().await;
                 return RawResponse(true, FindPayload::Nodes(vec![]));
@@ -760,6 +1060,17 @@ mod tests {
                 .map(|node| (node.id.to_vec(), node.ip, node.port))
                 .collect();
             RawResponse(true, FindPayload::Nodes(tuples))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl SpiderProtocol for TableProtocol {
+        async fn call_find_node(self: Arc<Self>, peer: Node, _target: Node) -> RawResponse {
+            self.answer(peer).await
+        }
+
+        async fn call_find_value(self: Arc<Self>, peer: Node, _target: Node) -> RawResponse {
+            self.answer(peer).await
         }
 
         async fn failing_among(&self, _nodes: &[Node]) -> HashSet<[u8; ID_LEN]> {
@@ -816,6 +1127,38 @@ mod tests {
                 .await
                 .expect("the lookup is stuck on the routing table");
             assert_eq!(outcome, ValueSearch::NotFound);
+        });
+    }
+
+    /// The same for a lookup of nodes, which reads the table between two
+    /// answers too.
+    #[test]
+    fn a_node_lookup_keeps_polling_a_request_that_waits_for_the_routing_table() {
+        test_runtime().block_on(async {
+            let table = Arc::new(tokio::sync::RwLock::new(()));
+            let (writer, reporter, reported) = (contact(1), contact(2), contact(3));
+            let protocol = Arc::new(TableProtocol {
+                table: Arc::clone(&table),
+                writer: writer.id,
+                reports: HashMap::from([(
+                    reporter.id,
+                    (Duration::from_millis(10), vec![reported]),
+                )]),
+            });
+            read_table_briefly(&table, 50).await;
+
+            let lookup = NodeSpiderCrawl::new(
+                protocol,
+                Node::from_id([0; ID_LEN]),
+                vec![writer, reporter],
+                20,
+                3,
+            )
+            .find_lookup_nodes();
+            let lookup = tokio::time::timeout(Duration::from_secs(2), lookup)
+                .await
+                .expect("the lookup is stuck on the routing table");
+            assert_eq!(lookup.nodes.len(), 3);
         });
     }
 
@@ -961,6 +1304,7 @@ mod tests {
         ksize: usize,
         closest: Mutex<u64>,
         asked: Mutex<usize>,
+        asked_as: Mutex<HashSet<[u8; ID_LEN]>>,
     }
 
     impl EndlessProtocol {
@@ -970,6 +1314,7 @@ mod tests {
                 ksize,
                 closest: Mutex::new(u64::MAX),
                 asked: Mutex::new(0),
+                asked_as: Mutex::new(HashSet::new()),
             })
         }
 
@@ -977,8 +1322,9 @@ mod tests {
             *self.asked.lock().unwrap()
         }
 
-        async fn closer_nodes(&self) -> RawResponse {
+        async fn closer_nodes(&self, peer: Node) -> RawResponse {
             *self.asked.lock().unwrap() += 1;
+            self.asked_as.lock().unwrap().insert(peer.id);
             tokio::time::sleep(self.delay).await;
             let mut closest = self.closest.lock().unwrap();
             let nodes = (0..self.ksize)
@@ -995,12 +1341,12 @@ mod tests {
 
     #[async_trait::async_trait]
     impl SpiderProtocol for EndlessProtocol {
-        async fn call_find_node(self: Arc<Self>, _peer: Node, _target: Node) -> RawResponse {
-            self.closer_nodes().await
+        async fn call_find_node(self: Arc<Self>, peer: Node, _target: Node) -> RawResponse {
+            self.closer_nodes(peer).await
         }
 
-        async fn call_find_value(self: Arc<Self>, _peer: Node, _target: Node) -> RawResponse {
-            self.closer_nodes().await
+        async fn call_find_value(self: Arc<Self>, peer: Node, _target: Node) -> RawResponse {
+            self.closer_nodes(peer).await
         }
 
         async fn failing_among(&self, _nodes: &[Node]) -> HashSet<[u8; ID_LEN]> {
@@ -1020,7 +1366,8 @@ mod tests {
 
     /// A peer that answers each request with closer nodes made up on the
     /// spot keeps a lookup going without end. It stops after 8 × (k + alpha)
-    /// requests, with the closest nodes it found, as cut short.
+    /// requests, as cut short, with the closest nodes that answered: the
+    /// closer nodes of the last answers were never asked.
     #[test]
     fn a_node_lookup_that_keeps_meeting_closer_nodes_stops_at_its_budget() {
         paused_runtime().block_on(async {
@@ -1039,6 +1386,10 @@ mod tests {
             assert_eq!(protocol.asked(), 48, "8 × (k + alpha) requests");
             assert!(lookup.cut_short);
             assert_eq!(lookup.nodes.len(), 3);
+            let asked = protocol.asked_as.lock().unwrap();
+            for node in &lookup.nodes {
+                assert!(asked.contains(&node.id), "{node} was never asked");
+            }
         });
     }
 
@@ -1186,6 +1537,413 @@ mod tests {
             let ids: Vec<_> = lookup.nodes.iter().map(|node| node.id).collect();
             assert_eq!(ids, vec![reporter.id]);
             assert_eq!(lookup.unresponsive, 3);
+        });
+    }
+
+    /// When a request to a node that never answers fails, as the protocol's
+    /// request timeout.
+    const REQUEST_TIMEOUT: Duration = Duration::from_millis(2500);
+
+    /// A node of a `Network`.
+    #[derive(Clone, Default)]
+    struct Peer {
+        /// How long it takes to answer.
+        delay: Duration,
+        /// The nodes it knows: it answers with the `k` closest to the target.
+        knows: Vec<Node>,
+        /// What it answers to a FIND_VALUE instead, if it holds a value.
+        value: Option<Vec<u8>>,
+    }
+
+    /// A made-up network for lookups in virtual time. A node in `peers`
+    /// answers as its `Peer` says; any other never answers, and its request
+    /// fails at `REQUEST_TIMEOUT`, as a node made up at an address where
+    /// nobody listens.
+    #[derive(Default)]
+    struct Network {
+        peers: HashMap<[u8; ID_LEN], Peer>,
+        ksize: usize,
+        asked: Mutex<Vec<[u8; ID_LEN]>>,
+    }
+
+    impl Network {
+        fn new(ksize: usize, peers: impl IntoIterator<Item = (Node, Peer)>) -> Arc<Self> {
+            Arc::new(Self {
+                peers: peers
+                    .into_iter()
+                    .map(|(node, peer)| (node.id, peer))
+                    .collect(),
+                ksize,
+                asked: Mutex::new(vec![]),
+            })
+        }
+
+        fn was_asked(&self, node: &Node) -> bool {
+            self.asked.lock().unwrap().contains(&node.id)
+        }
+
+        async fn answer(&self, peer: Node, target: Node, find_value: bool) -> RawResponse {
+            self.asked.lock().unwrap().push(peer.id);
+            let Some(answer) = self.peers.get(&peer.id) else {
+                tokio::time::sleep(REQUEST_TIMEOUT).await;
+                return RawResponse(false, FindPayload::Empty);
+            };
+            tokio::time::sleep(answer.delay).await;
+            if let (Some(value), true) = (&answer.value, find_value) {
+                return RawResponse(true, FindPayload::Value(value.clone()));
+            }
+            let mut known = answer.knows.clone();
+            known.sort_by_key(|node| node.distance_to(&target));
+            known.truncate(self.ksize);
+            let tuples = known
+                .into_iter()
+                .map(|node| (node.id.to_vec(), node.ip, node.port))
+                .collect();
+            RawResponse(true, FindPayload::Nodes(tuples))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl SpiderProtocol for Network {
+        async fn call_find_node(self: Arc<Self>, peer: Node, target: Node) -> RawResponse {
+            self.answer(peer, target, false).await
+        }
+
+        async fn call_find_value(self: Arc<Self>, peer: Node, target: Node) -> RawResponse {
+            self.answer(peer, target, true).await
+        }
+
+        async fn failing_among(&self, _nodes: &[Node]) -> HashSet<[u8; ID_LEN]> {
+            HashSet::new()
+        }
+    }
+
+    /// A node whose id starts with `first` and ends with `last`, zeros
+    /// between: the key of the lookups below is all zeros, so `first` sets
+    /// how close it is.
+    fn at(first: u8, last: u8) -> Node {
+        let mut id = [0u8; ID_LEN];
+        id[0] = first;
+        id[ID_LEN - 1] = last;
+        let port = 9000 + 256 * u16::from(first % 64) + u16::from(last);
+        Node::new(id, Some("127.0.0.1".into()), Some(port))
+    }
+
+    /// An attack on the lookup of the key 0, k = 20. The holder holds the
+    /// value; three honest peers report it. Each of `attackers` ids, closer
+    /// to the key than the holder, reports 20 made-up nodes closer still,
+    /// which never answer: its own 20, or, with `shared`, the same 20 for
+    /// all. The reader knows the attacker ids, or, if not `known`, meets
+    /// them in the answers of the honest peers it knows.
+    struct Attack {
+        network: Arc<Network>,
+        initial: Vec<Node>,
+        holder: Node,
+        made_up: Vec<Node>,
+    }
+
+    fn attack(attackers: u8, shared: bool, known: bool) -> Attack {
+        let holder = at(0x08, 0);
+        let honest: Vec<Node> = (0x41..=0x43).map(|first| at(first, 0)).collect();
+        let attacker_ids: Vec<Node> = (1..=attackers).map(|i| at(0x01, i)).collect();
+        let made_up_of = |i: u8| -> Vec<Node> {
+            let first = if shared { 1 } else { 20 * (i - 1) + 1 };
+            (first..first + 20).map(|last| at(0, last)).collect()
+        };
+        let mut peers = vec![(
+            holder.clone(),
+            Peer {
+                value: Some(b"record".to_vec()),
+                ..Peer::default()
+            },
+        )];
+        let mut made_up = vec![];
+        for (i, attacker) in (1..=attackers).zip(&attacker_ids) {
+            let reported = made_up_of(i);
+            made_up.extend(reported.iter().cloned());
+            peers.push((
+                attacker.clone(),
+                Peer {
+                    knows: reported,
+                    ..Peer::default()
+                },
+            ));
+        }
+        let mut reported_by_honest = vec![holder.clone()];
+        if !known {
+            reported_by_honest.extend(attacker_ids.iter().cloned());
+        }
+        for node in &honest {
+            peers.push((
+                node.clone(),
+                Peer {
+                    knows: reported_by_honest.clone(),
+                    ..Peer::default()
+                },
+            ));
+        }
+        let initial = if known {
+            attacker_ids
+                .into_iter()
+                .chain(honest.into_iter().take(2))
+                .collect()
+        } else {
+            honest
+        };
+        made_up.sort_by_key(|node| node.id);
+        made_up.dedup_by_key(|node| node.id);
+        Attack {
+            network: Network::new(20, peers),
+            initial,
+            holder,
+            made_up,
+        }
+    }
+
+    /// The read of the key 0 under `attack`: its outcome, whether it asked
+    /// the holder, and how long it took.
+    async fn read_under(attack: &Attack) -> (ValueSearch, bool, Duration) {
+        let started = tokio::time::Instant::now();
+        let mut crawl = ValueSpiderCrawl::new(
+            Arc::clone(&attack.network),
+            Node::from_id([0; ID_LEN]),
+            attack.initial.clone(),
+            20,
+            3,
+        );
+        let outcome = crawl
+            .search(
+                None,
+                |protocol, peer, target| protocol.call_find_value(peer, target),
+                |_, value| async move { Some(value) },
+            )
+            .await;
+        (
+            outcome,
+            attack.network.was_asked(&attack.holder),
+            started.elapsed(),
+        )
+    }
+
+    /// One attacker id among the reader's contacts reports 20 silent nodes
+    /// closer to the key than the holder that two honest peers report. Each
+    /// is set aside after 500 ms, the wait before the first resend to a
+    /// node never measured, so the reader reaches the holder in about
+    /// 3.5 s. Waiting for whole rounds, four rounds of 2.5 s used the 10 s
+    /// first.
+    #[test]
+    fn silent_made_up_nodes_do_not_hide_the_holder() {
+        paused_runtime().block_on(async {
+            let (outcome, holder_asked, took) = read_under(&attack(0, false, true)).await;
+            assert_eq!(outcome, ValueSearch::Found(b"record".to_vec()));
+            assert!(
+                holder_asked && took < Duration::from_millis(100),
+                "{took:?}"
+            );
+
+            let (outcome, holder_asked, took) = read_under(&attack(1, false, true)).await;
+            assert_eq!(outcome, ValueSearch::Found(b"record".to_vec()), "{took:?}");
+            assert!(holder_asked);
+            assert!(took <= Duration::from_secs(4), "{took:?}");
+        });
+    }
+
+    /// The same when the reader does not know the attacker ids but meets
+    /// three of them in the answers of the honest peers it asks first, each
+    /// reporting the same 20 silent nodes.
+    #[test]
+    fn silent_made_up_nodes_met_in_answers_do_not_hide_the_holder() {
+        paused_runtime().block_on(async {
+            let (outcome, holder_asked, took) = read_under(&attack(3, true, false)).await;
+            assert_eq!(outcome, ValueSearch::Found(b"record".to_vec()), "{took:?}");
+            assert!(holder_asked);
+            assert!(took <= Duration::from_secs(4), "{took:?}");
+        });
+    }
+
+    /// Two attacker ids, each with its own 20 silent nodes: the reader
+    /// still reaches the holder within the bound, in about 7 s.
+    #[test]
+    fn two_peers_with_their_own_silent_nodes_do_not_hide_the_holder() {
+        paused_runtime().block_on(async {
+            let (outcome, holder_asked, took) = read_under(&attack(2, false, true)).await;
+            assert_eq!(outcome, ValueSearch::Found(b"record".to_vec()), "{took:?}");
+            assert!(holder_asked);
+            assert!(took < LOOKUP_DEADLINE, "{took:?}");
+        });
+    }
+
+    /// A lookup of nodes cut short by 60 silent made-up nodes returns only
+    /// nodes that answered: no STORE goes to an address the attacker chose.
+    #[test]
+    fn a_node_lookup_cut_short_returns_only_nodes_that_answered() {
+        paused_runtime().block_on(async {
+            let attack = attack(3, false, true);
+            let lookup = NodeSpiderCrawl::new(
+                Arc::clone(&attack.network),
+                Node::from_id([0; ID_LEN]),
+                attack.initial.clone(),
+                20,
+                3,
+            )
+            .find_lookup_nodes()
+            .await;
+            assert!(lookup.cut_short);
+            assert!(!lookup.nodes.is_empty());
+            for node in &lookup.nodes {
+                assert!(
+                    attack.network.peers.contains_key(&node.id),
+                    "{node} never answered"
+                );
+                assert!(attack.network.was_asked(node), "{node} was never asked");
+            }
+            assert!(lookup
+                .nodes
+                .iter()
+                .all(|node| attack.made_up.iter().all(|made_up| made_up.id != node.id)));
+        });
+    }
+
+    /// No attacker: 25 nodes that all know each other, answering in 10 ms,
+    /// except one of the 20 closest to the key, which answers in 1.5 s. A
+    /// lookup of nodes goes on without it and still waits for it before it
+    /// ends: it returns the 20 closest, the slow one among them.
+    #[test]
+    fn a_slow_node_among_the_closest_is_still_returned() {
+        paused_runtime().block_on(async {
+            let nodes: Vec<Node> = (1..=25).map(|first| at(first, 0)).collect();
+            let slow = nodes[4].clone();
+            let network = Network::new(
+                20,
+                nodes.iter().map(|node| {
+                    let delay = if node.id == slow.id { 1500 } else { 10 };
+                    (
+                        node.clone(),
+                        Peer {
+                            delay: Duration::from_millis(delay),
+                            knows: nodes.clone(),
+                            ..Peer::default()
+                        },
+                    )
+                }),
+            );
+            let started = tokio::time::Instant::now();
+            let lookup = NodeSpiderCrawl::new(
+                network,
+                Node::from_id([0; ID_LEN]),
+                nodes[22..].to_vec(),
+                20,
+                3,
+            )
+            .find_lookup_nodes()
+            .await;
+            let ids: Vec<_> = lookup.nodes.iter().map(|node| node.id).collect();
+            let closest: Vec<_> = nodes[..20].iter().map(|node| node.id).collect();
+            assert_eq!(ids, closest);
+            assert!(!lookup.cut_short);
+            assert!(started.elapsed() >= Duration::from_millis(1500));
+        });
+    }
+
+    /// When `alpha` answers in a row bring no node closer than the closest
+    /// seen, the lookup asks every one of the `k` closest it has not asked,
+    /// all at once (Kademlia §2.3). alpha = 2, six peers that know nobody
+    /// and answer in 100 ms: the first two, then the four left together.
+    #[test]
+    fn alpha_answers_without_a_closer_node_ask_every_closest_node_left() {
+        paused_runtime().block_on(async {
+            let nodes: Vec<Node> = (1..=6).map(|first| at(first, 0)).collect();
+            let network = Network::new(
+                20,
+                nodes.iter().map(|node| {
+                    (
+                        node.clone(),
+                        Peer {
+                            delay: Duration::from_millis(100),
+                            ..Peer::default()
+                        },
+                    )
+                }),
+            );
+            let started = tokio::time::Instant::now();
+            let lookup = NodeSpiderCrawl::new(
+                Arc::clone(&network),
+                Node::from_id([0; ID_LEN]),
+                nodes.clone(),
+                20,
+                2,
+            )
+            .find_lookup_nodes()
+            .await;
+            assert_eq!(lookup.nodes.len(), 6);
+            assert_eq!(network.asked.lock().unwrap().len(), 6);
+            assert_eq!(started.elapsed(), Duration::from_millis(200));
+        });
+    }
+
+    /// The routing table of `owner` among `nodes`, as Kademlia keeps it: at
+    /// most `k` contacts per range of distance, the first ones met.
+    fn table_of(owner: &Node, nodes: &[Node], ksize: usize) -> Vec<Node> {
+        let mut buckets: HashMap<u32, Vec<Node>> = HashMap::new();
+        for node in nodes.iter().filter(|node| node.id != owner.id) {
+            let bucket = owner.distance_to(node).leading_zeros();
+            let contacts = buckets.entry(bucket).or_default();
+            if contacts.len() < ksize {
+                contacts.push(node.clone());
+            }
+        }
+        buckets.into_values().flatten().collect()
+    }
+
+    /// No attacker: 300 nodes with Kademlia's routing tables, answering in
+    /// 10 to 190 ms. A newcomer's lookup of nodes, from the contacts of its
+    /// own table closest to the key, returns the 20 nodes of the network
+    /// closest to it.
+    #[test]
+    fn an_honest_lookup_finds_the_k_closest_nodes_of_the_network() {
+        paused_runtime().block_on(async {
+            let ksize = 20;
+            let nodes: Vec<Node> = (0..300)
+                .map(|i| {
+                    let port = 10_000 + i as u16;
+                    Node::new(
+                        digest(&format!("node {i}")),
+                        Some("127.0.0.1".into()),
+                        Some(port),
+                    )
+                })
+                .collect();
+            let network = Network::new(
+                ksize,
+                nodes.iter().enumerate().map(|(i, node)| {
+                    (
+                        node.clone(),
+                        Peer {
+                            delay: Duration::from_millis(10 + 30 * (i as u64 % 7)),
+                            knows: table_of(node, &nodes, ksize),
+                            ..Peer::default()
+                        },
+                    )
+                }),
+            );
+            for case in 0..5 {
+                let newcomer = Node::from_id(digest(&format!("newcomer {case}")));
+                let key = Node::from_id(digest(&format!("key {case}")));
+                let mut known = table_of(&newcomer, &nodes, ksize);
+                known.sort_by_key(|node| node.distance_to(&key));
+                known.truncate(ksize);
+                let lookup =
+                    NodeSpiderCrawl::new(Arc::clone(&network), key.clone(), known, ksize, 3)
+                        .find_lookup_nodes()
+                        .await;
+                let mut closest = nodes.clone();
+                closest.sort_by_key(|node| node.distance_to(&key));
+                closest.truncate(ksize);
+                let ids: Vec<_> = lookup.nodes.iter().map(|node| node.id).collect();
+                let expected: Vec<_> = closest.iter().map(|node| node.id).collect();
+                assert_eq!(ids, expected, "case {case}");
+                assert!(!lookup.cut_short, "case {case}");
+            }
         });
     }
 
