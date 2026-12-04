@@ -1,5 +1,5 @@
 //! The requests this node sends: `call_*`, and the requests of the lookups
-//! (`SpiderProtocol`, used by `crawling.rs`).
+//! (`SpiderProtocol`, used by `crawling/`).
 
 use std::collections::HashSet;
 use std::net::SocketAddr;

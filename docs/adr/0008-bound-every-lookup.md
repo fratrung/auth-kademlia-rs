@@ -298,9 +298,10 @@ triple, not its id alone.
      500 ms, since none of them was ever measured. One answer brings at
      most `k` = 20 of them. With attacker ids that each report their own
      20 (several ids reporting the same 20 cost no more than one), as
-     measured in virtual time by the tests of `src/crawling.rs` (`k` = 20,
-     `alpha` = 3; a lookup of nodes waits for the last made-up nodes among
-     the `k` closest until their requests time out, point 4):
+     measured in virtual time by the tests of
+     `src/crawling/acceptance_tests.rs` (`k` = 20, `alpha` = 3; a lookup of
+     nodes waits for the last made-up nodes among the `k` closest until
+     their requests time out, point 4):
 
      | Attacker ids met by the reader | Made-up nodes to set aside | Read, with rounds | Read, without rounds | Lookup of nodes, without rounds |
      |---|---|---|---|---|
