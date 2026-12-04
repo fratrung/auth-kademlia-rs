@@ -7,6 +7,8 @@ Built on testbed.py: start a network with it first.
     testbed/testbed.py up --nodes 10 --k 3 --profile wan-eu
     testbed/measure.py publish --rounds 20    # publication time and availability
     testbed/measure.py publish --rounds 20 --watchers 0 --counters   # and what the nodes sent
+    testbed/measure.py publish --rounds 20 --watchers 0 --verify-copies
+    testbed/measure.py gateway testbed/.generated/publish-lan-TIMESTAMP.json --node node-2 --parallel 16
     testbed/measure.py update --rounds 20     # rotation time, and which replicas hold the new version
     testbed/measure.py update --rounds 20 --rotations 2 --restart 1  # a replica restarted before the second
     testbed/measure.py update --rounds 20 --restart 1 --liars 1      # one replica lies in FindHash
@@ -27,6 +29,7 @@ import random
 import statistics
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the repository
@@ -38,12 +41,14 @@ from attack import keys_of, record_key, wait_answering  # noqa: E402
 
 
 def summary(values):
-    """Median, 95th percentile and maximum of a list of milliseconds."""
+    """Median, percentiles and maximum of a list of milliseconds."""
     if not values:
         return "no samples"
     ordered = sorted(values)
     p95 = ordered[min(len(ordered) - 1, round(0.95 * (len(ordered) - 1)))]
-    return f"median {statistics.median(ordered):.1f} ms, p95 {p95:.1f} ms, max {ordered[-1]:.1f} ms (n={len(ordered)})"
+    p99 = ordered[math.ceil(0.99 * len(ordered)) - 1]
+    return (f"median {statistics.median(ordered):.1f} ms, p95 {p95:.1f} ms, "
+            f"p99 {p99:.1f} ms, max {ordered[-1]:.1f} ms (n={len(ordered)})")
 
 
 # Upper bounds of the check duration buckets, as in src/counters.rs.
@@ -183,7 +188,11 @@ def print_counters(rounds, per="publication"):
 
 def print_read_counters(rounds):
     """What the nodes sent per remote read, over the reads after each publication."""
-    counted = [(r["read_counters"], len(r["remote_read_ms"])) for r in rounds if r.get("read_counters")]
+    with_counters = [r for r in rounds if r.get("read_counters")]
+    counted = [(r["read_counters"], sum(s["local_copy"] is False for s in r["read_samples"]))
+               for r in with_counters if all(s["local_copy"] is not None for s in r["read_samples"])]
+    if len(counted) < len(with_counters):
+        print(f"  read traffic omitted for {len(with_counters) - len(counted)} rounds with unknown read locality")
     remote = sum(n for _, n in counted)
     if not remote:
         return
@@ -196,11 +205,42 @@ def print_read_counters(rounds):
             into["bytes"] += value["bytes"]
     total_bytes = sum(v["bytes"] for v in sent.values())
     total_datagrams = sum(v["datagrams"] for v in sent.values())
-    print(f"  sent by all nodes per remote read (mean of {remote}; local reads send nothing): "
+    print(f"  sent by all nodes per observed remote read attempt (mean of {remote}): "
           f"{total_bytes / remote / 1024:.1f} KiB, {total_datagrams / remote:.1f} datagrams")
     for kind in sorted(sent):
         print(f"    {kind:<16} {sent[kind]['bytes'] / remote / 1024:8.2f} KiB "
               f"{sent[kind]['datagrams'] / remote:6.1f} datagrams")
+
+
+def read_sample(node, did, reply):
+    reply = reply or {}
+    outcome = "error"
+    if isinstance(reply.get("found"), bool) and isinstance(reply.get("ms"), (int, float)):
+        outcome = "found" if reply["found"] else "empty"
+    return {"node": node, "did": did, "outcome": outcome, "ms": reply.get("ms"),
+            "local_copy": reply.get("local_copy"), "record": reply.get("record")}
+
+
+def sample_copies(pool, nodes, did, expected, returned_at):
+    """Sample each replica's local storage after the publish reply reaches this driver."""
+    def sample(node):
+        started = time.monotonic()
+        reply = ctl(node, "storage", check=False) or {}
+        finished = time.monotonic()
+        outcome = "error"
+        if isinstance(reply.get("records"), list):
+            records = [entry["record"] for entry in reply["records"] if entry["record"].get("did") == did]
+            outcome = "empty"
+            if records:
+                outcome = "different"
+                if any(record.get("seq") == expected["seq"] and record.get("signing_key") == expected["signing_key"]
+                       for record in records):
+                    outcome = "match"
+        return {"node": node, "outcome": outcome,
+                "started_after_reply_ms": round(1000 * (started - returned_at), 3),
+                "finished_after_reply_ms": round(1000 * (finished - returned_at), 3)}
+
+    return list(pool.map(sample, nodes))
 
 
 def cmd_publish(args):
@@ -227,12 +267,20 @@ def cmd_publish(args):
             time.sleep(args.lead)  # let the watchers start reading before the publication
             before = all_counters(pool, nodes) if args.counters else None
             published = ctl(args.owner, "publish")
+            returned_at = time.monotonic()
+            copies = None
+            if args.verify_copies:
+                expected = published.get("record") or {}
+                if expected.get("did") != did or expected.get("seq") is None or not expected.get("signing_key"):
+                    fail("publish did not report the DID, position and signing key needed to sample its copies")
+                copies = sample_copies(pool, others, did, expected, returned_at)
             after = None
             if args.counters:
-                time.sleep(args.settle)  # answers still on their way when the owner returns
+                time.sleep(max(0, args.settle - (time.monotonic() - returned_at)))
                 after = all_counters(pool, nodes)
             seen = [f.result() or {} for f in watching]
-            reads = list(pool.map(lambda n: ctl(n, "get", did, check=False) or {}, others))
+            before_reads = all_counters(pool, nodes) if args.counters and watching else after
+            reads = list(pool.map(lambda n: read_sample(n, did, ctl(n, "get", did, check=False)), others))
             after_reads = all_counters(pool, nodes) if args.counters else None
 
             started = published["started_unix_ms"]
@@ -246,13 +294,17 @@ def cmd_publish(args):
                 "readable_after_ms": sorted(delays),
                 "watchers_found": len(delays),
                 "watchers": len(seen),
-                "reads_found": sum(1 for r in reads if r.get("found")),
+                "reads_found": sum(r["outcome"] == "found" for r in reads),
                 "reads": len(reads),
-                "remote_read_ms": [r["ms"] for r in reads if r.get("found") and not r.get("local_copy")],
+                "read_samples": reads,
+                "remote_read_ms": [r["ms"] for r in reads if r["outcome"] == "found" and r["local_copy"] is False],
             }
+            if copies is not None:
+                entry["expected_record"] = expected
+                entry["copy_samples"] = copies
             if args.counters:
                 entry["counters"] = counters_delta(before, after)
-                entry["read_counters"] = counters_delta(after, after_reads)
+                entry["read_counters"] = counters_delta(before_reads, after_reads)
             rounds.append(entry)
             first = f"{min(delays):.1f} ms" if delays else "never"
             print(
@@ -271,14 +323,92 @@ def cmd_publish(args):
     print(f"  watchers that found it within {args.watch_ms} ms: {found}/{watched}")
     reads_found = sum(r["reads_found"] for r in rounds)
     reads = sum(r["reads"] for r in rounds)
-    print(f"  reads by every other node right after the publication: {reads_found}/{reads} found")
-    print(f"  remote read time: {summary([ms for r in rounds for ms in r['remote_read_ms']])}")
+    errors = sum(s["outcome"] == "error" for r in rounds for s in r["read_samples"])
+    print(f"  reads by every other node after publication: {reads_found}/{reads} found, {errors} command errors")
+    print(f"  successful remote read time: {summary([ms for r in rounds for ms in r['remote_read_ms']])}")
+    copies = [s for r in rounds for s in r.get("copy_samples", [])]
+    if copies:
+        print(f"  local copy samples across publications: {dict(Counter(s['outcome'] for s in copies))}")
+        print(f"  copy sample finish after publish reply: {summary([s['finished_after_reply_ms'] for s in copies])}")
     print_counters(rounds)
     print_read_counters(rounds)
     GENERATED.mkdir(exist_ok=True)
     out = GENERATED / f"publish-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds},
                               indent=2) + "\n")
+    print(f"  details: {out}")
+
+
+# Run batches from inside the container so Docker's per-exec startup does
+# not space out the GETs. The concurrency and DIDs are positional arguments.
+GATEWAY_READS = """
+parallel=$1
+shift
+pending=0
+for did do
+    /app/testbed_node ctl get "$did" &
+    pending=$((pending + 1))
+    if [ "$pending" -eq "$parallel" ]; then
+        wait
+        pending=0
+    fi
+done
+wait
+"""
+
+
+def gateway_reads(node, dids, parallel):
+    result = run(["docker", "exec", container(node), "/bin/sh", "-c", GATEWAY_READS,
+                  "gateway-reads", str(parallel), *dids], capture=True, check=False)
+    replies = {}
+    for line in result.stdout.splitlines():
+        try:
+            reply = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(reply, dict) and isinstance(reply.get("did"), str):
+            replies[reply["did"]] = reply
+    if result.stderr and (result.returncode or len(replies) < len(dids)):
+        sys.stderr.write(result.stderr)
+    return [read_sample(node, did, replies.get(did)) for did in dids]
+
+
+def cmd_gateway(args):
+    """Read each DID in a publication report once from the same gateway."""
+    config = load_config()
+    check_node(args.node, config)
+    if args.parallel < 1:
+        fail("--parallel must be at least 1")
+    try:
+        report = json.loads(args.publications.read_text())
+        dids = list(dict.fromkeys(r["did"] for r in report["rounds"]))
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        fail(f"could not read DIDs from the publication report: {error}")
+    if not dids:
+        fail("the publication report contains no DIDs")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        before = all_counters(pool, [args.node]) if args.counters else None
+        started = time.monotonic()
+        reads = gateway_reads(args.node, dids, args.parallel)
+        elapsed_ms = round(1000 * (time.monotonic() - started), 3)
+        after = all_counters(pool, [args.node]) if args.counters else None
+    remote = [r for r in reads if r["local_copy"] is False]
+    print(f"gateway {args.node}: {len(reads)} reads in {elapsed_ms:.1f} ms, up to {args.parallel} commands at once")
+    print(f"  all reads: {dict(Counter(r['outcome'] for r in reads))}")
+    print(f"  observed remote reads: {dict(Counter(r['outcome'] for r in remote))}")
+    for outcome in ("found", "empty"):
+        print(f"  remote read time ({outcome}): {summary([r['ms'] for r in remote if r['outcome'] == outcome])}")
+    result = {"config": config, "node": args.node, "parallel": args.parallel, "elapsed_ms": elapsed_ms,
+              "publications": str(args.publications), "publication_config": report.get("config"), "reads": reads}
+    if args.counters:
+        delta = counters_delta(before, after)
+        result["counters"] = delta
+        print_incomplete([delta])
+        print(f"  FindValue datagrams sent by the gateway: {delta['sent'].get('FindValue', {}).get('datagrams', 0)}")
+    GENERATED.mkdir(exist_ok=True)
+    out = GENERATED / f"gateway-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    out.write_text(json.dumps(result, indent=2) + "\n")
     print(f"  details: {out}")
 
 
@@ -908,7 +1038,15 @@ def main():
                     help="read every node's counters before and after each publication (image with counters)")
     pb.add_argument("--settle", type=float, default=0.3,
                     help="seconds to wait after the publication before reading the counters")
+    pb.add_argument("--verify-copies", action="store_true",
+                    help="sample every other node's local storage after the publish reply")
     pb.set_defaults(func=cmd_publish)
+    gw = sub.add_parser("gateway", help="read distinct published DIDs concurrently from one node")
+    gw.add_argument("publications", type=Path, help="JSON report written by measure.py publish on this network")
+    gw.add_argument("--node", required=True, help="testbed node serving as the gateway")
+    gw.add_argument("--parallel", type=int, default=16, help="maximum number of simultaneous GET commands")
+    gw.add_argument("--counters", action="store_true", help="sample the gateway's traffic counters before and after the reads")
+    gw.set_defaults(func=cmd_gateway)
     up = sub.add_parser("update", help="rotation time, and which replicas hold the new version")
     up.add_argument("--owner", default="node-1")
     up.add_argument("--rounds", type=int, default=20)

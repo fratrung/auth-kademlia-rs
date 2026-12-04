@@ -366,9 +366,31 @@ testbed/measure.py publish --rounds 40
 ```
 
 It prints the publication time, the time until the first watcher reads the
-record (counted from the start of the publication; containers share the host
-clock), the reads that found it right after, and the remote read time. The
-rounds are saved in `.generated/publish-*.json`.
+record (counted from the start of the publication on the shared host clock),
+and the success rate and latency of the subsequent reads. The JSON in
+`.generated/publish-*.json` includes each GET's outcome, duration, and whether
+its node already held a local copy. An empty GET and a failed control command
+have distinct outcomes.
+
+```
+testbed/measure.py publish --rounds 100 --watchers 0 --verify-copies
+testbed/measure.py gateway testbed/.generated/publish-lan-TIMESTAMP.json --node node-2 --parallel 16
+```
+
+`--verify-copies` samples the local storage of each other node as soon as the
+driver receives the publish reply. It matches the DID, position and signing
+key fingerprint and records the start and end of each sample relative to that
+reply. The samples form a time window across nodes. Keep the sample timings
+when comparing how quickly replicas hold the published version.
+
+`gateway` reads each distinct DID from the selected publication report once
+through the same node. Run it on the network where the records were published.
+It records each GET and reports remote latency by outcome, including p99 and
+the sample count. It starts groups of up to `--parallel` GET commands inside
+the gateway container. With `--counters`, the report includes the gateway's traffic delta
+for the batch. The delta counts datagrams, including resends and background
+traffic in the window. It measures aggregate traffic for the batch. The
+number of RPCs pending at one time requires a separate measurement.
 
 ```
 testbed/measure.py publish --rounds 20 --watchers 0 --counters
@@ -376,11 +398,14 @@ testbed/measure.py publish --rounds 20 --watchers 0 --counters
 
 `--counters` reads every node's counters (`ctl <node> counters`) right before
 the publication, 0.3 s after it (`--settle`), and after the reads that follow.
+When watchers are enabled it samples again after they finish, before issuing
+the final GETs. Copy sampling can extend the publication's counter window.
 It prints, as medians per publication, the datagrams and bytes all nodes sent
 by message type; over all rounds, the resends to peers whose round trip was
 measured or not, and the STORE checks by outcome, lookup rounds and duration;
-and the mean traffic of a remote read (a node with a local copy sends
-nothing). Reading the counters runs `docker exec` in every container, which
+and the mean traffic per observed remote GET attempt. The mean includes empty
+GETs and uses rounds where read locality was recorded for every node. Reading
+the counters runs `docker exec` in every container, which
 loads the host: time publications without `--counters`. Bytes are UDP payloads,
 KADF header included, without IP, UDP and Ethernet headers. Watchers' reads are
 counted too, so `--watchers 0` counts the publication alone. A node whose

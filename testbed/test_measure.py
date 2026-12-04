@@ -26,6 +26,12 @@ CONFIG = {"nodes": 10, "k": 3, "profile": "lan", "data_dir": False, "no_sync": F
 DID = "did:iiot:" + base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("=")
 
 
+def publish_args(**changes):
+    args = {"owner": "node-1", "rounds": 1, "watchers": 0, "watch_ms": 10,
+            "lead": 0, "counters": False, "settle": 0, "verify_copies": False}
+    return argparse.Namespace(**(args | changes))
+
+
 def sync_args(**changes):
     """The arguments of `measure.py sync` with its defaults."""
     args = {"owner": "node-1", "rounds": 1, "rotations": 1, "liars": 0, "counters": False,
@@ -74,7 +80,8 @@ class FakeTestbed:
             self.round += 1
             return {"did": DID}
         answers = {
-            "publish": {"record": {"signing_key": "k0"}, "outcome": "complete", "stored": 3,
+            "publish": {"record": {"did": DID, "seq": 0, "signing_key": "k0"},
+                        "outcome": "complete", "stored": 3,
                         "stale": 0, "unavailable": 0, "ms": 1.0, "started_unix_ms": 0,
                         "expected_replicas": 3},
             "update": {"to_key": "k1", "outcome": self.rotation, "ms": 1.0,
@@ -287,11 +294,80 @@ class Provenance(unittest.TestCase):
         self.assertEqual((config["image_id"], config["image_revision"]), ("sha256:feed", "abc123"))
 
     def test_publish_saves_its_arguments(self):
-        args = argparse.Namespace(owner="node-1", rounds=1, watchers=0, watch_ms=10, lead=0,
-                                  counters=False, settle=0)
         with tempfile.TemporaryDirectory() as out:
-            result = FakeTestbed().run(out, measure.cmd_publish, args, "publish")
+            result = FakeTestbed().run(out, measure.cmd_publish, publish_args(), "publish")
         self.assertEqual(result["args"]["rounds"], 1)
+
+
+class LookupMeasurements(unittest.TestCase):
+    def test_copy_samples_and_read_outcomes_are_independent(self):
+        testbed = FakeTestbed()
+        original_ctl = testbed.ctl
+        calls = []
+
+        def ctl(node, *command, check=True):
+            calls.append((node, command[0]))
+            if command[0] == "storage":
+                if node == "node-5":
+                    return None
+                records = []
+                if node in ("node-2", "node-3"):
+                    records = [{"record": {"did": DID, "seq": 0 if node == "node-2" else 1, "signing_key": "k0"}}]
+                return {"records": records}
+            if command[0] == "get" and node == "node-4":
+                return {"found": False, "local_copy": False, "ms": 2500.0}
+            if command[0] == "get" and node == "node-5":
+                return {"error": "command failed"}
+            return original_ctl(node, *command, check=check)
+
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(testbed, "ctl", side_effect=ctl):
+            result = testbed.run(out, measure.cmd_publish, publish_args(verify_copies=True), "publish")
+        (round_,) = result["rounds"]
+        copies = {s["node"]: s for s in round_["copy_samples"]}
+        self.assertNotIn("node-1", copies)
+        self.assertEqual(len(copies), CONFIG["nodes"] - 1)
+        self.assertEqual([copies[f"node-{i}"]["outcome"] for i in range(2, 6)],
+                         ["match", "different", "empty", "error"])
+        self.assertTrue(all(0 <= s["started_after_reply_ms"] <= s["finished_after_reply_ms"]
+                            for s in copies.values()))
+        stages = [name for _, name in calls]
+        self.assertLess(stages.index("publish"), stages.index("storage"))
+        self.assertLess(max(i for i, stage in enumerate(stages) if stage == "storage"), stages.index("get"))
+        reads = {s["node"]: s for s in round_["read_samples"]}
+        self.assertEqual((reads["node-4"]["outcome"], reads["node-4"]["ms"]), ("empty", 2500.0))
+        self.assertEqual((reads["node-5"]["outcome"], reads["node-5"]["ms"]), ("error", None))
+
+    def test_gateway_reads_each_did_once_from_the_selected_node(self):
+        dids = [DID, "did:iiot:" + "A" * 43, "did:iiot:" + "B" * 43]
+        replies = [json.dumps({"did": did, "found": True, "local_copy": False, "ms": 10})
+                   for did in reversed(dids[:2])]
+
+        with tempfile.TemporaryDirectory() as out:
+            publications = Path(out) / "publish.json"
+            publications.write_text(json.dumps({"config": CONFIG,
+                                                "rounds": [{"did": did} for did in [*dids, DID]]}))
+            args = argparse.Namespace(publications=publications, node="node-2", parallel=2, counters=True)
+            with (
+                mock.patch.object(measure, "load_config", return_value=CONFIG),
+                mock.patch.object(measure, "GENERATED", Path(out)),
+                mock.patch.object(measure, "all_counters",
+                                  side_effect=[{"node-2": snapshot(0)}, {"node-2": snapshot(2)}]) as counters,
+                mock.patch.object(measure, "run", return_value=done("\n".join([*replies, "broken reply"]))) as run,
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                measure.cmd_gateway(args)
+            (written,) = Path(out).glob("gateway-*.json")
+            result = json.loads(written.read_text())
+        run.assert_called_once()
+        (command,) = run.call_args.args
+        self.assertEqual(command[:4], ["docker", "exec", "tb-node-2", "/bin/sh"])
+        self.assertEqual(command[-4:], ["2", *dids])
+        self.assertEqual([call.args[1] for call in counters.call_args_list], [["node-2"], ["node-2"]])
+        self.assertEqual(result["parallel"], 2)
+        self.assertEqual([r["did"] for r in result["reads"]], dids)
+        self.assertEqual([r["outcome"] for r in result["reads"]], ["found", "found", "error"])
+        self.assertEqual(result["counters"]["sent"]["Store"]["datagrams"], 2)
+        self.assertIn("observed remote reads: {'found': 2}", output.getvalue())
 
 
 if __name__ == "__main__":
