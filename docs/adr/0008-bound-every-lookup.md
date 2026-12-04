@@ -2,10 +2,10 @@
 
 Status: Proposed, 2026-11-29. Points 1 to 3 of the Decision record a change
 already made (commit `10122ef`, 2026-11-28). Points 4 and 5, decided on
-2026-12-02, correct two effects of that change; point 6, decided on
-2026-12-04, closes a third way to keep a node out of a lookup. None of the
-three is implemented yet. The measurements of Open point A are due before
-the status becomes Accepted.
+2026-12-02, correct two effects of that change and are implemented (commit
+`c3976b2`, 2026-12-04). Point 6, decided on 2026-12-04, closes a third way
+to keep a node out of a lookup; it is not implemented yet. The measurements
+of Open point A are due before the status becomes Accepted.
 
 ## Context
 
@@ -98,9 +98,11 @@ id, and the routing table counts the failure against its contact with that
 id, wherever the request went. A peer that answers first can name the
 holders without an address, or at addresses that do not answer: each
 request fails, and the same holders, named afterwards by honest peers with
-their addresses, are never asked. In Kademlia a node reports "<IP address,
-UDP port, Node ID> triples" ([KADEMLIA], section 2.3): a contact is its
-address as much as its id.
+their addresses, are never asked. It can also name them at its own
+addresses and answer there under their ids: the lookup keeps those, and
+again never asks the holders. In Kademlia a node reports "<IP address, UDP
+port, Node ID> triples" ([KADEMLIA], section 2.3): a contact is the whole
+triple, not its id alone.
 
 ## Decision
 
@@ -199,25 +201,77 @@ address as much as its id.
    made-up nodes would leave few nodes or none. The test
    `a_node_lookup_that_keeps_meeting_closer_nodes_stops_at_its_budget`
    expects three nodes that were never asked, and changes with it.
-6. **A node is its id and its address.** As in [KADEMLIA], section 2.3, a
-   reported node is an address, a port and an id:
-   - A node reported without an address, or without a port, is dropped
-     from the answer, as if the peer had not named it.
-   - An answer names each id once: a second address for the same id in
-     the same answer is dropped.
-   - A node that does not answer is left out of the lookup at that
-     address only. The same id named by another peer at another address
-     is still asked there, at no more than `alpha` addresses per id in
-     one lookup, so that one id named at many addresses cannot use up the
-     requests. Each address counts as one request.
-   - The routing table counts a failure against a contact only when the
-     request went to the address it holds for that id.
+6. **A contact is a triple: Node ID, IP address, port.** As in
+   [KADEMLIA], section 2.3, a reported node is "<IP address, UDP port, Node
+   ID>", and the lookup and the routing table take the whole triple as the
+   contact, not the id alone. The id alone still places a node in the key
+   space: two triples with one id are one node, at one distance from the
+   key.
+   - **What an answer brings.**
+     - A triple without an IP address or a port, or whose address does not
+       parse, is dropped from the answer, as if the peer had not named it.
+     - An answer names each id once: a later triple with the same id in
+       the same answer is dropped.
+   - **Whom the lookup asks.**
+     - A triple that does not answer leaves the lookup, and only that
+       triple: the same id at another IP address or port, named by any
+       peer, is still asked there, also while the first request is
+       waiting.
+     - An id is asked at every triple named for it, up to `alpha` triples
+       per id in one lookup, even after it answered at one of them. An
+       answer at one triple does not show that the triple is the node's,
+       since nothing binds an id to an address (Context), and a record
+       that fails its checks is discarded, as from any node, and the read
+       goes on. Each triple is one request. The bound of `alpha` keeps one
+       id named at many triples from using up the requests; since an
+       answer names each id once, a peer fills those places only with
+       `alpha` answers. Honest peers name a node at one triple, so in an
+       honest network nothing changes.
+     - Among the triples of one id, the one the routing table holds for
+       it, if the table does not know it is failing, is asked first. A
+       k-bucket keeps "the oldest live contacts" and "one cannot flush
+       nodes' routing state by flooding the system with new nodes"
+       ([KADEMLIA], section 2.2): the lookup prefers the same contact. The
+       table holds that triple until it fails: a message from the same id
+       at another address does not change it, so for a node the reader
+       knew a peer cannot replace it with one message. The other triples
+       are still asked, so a node that moved is still found.
+     - The `k` closest the lookup works on are `k` distinct ids: the
+       triples of one id hold one place among them. Otherwise a peer that
+       names each of the `k` closest also at triples of its own would fill
+       half of them, and the lookup would end after asking `k` / 2 nodes.
+       The lookup ends once every triple of the `k` closest ids has
+       answered or left the lookup; a triple set aside holds the end as in
+       point 4.
+     - A reported triple is not asked if the routing table holds that
+       triple and knows it is not responding; the same id at another IP
+       address or port is asked, as a node that changed its address.
+   - **What a lookup of nodes returns.** Each id once (point 5): at the
+     triple the routing table holds for it, if that triple answered;
+     otherwise at the first of its triples that answered. A node that
+     changed its address while the old one still answers is returned at
+     the old one, which the table also keeps; nodes here seldom change
+     their addresses.
+   - **The routing table.** A failure counts against a contact, in the
+     bucket or among its replacements, only when the request went to the
+     triple the table holds for that id.
 
    One answer that names a holder at a wrong address then costs one more
-   request, not the holder. `alpha` answers that each name it at another
-   wrong address before an honest peer does still keep it out: as many
-   attacker ids as the silent made-up nodes need to deny a read (point 7),
-   a matter of admission (Not in this ADR).
+   request, not the holder, whether the address is silent or answers under
+   the holder's id. Two limits remain, both a matter of admission (Not in
+   this ADR):
+   - `alpha` answers that each name the holder at another wrong triple
+     before an honest peer does still use up its places: as many attacker
+     ids as the silent made-up nodes need to deny a read (point 7).
+   - For a node the reader's routing table does not hold, a peer that
+     answers under its id at a triple of its own, before the node does,
+     is the triple a lookup of nodes returns for that id, and the
+     publication sends it the STORE meant for the node. A read still asks
+     the node at its own triple. A message under that id from a triple of
+     the peer, whose source address can be forged, can also put that
+     triple in the table first. Before this point the first triple named
+     was kept, and the peer that answers first names first, so this is no
+     worse.
 7. **The numbers.**
    - 8 × (`k` + `alpha`): in a simulation of honest networks of 100 to
      10 000 nodes, each node knowing all the others or a sample of them, a
@@ -267,18 +321,24 @@ A node that does not answer holds up the next request of a lookup for
 the wait before its first resend, 500 ms at most for a node never
 measured, instead of 2.5 s for the whole round, and a read finds a holder
 that honest peers reported unless the attacker brings three answers of
-silent made-up nodes or more. A holder named at a wrong address is still
-asked at the address honest peers give. A publication on a lookup cut
-short sends no STORE to a node that never answered.
+silent made-up nodes or more. A holder named at a wrong address, silent or
+answering under its id, is still asked at the triple honest peers give,
+and a failure at a wrong address no longer counts against its contact in
+the routing table. A publication on a lookup cut short sends no STORE to a
+node that never answered.
 
 What stays open: a bound limits how long an attacker holds a lookup, not
 whether it denies its result. Made-up nodes that answer, as in the Context,
 are never set aside: they hold a lookup until its bound, the read returns
 nothing, and, since they answered, the publication sends them its STOREs
 and is `Degraded`. So do three or more attacker ids met by the reader with
-silent made-up nodes, or that name a holder at wrong addresses before
-honest peers do. Ids cost nothing; no rule of the lookup stops this while
-they do (Not in this ADR). Before `10122ef` the same peer denied the
+silent made-up nodes, or that name a holder at `alpha` wrong triples before
+honest peers do. A peer that answers under a holder's id at its own triple,
+before the holder, takes the holder's place in a lookup of nodes and the
+STORE meant for it, unless the reader's routing table already holds the
+holder (point 6). Ids cost nothing, and nothing binds one to
+an address; no rule of the lookup stops this while they do (Not in this
+ADR). Before `10122ef` the same peer denied the
 result for ever and stopped every later record of the republication. The
 quorum read of the Status List keeps its rounds, and with them the effect
 of silent made-up nodes of the Context, until the version of the list is
@@ -293,8 +353,16 @@ cut short where requests are slow and nodes gone: the publication is then
 `Degraded` and the owner publishes again later, and a read returns nothing.
 None of this has been measured yet (Open point A).
 
+With point 6 a lookup can send up to `alpha` − 1 more requests per id,
+only for ids named at several triples, which honest peers do not do; they
+count within the bound on requests.
+
 Each lookup cut short logs one warning, and an attacker can cause one per
 lookup.
+
+Point 6 changes the Rust API of the lookup, not the messages between
+nodes: the list of nodes a lookup keeps (`NodeHeap`) and the answers of a
+round (`find_round`) are keyed by the triple instead of the id.
 
 ## Open points
 
@@ -304,10 +372,23 @@ These are to be decided before the status becomes Accepted.
 in `experiments/` with its script, as the other campaigns are. Points 4 to
 6 are to be measured against `10122ef` on the testbed, at `k` = 20,
 `alpha` = 3 and at `k` = 25, `alpha` = 5, about 100 to 127 nodes, with
-nodes leaving and limited CPUs: the requests per lookup, its duration, the
-slowest honest lookups, and how often a publication is `Degraded`. An
-honest network must not do worse than with rounds, and the bounds must rest
-on measurements on devices like those this targets.
+nodes leaving and limited CPUs:
+
+- per lookup: the requests it sends, its duration, and the slowest honest
+  lookups (the 99th percentile);
+- per operation: the share of reads that find the record, how often a
+  publication is `Degraded`, and how many of its copies a reader can
+  actually read once the publication has returned;
+- per node: the most requests waiting for an answer at one time, with
+  several lookups running at once on the same node, as on a gateway that
+  reads for many devices. A request set aside still waits until it times
+  out, so these add up across lookups: the bound on requests holds per
+  lookup, not per node.
+
+An honest network must not do worse than with rounds, and the bounds must
+rest on measurements on devices like those this targets. A limit on the
+requests a node keeps waiting across all its lookups is a separate change,
+made only if these measurements call for one.
 
 ## Alternatives rejected
 
@@ -358,8 +439,9 @@ against them.
 - **Who may hold an id.** Made-up nodes that answer, and several attacker
   ids near a key, are a matter of admission: which nodes may join, which
   ids they get, and how a node proves its id when it answers, since
-  answers do not carry the id of the node that answers. That is a separate
-  ADR.
+  answers do not carry the id of the node that answers; with it, which of
+  the triples of one id a lookup of nodes keeps when several answer
+  (point 6). That is a separate ADR.
 - **Lookups over disjoint paths** ([S/KADEMLIA], section 4.4): the
   initiator splits the `k` closest nodes it knows among `d` lookups, and
   "each node is only used once during the whole lookup process". To be
@@ -371,7 +453,12 @@ against them.
   votes, without rounds, is to be decided with the version of the list,
   in the ADR on the Status List.
 - The outcome a publication reports (`Complete`, `Degraded`) and the copy
-  the owner keeps of its own record are a separate ADR.
+  the owner keeps of its own record are a separate ADR, and so is the
+  outcome a read reports: it returns nothing both when its lookup ended
+  without finding a record and when it was cut short (point 3), which the
+  lookup tells apart. A lookup that ended without finding a record does
+  not show that the DID has none: made-up nodes that answer, closer to
+  the key than the holders and naming only one another, end it so.
 
 ## Acceptance cases
 
@@ -394,21 +481,26 @@ republication, which use real nodes over loopback.
 | `alpha` answers in a row bring no closer node | The lookup asks every one of the `k` closest it has not asked |
 | No attacker: 300 nodes with Kademlia's routing tables, answering in 10 to 190 ms | A newcomer's lookup of nodes returns the `k` nodes of the network closest to the key, as with rounds |
 | The network check of an empty replica, with made-up claims and a known holder | Unchanged: the claims of made-up nodes do not use up the fetches before the holder |
-| A peer names a node without an address, another names it with its address | The node is asked at its address |
-| A peer names a node at an address that does not answer, another names it at its address, while the first request is still waiting | The node is asked at its address and counts as a node that answered |
-| One answer names the same id at several addresses | Only the first counts |
-| Peers name one id at more than `alpha` addresses that do not answer | It is asked at `alpha` of them, no more |
-| A request to an id at an address other than the one the routing table holds does not answer | The contact in the table counts no failure |
+| A peer names the holder without an IP address or a port, or at an address that does not parse; another names it at its triple | The holder is asked at its triple, the read finds its record, and a lookup of nodes returns it |
+| One answer names the same id at several triples | Only the first is asked |
+| A peer names the holder at a triple that does not answer, another names it at its own, while the first request is still waiting | The holder is asked at its triple and counts as a node that answered, at that triple |
+| A peer names the holder at a triple of its own and answers there under the holder's id with a forged record; an honest peer names the holder at its triple | The forged record is discarded and the read finds the holder's record |
+| Peers name one id at more than `alpha` triples that do not answer | It is asked at `alpha` of them, no more |
+| A peer names each of the `k` closest also at triples of its own, which answer under their ids | The lookup of nodes asks every one of the `k` closest ids and returns `k` distinct ids |
+| The routing table holds a node at a triple it knows is not responding; peers name the node at that triple and at another | It is asked at the other triple, not at that one |
+| The routing table holds the holder at its triple, not failing; a peer names the holder at a triple of its own and answers there first under its id | The holder's triple is asked first, and the lookup of nodes returns the holder at it |
+| A request to an id at a triple other than the one the routing table holds, in the bucket or among its replacements, does not answer | The contact counts no failure and stays where it is; a failure at its own triple still counts |
 
 ## References
 
 Checked on the sources on 2026-11-29; section 2.3 of [KADEMLIA] and the
-whole of [S/KADEMLIA] read again on 2026-12-02. Section numbers of
+whole of [S/KADEMLIA] read again on 2026-12-02, section 2.2 of [KADEMLIA]
+on 2026-12-04. Section numbers of
 [KADEMLIA] are those of the LNCS version below.
 
 - [KADEMLIA] P. Maymounkov, D. Mazières, "Kademlia: A Peer-to-peer
   Information System Based on the XOR Metric", IPTPS 2002, abstract and
-  sections 2.3 and 3.
+  sections 2.2, 2.3 and 3.
   https://pdos.csail.mit.edu/~petar/papers/maymounkov-kademlia-lncs.pdf
 - [S/KADEMLIA] I. Baumgart, S. Mies, "S/Kademlia: A practicable approach
   towards secure key-based routing", ICPADS 2007,
