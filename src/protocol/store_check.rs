@@ -600,6 +600,14 @@ mod tests {
         let (lost, _) = read_frame_of_kind(&peer, true).await;
         let (again, from) = read_frame_of_kind(&peer, true).await;
         assert_eq!(again.msg_id, lost.msg_id);
+        // Two takes while the request still waits, and no request sent
+        // between them: each sees it waiting, the second because the most
+        // waiting starts again from the requests waiting at the first.
+        for _ in 0..2 {
+            let taken = protocol.take_lookups().await;
+            assert_eq!((taken.most_waiting, taken.waiting), (1, 1));
+            assert!(taken.lookups.is_empty(), "{:?}", taken.lookups);
+        }
         send_raw(
             &peer,
             from,

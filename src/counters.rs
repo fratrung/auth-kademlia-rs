@@ -473,6 +473,11 @@ mod enabled {
                     dropped: 0,
                 }
             );
+            // Taken again with the same two requests waiting and none sent
+            // since: the most waiting starts again from those two, not from
+            // zero.
+            assert_eq!(counters.take_lookups(2).most_waiting, 2);
+            assert_eq!(counters.take_lookups(2).most_waiting, 2);
             counters.waiting(3);
             let taken = counters.take_lookups(0);
             assert_eq!((taken.most_waiting, taken.lookups.len()), (3, 0));
