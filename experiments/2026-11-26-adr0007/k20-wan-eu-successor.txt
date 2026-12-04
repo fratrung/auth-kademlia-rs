@@ -30,4 +30,4 @@ summary
   plain reads returning the forged record: 0/60
   attacker: 339 attacks, sent 1.1 ms (median) after seeing the request
   attacker's answers: Some(InvalidRecord) 339
-  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/restart-wan-eu-20261127-002649.json
+  details: testbed/.generated/restart-wan-eu-20261127-002649.json

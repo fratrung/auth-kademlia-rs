@@ -48,4 +48,4 @@ summary
   watchers that found it within 10000 ms: 120/120
   reads by every other node right after the publication: 5040/5040 found
   remote read time: median 15.8 ms, p95 44.6 ms, max 548.5 ms (n=4248)
-  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/publish-wan-eu-20261127-000201.json
+  details: testbed/.generated/publish-wan-eu-20261127-000201.json

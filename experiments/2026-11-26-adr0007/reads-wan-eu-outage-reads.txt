@@ -40,4 +40,4 @@ summary (copies of the current version on the replicas, owner left out)
       reads, owner offline: current 0, older 0, other 0, none 630, no reply 0 (of 630)
       reads, owner back: current 630, older 0, other 0, none 0, no reply 0 (of 630)
       reads, nodes joining with the owner offline: current 0, older 0, other 0, none 15, no reply 0 (of 15)
-  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/outage-wan-eu-20261127-020327.json
+  details: testbed/.generated/outage-wan-eu-20261127-020327.json

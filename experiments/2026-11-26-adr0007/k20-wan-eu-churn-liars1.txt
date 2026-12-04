@@ -128,4 +128,4 @@ summary
   samples below 13, the store quorum of ADR 0005: 0/120
   crashes: 59, of a replica 59
   republications: complete 9
-  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/churn-wan-eu-20261127-010353.json
+  details: testbed/.generated/churn-wan-eu-20261127-010353.json

@@ -32,4 +32,4 @@ summary
   plain reads returning the forged record: 0/60
   attacker: 57 attacks, sent 0.9 ms (median) after seeing the request
   attacker's answers: Some(InvalidRecord) 57
-  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/race-wan-atlantic-20261127-001640.json
+  details: testbed/.generated/race-wan-atlantic-20261127-001640.json

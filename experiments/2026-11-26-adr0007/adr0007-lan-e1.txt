@@ -28,4 +28,4 @@ summary
   watchers that found it within 10000 ms: 60/60
   reads by every other node right after the publication: 2520/2520 found
   remote read time: median 1.9 ms, p95 7.6 ms, max 17.8 ms (n=2123)
-  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/publish-lan-20261126-234617.json
+  details: testbed/.generated/publish-lan-20261126-234617.json

@@ -28,4 +28,4 @@ summary
   owner's publication: complete 20
   nodes holding a forged record: 0/180 (all nodes but the owner, every round)
   plain reads returning the forged record: 0/60
-  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/restart-wan-eu-20261127-001242.json
+  details: testbed/.generated/restart-wan-eu-20261127-001242.json

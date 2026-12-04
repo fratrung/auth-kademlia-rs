@@ -46,4 +46,4 @@ summary
     FindValue            0.25 KiB    3.0 datagrams
     FindValueHit        18.51 KiB   16.0 datagrams
     FindValueNodes       0.39 KiB    0.4 datagrams
-  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/publish-wan-eu-20261126-235447.json
+  details: testbed/.generated/publish-wan-eu-20261126-235447.json

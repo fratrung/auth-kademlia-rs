@@ -32,4 +32,4 @@ summary
   plain reads returning the forged record: 0/60
   attacker: 297 attacks, sent 1.6 ms (median) after seeing the request
   attacker's answers: InvalidRecord 19008
-  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/race-wan-eu-20261127-001934.json
+  details: testbed/.generated/race-wan-eu-20261127-001934.json

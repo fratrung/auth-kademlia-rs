@@ -34,4 +34,4 @@ summary
   replicas not restarted: current 378/378, older 0, other 0, none 0
   restarted replicas: current 20/20, older 0, other 0, none 0
   reads by every other node: current 2520/2520, older 0, other 0, none 0
-  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/update-wan-eu-20261127-021007.json
+  details: testbed/.generated/update-wan-eu-20261127-021007.json

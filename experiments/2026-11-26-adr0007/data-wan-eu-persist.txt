@@ -29,4 +29,4 @@ summary
   nodes holding a forged record: 0/2520 (all nodes but the owner, every round)
   plain reads returning the forged record: 0/60
   attacker's answers: InvalidRecord 370857, no answer 29378
-  details: /home/francesco/Desktop/auth-kademlia-rs/testbed/.generated/restart-wan-eu-20261127-020855.json
+  details: testbed/.generated/restart-wan-eu-20261127-020855.json
