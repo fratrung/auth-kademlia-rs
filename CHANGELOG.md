@@ -149,6 +149,12 @@ application.
 - Counters for the outcomes of the network check (`accepted`,
   `accepted_with_silence`, `superseded`) and for the claims of a higher
   position dropped because they were not shown (`unshown_claims`).
+- With the feature `counters`, `Server::take_lookups` returns each lookup the
+  node ended since the last call, with its kind, its end, whether it was cut
+  short, the requests it sent and its duration, and the most requests the
+  node had waiting for an answer at one time; each call starts both again.
+  The testbed reads it with `ctl NODE lookups` and `measure.py lookups`, and
+  `measure.py publish` leaves out the nodes that are not running.
 - Documentation: an integration guide, the evaluation in `EXPERIMENTS.md`
   with its raw data in `experiments/`, and new diagrams in `DESIGN.md`.
 

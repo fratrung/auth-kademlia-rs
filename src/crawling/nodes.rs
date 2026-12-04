@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::counters::{LookupEnd, LookupKind};
 use crate::node::Node;
 
 use super::without_rounds::{Event, Requests};
@@ -46,6 +47,8 @@ impl<P: SpiderProtocol + 'static> NodeSpiderCrawl<P> {
                 Event::Idle => break,
             }
         }
-        self.base.lookup_nodes()
+        let nodes = self.base.lookup_nodes();
+        self.base.report(LookupKind::Nodes, LookupEnd::Nodes);
+        nodes
     }
 }

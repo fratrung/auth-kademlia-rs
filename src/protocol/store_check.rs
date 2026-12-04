@@ -575,10 +575,12 @@ mod tests {
     }
 
     /// The counters of a STORE check: the question and its copy, sent to a
-    /// peer never measured, the lookup's single round, and how it ended.
+    /// peer never measured, the lookup's single round, and how it ended;
+    /// the lookup with its one request, and that request waiting.
     #[cfg(feature = "counters")]
     #[tokio::test]
     async fn counters_record_a_store_check_and_its_resend() {
+        use crate::counters::{LookupEnd, LookupKind};
         use crate::fragmentation::encode_fragments;
         use crate::protocol::messages::Frame;
 
@@ -625,6 +627,15 @@ mod tests {
         assert_eq!(counters.checks.rounds, vec![1, 0, 0, 0, 0]);
         assert_eq!(counters.checks.duration_ms.iter().sum::<u64>(), 1);
         assert_eq!(counters.checks.fetches, 0);
+
+        let taken = protocol.take_lookups().await;
+        assert_eq!((taken.most_waiting, taken.waiting), (1, 0));
+        assert_eq!(taken.lookups.len(), 1, "{:?}", taken.lookups);
+        let lookup = taken.lookups[0];
+        assert_eq!(
+            (lookup.kind, lookup.end, lookup.asked, lookup.cut_short),
+            (LookupKind::ValueWithDeadline, LookupEnd::NotFound, 1, false)
+        );
     }
 
     /// Answer every request that reaches `socket` with `answer`, until no

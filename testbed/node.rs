@@ -17,8 +17,8 @@
 //!
 //! Commands: `info`, `new`, `publish`, `update`, `republish`, `discard`,
 //! `forget`, `get <did>`, `watch <did> <ms>`, `push <did>`, `lie on|v0|list|off`,
-//! `stats`, `storage`, `routing`. A DID may be given as its suffix, without
-//! `did:iiot:`.
+//! `stats`, `counters`, `lookups`, `storage`, `routing`. A DID may be given as
+//! its suffix, without `did:iiot:`.
 //! Each answers with one JSON line. Times named `*_unix_ms` are wall-clock
 //! milliseconds: containers share the host clock, so they compare across
 //! nodes.
@@ -133,13 +133,14 @@ async fn handle(node: &Node, line: &str) -> Value {
         },
         "stats" => stats(node).await,
         "counters" => counters(node).await,
+        "lookups" => lookups(node).await,
         "storage" => storage(node).await,
         "routing" => routing(node).await,
         other => json!({
             "error": format!("unknown command '{other}'"),
             "commands": ["info", "new", "publish", "update", "republish", "discard", "forget",
                          "get <did>", "watch <did> <ms>", "push <did>", "lie on|v0|list|off", "stats",
-                         "counters",
+                         "counters", "lookups",
                          "storage", "routing"],
         }),
     }
@@ -505,6 +506,14 @@ async fn stats(node: &Node) -> Value {
 async fn counters(node: &Node) -> Value {
     let counters = node.server.read().await.counters();
     json!({ "name": node.name, "counters": counters })
+}
+
+/// The lookups the node ended and the most requests it had waiting at one
+/// time, since the last `lookups`, which this one starts again
+/// (`src/counters.rs`).
+async fn lookups(node: &Node) -> Value {
+    let lookups = node.server.read().await.take_lookups().await;
+    json!({ "name": node.name, "lookups": lookups })
 }
 
 async fn storage(node: &Node) -> Value {

@@ -67,13 +67,17 @@ class FakeTestbed:
     `k0` (the last count holds for later rounds); a node restarted holds
     `k1` at once, and has sent `list_keys` `ListKeys` since it started.
     The rotation ends with `rotation`, `complete` or a rejection, which
-    leaves it pending."""
+    leaves it pending. The nodes in `stopped` are not running."""
 
-    def __init__(self, holders=(3,), list_keys=0, rotation="complete"):
+    def __init__(self, holders=(3,), list_keys=0, rotation="complete", stopped=()):
         self.holders = list(holders)
         self.list_keys = list_keys
         self.rotation = rotation
+        self.stopped = set(stopped)
         self.round = -1
+
+    def live_nodes(self, nodes):
+        return [node for node in nodes if node not in self.stopped]
 
     def ctl(self, node, *command, check=True):
         if command[0] == "new":
@@ -111,6 +115,7 @@ class FakeTestbed:
             mock.patch.object(measure, "record_key", return_value="k1"),
             mock.patch.object(measure, "GENERATED", Path(out)),
             mock.patch.object(measure, "all_counters", return_value={}),
+            mock.patch.object(measure, "live_nodes", side_effect=self.live_nodes),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             command(args)
@@ -368,6 +373,95 @@ class LookupMeasurements(unittest.TestCase):
         self.assertEqual([r["outcome"] for r in result["reads"]], ["found", "found", "error"])
         self.assertEqual(result["counters"]["sent"]["Store"]["datagrams"], 2)
         self.assertIn("observed remote reads: {'found': 2}", output.getvalue())
+
+
+    def test_publish_leaves_out_nodes_that_are_not_running(self):
+        testbed = FakeTestbed(stopped=("node-4", "node-7"))
+        asked = []
+        original_ctl = testbed.ctl
+
+        def ctl(node, *command, check=True):
+            asked.append(node)
+            return original_ctl(node, *command, check=check)
+
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(testbed, "ctl", side_effect=ctl):
+            result = testbed.run(out, measure.cmd_publish, publish_args(verify_copies=True), "publish")
+        self.assertEqual(result["absent"], ["node-4", "node-7"])
+        self.assertNotIn("node-4", asked)
+        self.assertNotIn("node-7", asked)
+        (round_,) = result["rounds"]
+        self.assertEqual(len(round_["read_samples"]), CONFIG["nodes"] - 3)
+        self.assertEqual(len(round_["copy_samples"]), CONFIG["nodes"] - 3)
+
+
+def lookup(kind, end, asked, us, cut_short=False):
+    return {"kind": kind, "end": end, "cut_short": cut_short, "asked": asked, "us": us}
+
+
+class Lookups(unittest.TestCase):
+    """`lookups` takes every running node's log of lookups and its most
+    requests waiting, and sums them up by kind."""
+
+    LOGS = {
+        "node-1": {"most_waiting": 7, "waiting": 0, "dropped": 0,
+                   "lookups": [lookup("nodes", "nodes", 30, 120_000),
+                               lookup("value", "found", 4, 20_000)]},
+        "node-2": {"most_waiting": 40, "waiting": 2, "dropped": 3,
+                   "lookups": [lookup("value", "incomplete", 184, 10_000_000, cut_short=True),
+                               lookup("value", "found", 6, 30_000)]},
+        "node-3": None,
+    }
+
+    def test_the_summary_is_by_kind_with_the_busiest_node(self):
+        result = measure.lookup_summary(self.LOGS)
+        self.assertEqual(sorted(result["kinds"]), ["nodes", "value"])
+        value = result["kinds"]["value"]
+        self.assertEqual(value["lookups"], 3)
+        self.assertEqual(value["ends"], {"found": 2, "incomplete": 1})
+        self.assertEqual(value["cut_short"], 1)
+        self.assertEqual((value["asked"]["median"], value["asked"]["max"]), (6, 184))
+        self.assertEqual((value["ms"]["median"], value["ms"]["p99"]), (30.0, 10_000.0))
+        self.assertEqual((result["most_waiting"]["max"], result["busiest_node"]), (40, "node-2"))
+        self.assertEqual((result["dropped"], result["unread"]), (3, ["node-3"]))
+
+    def run_lookups(self, out, discard):
+        calls = []
+
+        def ctl(node, *command, check=True):
+            calls.append((node, command))
+            return {"lookups": self.LOGS[node]} if self.LOGS.get(node) else None
+
+        with (
+            mock.patch.object(measure, "load_config", return_value=CONFIG | {"nodes": 4, "alpha": 3}),
+            mock.patch.object(measure, "live_nodes", return_value=["node-1", "node-2", "node-3"]),
+            mock.patch.object(measure, "ctl", side_effect=ctl),
+            mock.patch.object(measure, "GENERATED", Path(out)),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            try:
+                measure.cmd_lookups(argparse.Namespace(discard=discard))
+            except SystemExit:
+                pass
+        return sorted(calls), output.getvalue()
+
+    def test_lookups_asks_every_running_node_and_writes_their_logs(self):
+        with tempfile.TemporaryDirectory() as out:
+            calls, output = self.run_lookups(out, discard=False)
+            (written,) = Path(out).glob("lookups-*.json")
+            result = json.loads(written.read_text())
+        self.assertEqual(calls, [(f"node-{i}", ("lookups",)) for i in (1, 2, 3)])
+        self.assertEqual(result["absent"], ["node-4"])
+        self.assertEqual(result["logs"]["node-2"]["most_waiting"], 40)
+        self.assertEqual(result["summary"]["unread"], ["node-3"])
+        self.assertIn("max 40 (node-2)", output)
+
+    def test_discard_writes_nothing_and_names_the_nodes_not_read(self):
+        with tempfile.TemporaryDirectory() as out:
+            calls, output = self.run_lookups(out, discard=True)
+            self.assertEqual(list(Path(out).glob("*.json")), [])
+        self.assertEqual(len(calls), 3)
+        self.assertIn("unread: node-3", output)
 
 
 if __name__ == "__main__":

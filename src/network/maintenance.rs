@@ -111,6 +111,17 @@ impl Server {
         self.protocol.as_ref().map(|protocol| protocol.counters())
     }
 
+    /// The lookups this node ended and the most requests it had waiting at
+    /// one time since the last take, which this one starts again (feature
+    /// `counters`), or `None` before `listen`. See `src/counters.rs`.
+    #[cfg(feature = "counters")]
+    pub async fn take_lookups(&self) -> Option<crate::counters::LookupLog> {
+        match &self.protocol {
+            Some(protocol) => Some(protocol.take_lookups().await),
+            None => None,
+        }
+    }
+
     /// Testbed only: make this node lie in `FindHash`, or stop
     /// (`KademliaProtocol::set_lying`). False when it is not listening.
     #[cfg(feature = "testbed")]

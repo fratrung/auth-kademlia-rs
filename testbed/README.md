@@ -166,6 +166,8 @@ default; Y.1541 bounds delay variation at 50 ms for classes 0 and 1.
 | `ctl NODE lie on` / `lie v0` / `lie list` / `lie off` | Answer every `FindHash` with a made-up position far ahead, or with position 0 under a made-up hash, neither of which it can show; or answer `ListKeys` with the keys it holds far ahead under made-up hashes, then made-up keys page after page; or stop (testbed builds only) |
 | `ctl NODE get DID` | Read a DID; `get TARGET --from NODE` also takes a node name |
 | `ctl NODE storage` | Records this node holds, with their signing key |
+| `ctl NODE counters` | What this node sent since it started (`src/counters.rs`) |
+| `ctl NODE lookups` | The lookups this node ended since the last `lookups`, and the most requests it had waiting at one time; then starts both again |
 | `ctl NODE routing` | This node's closest contacts |
 | `netem NODE` | Change one node's emulation live: `--profile`, `--delay`, `--jitter`, `--loss` |
 | `rtt A B` | Ping from A to B |
@@ -377,6 +379,8 @@ testbed/measure.py publish --rounds 100 --watchers 0 --verify-copies
 testbed/measure.py gateway testbed/.generated/publish-lan-TIMESTAMP.json --node node-2 --parallel 16
 ```
 
+`publish` leaves out the nodes whose containers are not running, killed or
+stopped, and names them; the owner must be running.
 `--verify-copies` samples the local storage of each other node as soon as the
 driver receives the publish reply. It matches the DID, position and signing
 key fingerprint and records the start and end of each sample relative to that
@@ -390,7 +394,25 @@ the sample count. It starts groups of up to `--parallel` GET commands inside
 the gateway container. With `--counters`, the report includes the gateway's traffic delta
 for the batch. The delta counts datagrams, including resends and background
 traffic in the window. It measures aggregate traffic for the batch. The
-number of RPCs pending at one time requires a separate measurement.
+number of requests pending at one time is measured by `lookups`.
+
+```
+testbed/measure.py lookups --discard
+testbed/measure.py publish --rounds 100 --watchers 0 --verify-copies
+testbed/measure.py lookups
+```
+
+`lookups` takes from every running node (`ctl <node> lookups`) the lookups
+it ended since the last take and the most requests it had waiting for an
+answer at one time, lookups or not, then starts both again: `--discard`
+only starts them, before a step. It prints, by kind of lookup (`nodes`, a
+read of a DID as `value`, the check of an empty replica and the repair as
+`value_with_deadline`), how they ended, how many were cut short, the
+requests each sent (the resends of a request count as that request) and
+its duration, with median, 95th and 99th percentiles and maximum; and the
+most requests waiting per node, with the busiest node. A node keeps at
+most 16,384 lookups between two takes and counts the others (`dropped`).
+The quorum read of the Status List is not recorded.
 
 ```
 testbed/measure.py publish --rounds 20 --watchers 0 --counters

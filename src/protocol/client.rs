@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
+use crate::counters::Lookup;
 use crate::crawling::{FindPayload, Held, RawResponse, SpiderProtocol};
 use crate::node::Node;
 use crate::protocol::messages::{Frame, KeyEntry, RpcMessage, StoreStatus, RECORD_HASH_LEN};
@@ -85,6 +86,10 @@ impl SpiderProtocol for KademliaProtocol {
         peer.socket_addr().map_or(INITIAL_RESEND_AFTER, |addr| {
             self.round_trips.resend_after(addr)
         })
+    }
+
+    fn lookup_ended(&self, lookup: Lookup) {
+        self.counters.lookup(lookup);
     }
 }
 

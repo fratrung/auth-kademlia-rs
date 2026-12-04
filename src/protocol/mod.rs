@@ -243,6 +243,16 @@ impl KademliaProtocol {
         self.counters.snapshot()
     }
 
+    /// The lookups this node ended and the most requests it had waiting at
+    /// one time, since the last take, which this one starts again (feature
+    /// `counters`). Taken under the lock of the requests waiting, which
+    /// every new request takes to enter them.
+    #[cfg(feature = "counters")]
+    pub async fn take_lookups(&self) -> crate::counters::LookupLog {
+        let pending = self.pending.lock().await;
+        self.counters.take_lookups(pending.len())
+    }
+
     /// Testbed and the crate's own tests only: this node never asks its
     /// neighbours for its records, as before the synchronization at start,
     /// so that a replica restarted empty stays empty until a STORE reaches

@@ -11,6 +11,7 @@ use std::time::Duration;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
+use crate::counters::{LookupEnd, LookupKind};
 use crate::node::Node;
 
 use super::without_rounds::{Answered, Event, Requests};
@@ -138,13 +139,24 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
         A: Fn(Node, Vec<u8>) -> Fut,
         Fut: std::future::Future<Output = Option<Vec<u8>>>,
     {
+        let kind = match deadline {
+            Some(_) => LookupKind::ValueWithDeadline,
+            None => LookupKind::Value,
+        };
         let own = self.base.deadline();
         let deadline = deadline.map_or(own, |deadline| deadline.min(own));
-        if self.base.in_rounds {
+        let search = if self.base.in_rounds {
             self.search_in_rounds(deadline, rpc, accept).await
         } else {
             self.search_without_rounds(deadline, rpc, accept).await
-        }
+        };
+        let end = match search {
+            ValueSearch::Found(_) => LookupEnd::Found,
+            ValueSearch::NotFound => LookupEnd::NotFound,
+            ValueSearch::Incomplete => LookupEnd::Incomplete,
+        };
+        self.base.report(kind, end);
+        search
     }
 
     async fn search_without_rounds<R, RFut, A, Fut>(
@@ -272,5 +284,79 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
         } else {
             ValueSearch::NotFound
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use crate::counters::{Lookup, LookupEnd, LookupKind};
+    use crate::crawling::test_support::*;
+    use crate::crawling::{NodeSpiderCrawl, SpiderProtocol, ValueSearch, ValueSpiderCrawl};
+    use crate::node::Node;
+    use crate::utils::ID_LEN;
+
+    /// Each lookup tells the protocol what it was, how it ended, the
+    /// requests it sent and how long it took: a lookup of nodes, a read
+    /// and a lookup within a deadline of its caller.
+    #[test]
+    fn each_lookup_reports_its_kind_end_requests_and_duration() {
+        paused_runtime().block_on(async {
+            let (near, far, silent) = (at(1, 1), at(2, 2), at(3, 3));
+            let answering = |value: Option<Vec<u8>>| Peer {
+                delay: Duration::from_millis(100),
+                knows: vec![near.clone(), far.clone(), silent.clone()],
+                value,
+            };
+            let network = Network::new(
+                20,
+                [
+                    (near.clone(), answering(Some(b"record".to_vec()))),
+                    (far.clone(), answering(None)),
+                ],
+            );
+            let key = Node::from_id([0; ID_LEN]);
+            let peers = vec![far.clone()];
+
+            NodeSpiderCrawl::new(Arc::clone(&network), key.clone(), peers.clone(), 20, 3)
+                .find_lookup_nodes()
+                .await;
+            let found =
+                ValueSpiderCrawl::new(Arc::clone(&network), key.clone(), peers.clone(), 20, 3)
+                    .find_first_valid(|value| async move { Some(value) })
+                    .await;
+            assert_eq!(found, Some(b"record".to_vec()));
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(150);
+            let search = ValueSpiderCrawl::new(Arc::clone(&network), key, peers, 20, 3)
+                .search(
+                    Some(deadline),
+                    |protocol, peer, target| protocol.call_find_value(peer, target),
+                    |_, _| async { None },
+                )
+                .await;
+            assert_eq!(search, ValueSearch::Incomplete);
+
+            let lookup = |kind, end, asked, ms: u64| Lookup {
+                kind,
+                end,
+                cut_short: false,
+                asked,
+                us: ms * 1000,
+            };
+            assert_eq!(
+                *network.ended.lock().unwrap(),
+                vec![
+                    // `far`, then `near` and `silent`, which fails after the
+                    // request timeout.
+                    lookup(LookupKind::Nodes, LookupEnd::Nodes, 3, 2600),
+                    // `far`, then `near` holds the record.
+                    lookup(LookupKind::Value, LookupEnd::Found, 3, 200),
+                    // `far`, then the deadline comes before any other answer.
+                    lookup(LookupKind::ValueWithDeadline, LookupEnd::Incomplete, 3, 150),
+                ]
+            );
+        });
     }
 }

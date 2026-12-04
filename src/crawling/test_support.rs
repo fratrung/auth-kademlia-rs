@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use crate::counters::Lookup;
 use crate::crawling::{FindPayload, Held, RawResponse, SpiderProtocol};
 use crate::node::Node;
 use crate::utils::ID_LEN;
@@ -55,13 +56,14 @@ pub(super) struct Peer {
 /// to any other triple it never answers, and fails at `REQUEST_TIMEOUT`, as
 /// a node made up at an address where nobody listens. The reader's routing
 /// table holds the triples in `table`. It notes each triple asked, with
-/// the time of the request.
+/// the time of the request, and each lookup that ended.
 #[derive(Default)]
 pub(super) struct Network {
     pub(super) peers: HashMap<Node, Peer>,
     table: HashMap<Node, Held>,
     ksize: usize,
     pub(super) asked: Mutex<Vec<(Node, Instant)>>,
+    pub(super) ended: Mutex<Vec<Lookup>>,
 }
 
 impl Network {
@@ -80,6 +82,7 @@ impl Network {
             table: table.into_iter().collect(),
             ksize,
             asked: Mutex::new(vec![]),
+            ended: Mutex::new(vec![]),
         })
     }
 
@@ -150,6 +153,10 @@ impl SpiderProtocol for Network {
             .iter()
             .filter_map(|node| Some((node.clone(), *self.table.get(node)?)))
             .collect()
+    }
+
+    fn lookup_ended(&self, lookup: Lookup) {
+        self.ended.lock().unwrap().push(lookup);
     }
 }
 

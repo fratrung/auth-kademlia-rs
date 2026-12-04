@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 454 tests
-cargo test --features counters       # 458: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 462: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 455 tests
+cargo test --features counters       # 460: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 464: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -595,7 +595,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 329 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 3 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 330 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.
@@ -715,7 +715,12 @@ of empty replicas by outcome, and lookup rounds and fetches with their
 duration. `Server::counters` returns a `CounterSnapshot`; counters only grow,
 so a measurement is the difference of two snapshots. Keep `MESSAGE_TYPES` in
 step with `rpc_message_name` when adding a message type
-(`every_message_type_is_counted`).
+(`every_message_type_is_counted`). Apart from them, `Server::take_lookups`
+returns each lookup ended since the last take (kind, end, cut short,
+requests sent, duration; reported by the lookup through
+`SpiderProtocol::lookup_ended`) and the most requests waiting at one time
+(the size of `PendingMap`), then starts both again, the second from the
+requests waiting then.
 
 ### Resilience / attack test (`resilience/docker-compose.yaml`)
 ```

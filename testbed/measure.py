@@ -9,6 +9,8 @@ Built on testbed.py: start a network with it first.
     testbed/measure.py publish --rounds 20 --watchers 0 --counters   # and what the nodes sent
     testbed/measure.py publish --rounds 20 --watchers 0 --verify-copies
     testbed/measure.py gateway testbed/.generated/publish-lan-TIMESTAMP.json --node node-2 --parallel 16
+    testbed/measure.py lookups --discard      # every node's log of lookups starts again
+    testbed/measure.py lookups                # the lookups since, and the most requests waiting per node
     testbed/measure.py update --rounds 20     # rotation time, and which replicas hold the new version
     testbed/measure.py update --rounds 20 --rotations 2 --restart 1  # a replica restarted before the second
     testbed/measure.py update --rounds 20 --restart 1 --liars 1      # one replica lies in FindHash
@@ -49,6 +51,25 @@ def summary(values):
     p99 = ordered[math.ceil(0.99 * len(ordered)) - 1]
     return (f"median {statistics.median(ordered):.1f} ms, p95 {p95:.1f} ms, "
             f"p99 {p99:.1f} ms, max {ordered[-1]:.1f} ms (n={len(ordered)})")
+
+
+def ranked(values):
+    """Median, 95th and 99th percentiles and maximum of a list of numbers,
+    the percentiles by the nearest rank, as in summary."""
+    if not values:
+        return {"n": 0}
+    ordered = sorted(values)
+    return {"n": len(ordered), "median": statistics.median(ordered),
+            "p95": ordered[math.ceil(0.95 * len(ordered)) - 1],
+            "p99": ordered[math.ceil(0.99 * len(ordered)) - 1], "max": ordered[-1]}
+
+
+def live_nodes(nodes):
+    """Those of `nodes` whose containers are running: a node killed or
+    stopped is left out."""
+    result = run(["docker", "ps", "--format", "{{.Names}}"], capture=True, check=False)
+    running = set(result.stdout.split())
+    return [node for node in nodes if container(node) in running]
 
 
 # Upper bounds of the check duration buckets, as in src/counters.rs.
@@ -248,13 +269,20 @@ def cmd_publish(args):
     a loop; the owner publishes it; then every other node reads it once."""
     config = load_config()
     check_node(args.owner, config)
-    nodes = [f"node-{i}" for i in range(1, config["nodes"] + 1)]
+    every = [f"node-{i}" for i in range(1, config["nodes"] + 1)]
+    nodes = live_nodes(every)
+    absent = [n for n in every if n not in nodes]
+    if args.owner in absent:
+        fail(f"the owner {args.owner} is not running")
     others = [n for n in nodes if n != args.owner]
     rounds = []
     print(
         f"publish: {args.rounds} rounds, owner {args.owner}, {config['nodes']} nodes, k={config['k']}, "
         f"profile {config['profile']}, image {config.get('image', IMAGE)}{node_setup(config)}"
     )
+    if absent:
+        print(f"not running, left out of the copies, the reads and the counters: {len(absent)} nodes "
+              f"({', '.join(absent)})")
     print(f"{'round':>5}  {'outcome':<10} {'publish':>9}  {'first read':>10}  {'reads after':>11}")
     if args.counters and args.watchers:
         print("note: the watchers' reads are counted too; --watchers 0 counts the publication alone")
@@ -334,8 +362,8 @@ def cmd_publish(args):
     print_read_counters(rounds)
     GENERATED.mkdir(exist_ok=True)
     out = GENERATED / f"publish-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds},
-                              indent=2) + "\n")
+    out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "absent": absent,
+                               "rounds": rounds}, indent=2) + "\n")
     print(f"  details: {shown(out)}")
 
 
@@ -409,6 +437,77 @@ def cmd_gateway(args):
     GENERATED.mkdir(exist_ok=True)
     out = GENERATED / f"gateway-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps(result, indent=2) + "\n")
+    print(f"  details: {shown(out)}")
+
+
+def lookup_summary(logs):
+    """What the lookups of every node did, by kind: how they ended, how many
+    were cut short, the requests each sent and how long each took; and the
+    most requests a node had waiting at one time. `logs` maps each node to
+    its log (`ctl <node> lookups`), or to None when it was not read."""
+    lookups = [lookup for log in logs.values() if log for lookup in log["lookups"]]
+    kinds = {}
+    for kind in sorted({lookup["kind"] for lookup in lookups}):
+        these = [lookup for lookup in lookups if lookup["kind"] == kind]
+        kinds[kind] = {
+            "lookups": len(these),
+            "ends": dict(Counter(lookup["end"] for lookup in these)),
+            "cut_short": sum(lookup["cut_short"] for lookup in these),
+            "asked": ranked([lookup["asked"] for lookup in these]),
+            "ms": ranked([lookup["us"] / 1000 for lookup in these]),
+        }
+    read = {node: log for node, log in logs.items() if log}
+    waiting = {node: log["most_waiting"] for node, log in read.items()}
+    busiest = max(waiting, key=waiting.get) if waiting else None
+    return {
+        "kinds": kinds,
+        "most_waiting": ranked(list(waiting.values())),
+        "busiest_node": busiest,
+        "dropped": sum(log["dropped"] for log in read.values()),
+        "unread": sorted(node for node, log in logs.items() if not log),
+    }
+
+
+def cmd_lookups(args):
+    """Take every running node's log of lookups and its most requests
+    waiting, which starts both again: with --discard, only to start them."""
+    config = load_config()
+    every = [f"node-{i}" for i in range(1, config["nodes"] + 1)]
+    nodes = live_nodes(every)
+    absent = [n for n in every if n not in nodes]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
+        replies = pool.map(lambda n: (ctl(n, "lookups", check=False) or {}).get("lookups"), nodes)
+        logs = dict(zip(nodes, replies))
+    unread = sorted(node for node, log in logs.items() if not log)
+    if args.discard:
+        print(f"lookups: started again on {len(nodes) - len(unread)} nodes"
+              + (f", unread: {', '.join(unread)}" if unread else "")
+              + (f"; not running: {len(absent)}" if absent else ""))
+        if unread:
+            fail("some nodes did not start their log of lookups again")
+        return
+    result = lookup_summary(logs)
+    print(f"lookups on {len(nodes) - len(unread)} nodes, profile {config['profile']}, k={config['k']}, "
+          f"alpha={config.get('alpha')}" + (f"; not running: {len(absent)}" if absent else ""))
+    for kind, seen in result["kinds"].items():
+        asked, ms = seen["asked"], seen["ms"]
+        print(f"  {kind}: {seen['lookups']} lookups, ends {seen['ends']}, cut short {seen['cut_short']}")
+        print(f"    requests: median {asked['median']}, p95 {asked['p95']}, p99 {asked['p99']}, "
+              f"max {asked['max']}")
+        print(f"    duration: median {ms['median']:.1f} ms, p95 {ms['p95']:.1f} ms, p99 {ms['p99']:.1f} ms, "
+              f"max {ms['max']:.1f} ms")
+    waiting = result["most_waiting"]
+    if waiting["n"]:
+        print(f"  most requests waiting at one time, per node: median {waiting['median']}, "
+              f"p99 {waiting['p99']}, max {waiting['max']} ({result['busiest_node']})")
+    if result["dropped"]:
+        print(f"  lookups not kept, a log being full: {result['dropped']}")
+    if unread:
+        print(f"  unread: {', '.join(unread)}")
+    GENERATED.mkdir(exist_ok=True)
+    out = GENERATED / f"lookups-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    out.write_text(json.dumps({"config": config, "absent": absent, "summary": result, "logs": logs},
+                              indent=2) + "\n")
     print(f"  details: {shown(out)}")
 
 
@@ -1047,6 +1146,9 @@ def main():
     gw.add_argument("--parallel", type=int, default=16, help="maximum number of simultaneous GET commands")
     gw.add_argument("--counters", action="store_true", help="sample the gateway's traffic counters before and after the reads")
     gw.set_defaults(func=cmd_gateway)
+    lk = sub.add_parser("lookups", help="every node's lookups and most requests waiting, since the last take")
+    lk.add_argument("--discard", action="store_true", help="only start every node's log again")
+    lk.set_defaults(func=cmd_lookups)
     up = sub.add_parser("update", help="rotation time, and which replicas hold the new version")
     up.add_argument("--owner", default="node-1")
     up.add_argument("--rounds", type=int, default=20)

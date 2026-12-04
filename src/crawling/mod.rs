@@ -40,6 +40,7 @@ use tokio::time::Instant;
 
 use primitive_types::U256;
 
+use crate::counters::{Lookup, LookupEnd, LookupKind};
 use crate::node::{Node, NodeHeap};
 use crate::retransmit::INITIAL_RESEND_AFTER;
 use crate::utils::ID_LEN;
@@ -146,6 +147,8 @@ pub trait SpiderProtocol: Send + Sync {
     fn set_aside_after(&self, _peer: &Node) -> Duration {
         INITIAL_RESEND_AFTER
     }
+    /// A lookup ended: for measurements (`src/counters.rs`).
+    fn lookup_ended(&self, _lookup: Lookup) {}
 }
 
 /// What the routing table knows of a triple it holds for an id.
@@ -260,5 +263,17 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
             max_asked: max_requests(ksize, alpha),
             cut_short: false,
         }
+    }
+
+    /// Tell the protocol that this lookup ended, and how
+    /// (`SpiderProtocol::lookup_ended`).
+    fn report(&self, kind: LookupKind, end: LookupEnd) {
+        self.protocol.lookup_ended(Lookup {
+            kind,
+            end,
+            cut_short: self.cut_short,
+            asked: self.asked,
+            us: u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX),
+        });
     }
 }

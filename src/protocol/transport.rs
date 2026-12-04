@@ -229,6 +229,7 @@ impl KademliaProtocol {
                     received: Arc::clone(&received),
                 },
             );
+            self.counters.waiting(pending.len());
             msg_id
         };
         let _guard = PendingGuard {
