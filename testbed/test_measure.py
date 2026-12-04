@@ -19,6 +19,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the repository
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import control  # noqa: E402
 import measure  # noqa: E402
 import testbed  # noqa: E402
 
@@ -28,7 +29,8 @@ DID = "did:iiot:" + base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("
 
 def publish_args(**changes):
     args = {"owner": "node-1", "rounds": 1, "watchers": 0, "watch_ms": 10,
-            "lead": 0, "counters": False, "settle": 0, "verify_copies": False}
+            "lead": 0, "counters": False, "settle": 0, "verify_copies": False,
+            "persistent_control": False}
     return argparse.Namespace(**(args | changes))
 
 
@@ -305,6 +307,45 @@ class Provenance(unittest.TestCase):
 
 
 class LookupMeasurements(unittest.TestCase):
+    def test_persistent_publish_reuses_each_stream_and_checks_copies_each_round(self):
+        testbed = FakeTestbed(stopped=("node-10",))
+        original_ctl = testbed.ctl
+        opened = {}
+        stages = []
+
+        def open_channel(node, timeout):
+            self.assertNotIn(node, opened)
+            channel = opened[node] = mock.Mock()
+
+            def call(*command, check=True):
+                stages.append((node, command[0]))
+                if command == ("info",):
+                    return {"name": node}
+                if command[0] == "storage":
+                    self.assertEqual(command, ("storage", DID))
+                return original_ctl(node, *command, check=check)
+
+            channel.call.side_effect = call
+            return channel
+
+        with (
+            tempfile.TemporaryDirectory() as out,
+            mock.patch.object(control, "ControlChannel", side_effect=open_channel),
+            mock.patch.object(testbed, "ctl", side_effect=AssertionError("one-shot control used")),
+        ):
+            result = testbed.run(out, measure.cmd_publish,
+                                 publish_args(rounds=2, verify_copies=True, persistent_control=True), "publish")
+        self.assertEqual(set(opened), {f"node-{i}" for i in range(1, 10)})
+        for channel in opened.values():
+            channel.close.assert_called_once()
+        self.assertEqual([stage for _, stage in stages[:9]], ["info"] * 9)
+        phase = ["new", "publish"] + ["storage"] * 8 + ["get"] * 8
+        self.assertEqual([stage for _, stage in stages[9:]], phase * 2)
+        self.assertEqual(result["absent"], ["node-10"])
+        for round_ in result["rounds"]:
+            self.assertEqual(len(round_["copy_samples"]), 8)
+            self.assertEqual(round_["reads_found"], 8)
+
     def test_copy_samples_and_read_outcomes_are_independent(self):
         testbed = FakeTestbed()
         original_ctl = testbed.ctl
@@ -392,6 +433,34 @@ class LookupMeasurements(unittest.TestCase):
         (round_,) = result["rounds"]
         self.assertEqual(len(round_["read_samples"]), CONFIG["nodes"] - 3)
         self.assertEqual(len(round_["copy_samples"]), CONFIG["nodes"] - 3)
+
+
+class PersistentControl(unittest.TestCase):
+    def test_one_process_serves_multiple_commands_and_eof_stops_the_stream(self):
+        program = """
+import json, sys
+for line in sys.stdin:
+    command = line.strip()
+    if command == "drop":
+        break
+    print(json.dumps({"reply": command, "padding": "x" * 80_000}), flush=True)
+"""
+        popen = subprocess.Popen
+
+        def start(_command, **kwargs):
+            return popen([sys.executable, "-c", program], **kwargs)
+
+        with mock.patch.object(control.subprocess, "Popen", side_effect=start) as started:
+            channel = control.ControlChannel("node-1", timeout=5)
+            try:
+                self.assertEqual(channel.call("info")["reply"], "info")
+                self.assertEqual(channel.call("get", DID)["reply"], f"get {DID}")
+                self.assertIsNone(channel.call("drop", check=False))
+                self.assertIsNone(channel.call("info", check=False))
+            finally:
+                channel.close()
+        started.assert_called_once()
+        self.assertEqual(started.call_args.args[0][:4], ["docker", "exec", "-i", "tb-node-1"])
 
 
 def lookup(kind, end, asked, us, cut_short=False):

@@ -8,6 +8,7 @@ Built on testbed.py: start a network with it first.
     testbed/measure.py publish --rounds 20    # publication time and availability
     testbed/measure.py publish --rounds 20 --watchers 0 --counters   # and what the nodes sent
     testbed/measure.py publish --rounds 20 --watchers 0 --verify-copies
+    testbed/measure.py publish --rounds 100 --watchers 0 --verify-copies --persistent-control
     testbed/measure.py gateway testbed/.generated/publish-lan-TIMESTAMP.json --node node-2 --parallel 16
     testbed/measure.py lookups --discard      # every node's log of lookups starts again
     testbed/measure.py lookups                # the lookups since, and the most requests waiting per node
@@ -32,6 +33,7 @@ import statistics
 import sys
 import time
 from collections import Counter
+from contextlib import ExitStack
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # no __pycache__ inside the repository
@@ -40,6 +42,7 @@ from testbed import (  # noqa: E402
     GENERATED, IMAGE, check_node, container, ctl, fail, load_config, node_setup, run, shown,
 )
 from attack import keys_of, record_key, wait_answering  # noqa: E402
+from control import persistent_channels  # noqa: E402
 
 
 def summary(values):
@@ -76,9 +79,10 @@ def live_nodes(nodes):
 CHECK_DURATION_BOUNDS_MS = [10, 25, 50, 100, 200, 500, 1000, 2000]
 
 
-def all_counters(pool, nodes):
+def all_counters(pool, nodes, *, control=None):
     """Counters of every node (`ctl <node> counters`), by node."""
-    replies = pool.map(lambda n: (ctl(n, "counters", check=False) or {}).get("counters"), nodes)
+    control = ctl if control is None else control
+    replies = pool.map(lambda n: (control(n, "counters", check=False) or {}).get("counters"), nodes)
     return dict(zip(nodes, replies))
 
 
@@ -242,26 +246,48 @@ def read_sample(node, did, reply):
             "local_copy": reply.get("local_copy"), "record": reply.get("record")}
 
 
-def sample_copies(pool, nodes, did, expected, returned_at):
+def copy_outcome(reply, did, expected):
+    """What a node's storage (`ctl <node> storage`) holds for `did`: the
+    record expected (`match`), another record of the DID (`different`),
+    none (`empty`), or `error` when the command failed."""
+    reply = reply or {}
+    if not isinstance(reply.get("records"), list):
+        return "error"
+    records = [entry["record"] for entry in reply["records"] if entry["record"].get("did") == did]
+    if not records:
+        return "empty"
+    if any(record.get("seq") == expected["seq"] and record.get("signing_key") == expected["signing_key"]
+           for record in records):
+        return "match"
+    return "different"
+
+
+def after_reply_times(started, finished, returned_at):
+    return {"started_after_reply_ms": round(1000 * (started - returned_at), 3),
+            "finished_after_reply_ms": round(1000 * (finished - returned_at), 3)}
+
+
+def copy_sample(node, outcome, started, finished, returned_at):
+    return {"node": node, "outcome": outcome, **after_reply_times(started, finished, returned_at)}
+
+
+def sample_copies(pool, nodes, did, expected, returned_at, *, control, targeted):
     """Sample each replica's local storage after the publish reply reaches this driver."""
+    command = ("storage", did) if targeted else ("storage",)
+
     def sample(node):
         started = time.monotonic()
-        reply = ctl(node, "storage", check=False) or {}
-        finished = time.monotonic()
-        outcome = "error"
-        if isinstance(reply.get("records"), list):
-            records = [entry["record"] for entry in reply["records"] if entry["record"].get("did") == did]
-            outcome = "empty"
-            if records:
-                outcome = "different"
-                if any(record.get("seq") == expected["seq"] and record.get("signing_key") == expected["signing_key"]
-                       for record in records):
-                    outcome = "match"
-        return {"node": node, "outcome": outcome,
-                "started_after_reply_ms": round(1000 * (started - returned_at), 3),
-                "finished_after_reply_ms": round(1000 * (finished - returned_at), 3)}
+        reply = control(node, *command, check=False)
+        return copy_sample(node, copy_outcome(reply, did, expected), started, time.monotonic(), returned_at)
 
     return list(pool.map(sample, nodes))
+
+
+def read_after_publish(control, node, did, returned_at):
+    started = time.monotonic()
+    reply = control(node, "get", did, check=False)
+    finished = time.monotonic()
+    return read_sample(node, did, reply) | after_reply_times(started, finished, returned_at)
 
 
 def cmd_publish(args):
@@ -286,30 +312,39 @@ def cmd_publish(args):
     print(f"{'round':>5}  {'outcome':<10} {'publish':>9}  {'first read':>10}  {'reads after':>11}")
     if args.counters and args.watchers:
         print("note: the watchers' reads are counted too; --watchers 0 counts the publication alone")
-    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
+    with ExitStack() as sessions, concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
+        control = ctl
+        if args.persistent_control:
+            started = time.monotonic()
+            control = sessions.enter_context(persistent_channels(pool, nodes, timeout=60))
+            print(f"control streams ready on {len(nodes)} nodes in {time.monotonic() - started:.1f} s", flush=True)
         for number in range(1, args.rounds + 1):
-            did = ctl(args.owner, "new")["did"]
+            did = control(args.owner, "new")["did"]
             start = (number - 1) * args.watchers
             watchers = [others[(start + i) % len(others)] for i in range(args.watchers)]
+            # A watcher blocks until it finds the record. Give it its own
+            # connection so it cannot delay commands on the persistent one.
             watching = [pool.submit(ctl, w, "watch", did, str(args.watch_ms), check=False) for w in watchers]
-            time.sleep(args.lead)  # let the watchers start reading before the publication
-            before = all_counters(pool, nodes) if args.counters else None
-            published = ctl(args.owner, "publish")
+            if watching or not args.persistent_control:
+                time.sleep(args.lead)  # let the watchers start reading before the publication
+            before = all_counters(pool, nodes, control=control) if args.counters else None
+            published = control(args.owner, "publish")
             returned_at = time.monotonic()
             copies = None
             if args.verify_copies:
                 expected = published.get("record") or {}
                 if expected.get("did") != did or expected.get("seq") is None or not expected.get("signing_key"):
                     fail("publish did not report the DID, position and signing key needed to sample its copies")
-                copies = sample_copies(pool, others, did, expected, returned_at)
+                copies = sample_copies(pool, others, did, expected, returned_at,
+                                       control=control, targeted=args.persistent_control)
             after = None
             if args.counters:
                 time.sleep(max(0, args.settle - (time.monotonic() - returned_at)))
-                after = all_counters(pool, nodes)
+                after = all_counters(pool, nodes, control=control)
             seen = [f.result() or {} for f in watching]
-            before_reads = all_counters(pool, nodes) if args.counters and watching else after
-            reads = list(pool.map(lambda n: read_sample(n, did, ctl(n, "get", did, check=False)), others))
-            after_reads = all_counters(pool, nodes) if args.counters else None
+            before_reads = all_counters(pool, nodes, control=control) if args.counters and watching else after
+            reads = list(pool.map(lambda n: read_after_publish(control, n, did, returned_at), others))
+            after_reads = all_counters(pool, nodes, control=control) if args.counters else None
 
             started = published["started_unix_ms"]
             delays = [w["found_unix_ms"] - started for w in seen if w.get("found")]
@@ -335,10 +370,8 @@ def cmd_publish(args):
                 entry["read_counters"] = counters_delta(before_reads, after_reads)
             rounds.append(entry)
             first = f"{min(delays):.1f} ms" if delays else "never"
-            print(
-                f"{number:>5}  {entry['outcome']:<10} {entry['publish_ms']:>6.1f} ms  {first:>10}  "
-                f"{entry['reads_found']}/{entry['reads']}"
-            )
+            print(f"{number:>5}  {entry['outcome']:<10} {entry['publish_ms']:>6.1f} ms  {first:>10}  "
+                  f"{entry['reads_found']}/{entry['reads']}", flush=True)
 
     count = lambda value: sum(1 for r in rounds if r["outcome"] == value)
     print("\nsummary")
@@ -1139,6 +1172,8 @@ def main():
                     help="seconds to wait after the publication before reading the counters")
     pb.add_argument("--verify-copies", action="store_true",
                     help="sample every other node's local storage after the publish reply")
+    pb.add_argument("--persistent-control", action="store_true",
+                    help="reuse one control stream per node for all rounds (image with ctl --stream)")
     pb.set_defaults(func=cmd_publish)
     gw = sub.add_parser("gateway", help="read distinct published DIDs concurrently from one node")
     gw.add_argument("publications", type=Path, help="JSON report written by measure.py publish on this network")

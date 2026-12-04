@@ -387,6 +387,25 @@ key fingerprint and records the start and end of each sample relative to that
 reply. The samples form a time window across nodes. Keep the sample timings
 when comparing how quickly replicas hold the published version.
 
+```
+testbed/measure.py publish --rounds 100 --watchers 0 --verify-copies --persistent-control
+```
+
+Docker spends about a second of the host's CPU on each command it starts in
+a container. On 127 nodes the 252 commands after each publication took
+24 s, against 0.2 s for the publication, and kept the 16 cores busy, which
+also slowed the reads they measured.
+`--persistent-control` opens one `docker exec -i` stream per running node
+before the first round and reuses it until publication, local copy sampling
+and reading are finished. Both images in a comparison need
+`testbed_node ctl --stream`. Copy sampling requests only the published DID
+from each node's local storage. The reads begin after those samples, and the
+driver records both windows relative to the publish reply. A stream
+that stops answering reports errors for later commands on that node. With
+watchers enabled, each watch uses a separate command so it can run alongside
+storage sampling. The campaign in
+`experiments/2026-12-04-lookup-bounds/` uses `--watchers 0`.
+
 `gateway` reads each distinct DID from the selected publication report once
 through the same node. Run it on the network where the records were published.
 It records each GET and reports remote latency by outcome, including p99 and

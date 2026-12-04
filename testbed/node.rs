@@ -3,6 +3,7 @@
 //!
 //! `testbed_node`             run the node, configured from the environment
 //! `testbed_node ctl <cmd>`   send one command to the node of this container
+//! `testbed_node ctl --stream` send a command per stdin line over one connection
 //!
 //! Environment:
 //! NODE_NAME   name shown in the logs (default `node`)
@@ -17,7 +18,7 @@
 //!
 //! Commands: `info`, `new`, `publish`, `update`, `republish`, `discard`,
 //! `forget`, `get <did>`, `watch <did> <ms>`, `push <did>`, `lie on|v0|list|off`,
-//! `stats`, `counters`, `lookups`, `storage`, `routing`. A DID may be given as
+//! `stats`, `counters`, `lookups`, `storage [did]`, `routing`. A DID may be given as
 //! its suffix, without `did:iiot:`.
 //! Each answers with one JSON line. Times named `*_unix_ms` are wall-clock
 //! milliseconds: containers share the host clock, so they compare across
@@ -26,6 +27,7 @@
 //! The node id is derived from NODE_NAME, so a node that restarts keeps its
 //! id, as after a crash, and comes back with empty storage.
 
+use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -134,14 +136,14 @@ async fn handle(node: &Node, line: &str) -> Value {
         "stats" => stats(node).await,
         "counters" => counters(node).await,
         "lookups" => lookups(node).await,
-        "storage" => storage(node).await,
+        "storage" => storage(node, words.next()).await,
         "routing" => routing(node).await,
         other => json!({
             "error": format!("unknown command '{other}'"),
             "commands": ["info", "new", "publish", "update", "republish", "discard", "forget",
                          "get <did>", "watch <did> <ms>", "push <did>", "lie on|v0|list|off", "stats",
                          "counters", "lookups",
-                         "storage", "routing"],
+                         "storage [did]", "routing"],
         }),
     }
 }
@@ -516,11 +518,22 @@ async fn lookups(node: &Node) -> Value {
     json!({ "name": node.name, "lookups": lookups })
 }
 
-async fn storage(node: &Node) -> Value {
+async fn storage(node: &Node, target: Option<&str>) -> Value {
     let server = node.server.read().await;
-    let records: Vec<Value> = server
-        .storage
-        .iter_all()
+    let entries = if let Some(target) = target {
+        let Some(key) = key_of_did(&did_of_target(target)) else {
+            return json!({ "error": "invalid DID" });
+        };
+        server
+            .storage
+            .get(&key)
+            .map(|value| (key.to_vec(), value))
+            .into_iter()
+            .collect()
+    } else {
+        server.storage.iter_all()
+    };
+    let records: Vec<Value> = entries
         .into_iter()
         .map(|(key, value)| json!({ "key": hex::encode(&key[..key.len().min(6)]), "record": describe(&value) }))
         .collect();
@@ -544,10 +557,12 @@ async fn routing(node: &Node) -> Value {
 
 async fn answer(node: Arc<Node>, stream: TcpStream) -> std::io::Result<()> {
     let (read, mut write) = stream.into_split();
-    let mut line = String::new();
-    BufReader::new(read).read_line(&mut line).await?;
-    let reply = handle(&node, line.trim()).await;
-    write.write_all(format!("{reply}\n").as_bytes()).await
+    let mut lines = BufReader::new(read).lines();
+    while let Some(line) = lines.next_line().await? {
+        let reply = handle(&node, line.trim()).await;
+        write.write_all(format!("{reply}\n").as_bytes()).await?;
+    }
+    Ok(())
 }
 
 async fn serve_control(node: Arc<Node>, port: u16) {
@@ -573,12 +588,24 @@ async fn serve_control(node: Arc<Node>, port: u16) {
     }
 }
 
-async fn ctl(port: u16, line: String) -> std::io::Result<()> {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
-    stream.write_all(format!("{line}\n").as_bytes()).await?;
-    let mut reply = String::new();
-    BufReader::new(stream).read_line(&mut reply).await?;
-    print!("{reply}");
+async fn ctl(port: u16, commands: impl Iterator<Item = io::Result<String>>) -> io::Result<()> {
+    let mut stream = BufReader::new(TcpStream::connect(("127.0.0.1", port)).await?);
+    let mut stdout = io::stdout().lock();
+    for command in commands {
+        stream
+            .write_all(format!("{}\n", command?).as_bytes())
+            .await?;
+        let mut reply = String::new();
+        stream.read_line(&mut reply).await?;
+        if !reply.ends_with('\n') {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "control reply ended early",
+            ));
+        }
+        stdout.write_all(reply.as_bytes())?;
+        stdout.flush()?;
+    }
     Ok(())
 }
 
@@ -709,7 +736,12 @@ fn main() {
             .enable_all()
             .build()
             .expect("tokio runtime");
-        if let Err(error) = runtime.block_on(ctl(ctl_port, args[1..].join(" "))) {
+        let result = if args.get(1).map(String::as_str) == Some("--stream") {
+            runtime.block_on(ctl(ctl_port, io::stdin().lock().lines()))
+        } else {
+            runtime.block_on(ctl(ctl_port, std::iter::once(Ok(args[1..].join(" ")))))
+        };
+        if let Err(error) = result {
             eprintln!("ctl: {error}");
             std::process::exit(1);
         }
