@@ -3,9 +3,9 @@
 Status: Proposed, 2026-11-29. Points 1 to 3 of the Decision record a change
 already made (commit `10122ef`, 2026-11-28). Points 4 and 5, decided on
 2026-12-02, correct two effects of that change and are implemented (commit
-`c3976b2`, 2026-12-04). Point 6, decided on 2026-12-04, closes a third way
-to keep a node out of a lookup; it is not implemented yet. The measurements
-of Open point A are due before the status becomes Accepted.
+`c3976b2`, 2026-12-04). Point 6, decided and implemented on 2026-12-04,
+closes a third way to keep a node out of a lookup. The measurements of Open
+point A are due before the status becomes Accepted.
 
 ## Context
 
@@ -363,7 +363,10 @@ lookup.
 
 Point 6 changes the Rust API of the lookup, not the messages between
 nodes: the list of nodes a lookup keeps (`NodeHeap`) and the answers of a
-round (`find_round`) are keyed by the triple instead of the id.
+round (`find_round`) are keyed by the triple instead of the id, and a
+lookup asks the routing table which reported triples it holds, and which
+of them it knows are failing, in one question (`SpiderProtocol::held_among`,
+in place of `failing_among`).
 
 ## Open points
 

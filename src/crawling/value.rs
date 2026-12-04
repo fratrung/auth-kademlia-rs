@@ -4,7 +4,7 @@
 //! for the STORE check of an empty replica. The quorum read of the Status
 //! List is in `quorum.rs`.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,7 +12,6 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::node::Node;
-use crate::utils::ID_LEN;
 
 use super::without_rounds::{Answered, Event, Requests};
 use super::{LookupNodes, RPCFindResponse, RawResponse, SpiderCrawl, SpiderProtocol, ValueSearch};
@@ -215,30 +214,30 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
                 return ValueSearch::Incomplete;
             }
             let mut in_flight = JoinSet::new();
-            let mut waiting: HashMap<[u8; ID_LEN], Node> = HashMap::new();
+            let mut waiting: HashSet<Node> = HashSet::new();
             let asked_at = Instant::now();
             for peer in self.base.next_peers(usize::MAX) {
                 let protocol = Arc::clone(&self.base.protocol);
                 let target = self.base.node.clone();
-                let id = peer.id;
-                waiting.insert(id, peer.clone());
+                waiting.insert(peer.clone());
+                let asked = peer.clone();
                 let request = rpc(protocol, peer, target);
-                in_flight.spawn(async move { (id, request.await) });
+                in_flight.spawn(async move { (asked, request.await) });
             }
 
-            let mut to_remove: Vec<[u8; ID_LEN]> = vec![];
+            let mut to_remove: Vec<Node> = vec![];
             loop {
                 let next = match tokio::time::timeout_at(deadline, in_flight.join_next()).await {
                     Ok(next) => next,
                     Err(_) => {
                         if asked_at.elapsed() >= SILENT_AFTER {
-                            let silent: Vec<Node> = waiting.into_values().collect();
+                            let silent: Vec<Node> = waiting.into_iter().collect();
                             self.base.protocol.note_no_answer(&silent).await;
                         }
                         return ValueSearch::Incomplete;
                     }
                 };
-                let (peer_id, raw) = match next {
+                let (peer, raw) = match next {
                     None => break,
                     Some(Ok(answer)) => answer,
                     // A request that panicked takes the lookup down, as when
@@ -250,16 +249,14 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
                     // while the set is alive.
                     Some(Err(_)) => continue,
                 };
-                let peer = waiting
-                    .remove(&peer_id)
-                    .unwrap_or_else(|| Node::from_id(peer_id));
+                waiting.remove(&peer);
                 let response = RPCFindResponse::new(raw);
                 if !response.happened() {
-                    to_remove.push(peer_id);
+                    to_remove.push(peer);
                     incomplete = true;
                     continue;
                 }
-                self.base.answered.insert(peer_id);
+                self.base.note_answered(&peer);
                 if let Some(value) = response.get_value() {
                     if let Some(accepted) = accept(peer, value).await {
                         return ValueSearch::Found(accepted);

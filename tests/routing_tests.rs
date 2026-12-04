@@ -417,7 +417,7 @@ fn test_nodeheap_remove() {
     heap.push_one(a.clone());
     heap.push_one(b.clone());
 
-    heap.remove(&[a.id]);
+    heap.remove(std::slice::from_ref(&a));
     assert!(!heap.contains(&a), "removed node must not be in heap");
     assert!(heap.contains(&b), "non-removed node must still be in heap");
 }

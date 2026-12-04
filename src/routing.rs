@@ -170,6 +170,21 @@ impl KBucket {
         self.nodes.iter().any(|n| n.id == node.id)
     }
 
+    /// Return `true` if the primary list holds `node`'s id at its IP address
+    /// and port.
+    pub fn holds(&self, node: &Node) -> bool {
+        self.nodes
+            .iter()
+            .any(|n| n.id == node.id && n.same_home_as(node))
+    }
+
+    /// Remove `node` from the replacement list, only at its IP address and
+    /// port.
+    fn remove_replacement(&mut self, node: &Node) {
+        self.replacement_nodes
+            .retain(|n| n.id != node.id || !n.same_home_as(node));
+    }
+
     /// Split this bucket at its midpoint into two new buckets.
     /// Both primary nodes and replacement nodes are redistributed (matches Python).
     pub fn split(self) -> (KBucket, KBucket) {
@@ -331,7 +346,11 @@ impl RoutingTable {
 
     /// Count a contact's failure to respond (Kademlia §4.1). A stale contact is
     /// removed only if a replacement can take its place, so a node that lost its
-    /// own connection does not void its table.
+    /// own connection does not void its table. A failure counts only at the
+    /// IP address and port the table holds for the id, in the bucket or among
+    /// the replacements: any peer can name an id at an address of its
+    /// choosing, and a request there that is not answered says nothing of
+    /// the contact.
     pub fn record_failure(&mut self, node: &Node) {
         self.record_failure_at(node, Instant::now());
     }
@@ -339,7 +358,10 @@ impl RoutingTable {
     pub(crate) fn record_failure_at(&mut self, node: &Node, now: Instant) {
         let idx = self.bucket_index_for(node.long_id);
         if !self.buckets[idx].contains(node) {
-            self.buckets[idx].remove_node(node);
+            self.buckets[idx].remove_replacement(node);
+            return;
+        }
+        if !self.buckets[idx].holds(node) {
             return;
         }
         let failures = match self.health.get_mut(&node.id) {
@@ -417,6 +439,14 @@ impl RoutingTable {
     pub fn is_new_node(&self, node: &Node) -> bool {
         let idx = self.bucket_index_for(node.long_id);
         !self.buckets[idx].contains(node)
+    }
+
+    /// Whether a bucket holds `node`'s id at its IP address and port: the
+    /// contact the table keeps for the id, which a message from the same id
+    /// at another address does not replace unless the contact is stale
+    /// (§2.2).
+    pub fn holds(&self, node: &Node) -> bool {
+        self.buckets[self.bucket_index_for(node.long_id)].holds(node)
     }
 
     /// Return the registered contact for `id`, including replacement entries.
@@ -558,6 +588,33 @@ mod tests {
             rt.record_failure_at(node, now);
             now += Duration::from_secs(10_000);
         }
+    }
+
+    /// The id of `node` at an address of its own.
+    fn elsewhere(node: &Node) -> Node {
+        Node::new(node.id, Some("127.0.0.2".into()), Some(7001))
+    }
+
+    /// A request to a contact's id at another triple than the one the table
+    /// holds says nothing of the contact: it counts no failure, in the
+    /// bucket or among the replacements, and the contact stays where it is.
+    /// A failure at its own triple still counts.
+    #[test]
+    fn a_failure_at_another_triple_counts_nothing() {
+        let mut rt = RoutingTable::new(make_node("local"), 20);
+        let peer = Node::new(digest("peer"), Some("127.0.0.1".into()), Some(7000));
+        rt.add_contact(peer.clone());
+        fail_until_stale(&mut rt, &elsewhere(&peer));
+        assert!(!rt.has_failures(&peer.id));
+        assert_eq!(rt.get_contact(&peer.id), Some(peer.clone()));
+        rt.record_failure(&peer);
+        assert!(rt.has_failures(&peer.id));
+
+        let (mut rt, _, waiting) = table_with_replacement();
+        rt.record_failure(&elsewhere(&waiting));
+        assert_eq!(rt.get_contact(&waiting.id), Some(waiting.clone()));
+        rt.record_failure(&waiting);
+        assert_eq!(rt.get_contact(&waiting.id), None);
     }
 
     #[test]

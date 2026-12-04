@@ -8,19 +8,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::node::Node;
-use crate::utils::ID_LEN;
 
 use super::{RawResponse, SpiderCrawl, SpiderProtocol};
 
 impl<P: SpiderProtocol> SpiderCrawl<P> {
     /// Execute one round of the iterative lookup.
     ///
-    /// Contacts up to `alpha` uncontacted nearest nodes concurrently using
-    /// `rpcmethod`. Returns a map from peer ID to raw response.
+    /// Contacts up to `alpha` uncontacted nearest triples concurrently using
+    /// `rpcmethod`. Returns a map from each triple asked to its raw response.
     ///
     /// When the nearest set has not changed since the last round (convergence),
     /// *all* remaining uncontacted nodes are queried instead of just `alpha`.
-    pub async fn find_round<F, Fut>(&mut self, rpcmethod: F) -> HashMap<[u8; ID_LEN], RawResponse>
+    pub async fn find_round<F, Fut>(&mut self, rpcmethod: F) -> HashMap<Node, RawResponse>
     where
         F: Fn(Arc<P>, Node, Node) -> Fut + Clone,
         Fut: std::future::Future<Output = RawResponse> + Send,
@@ -35,7 +34,7 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
         &mut self,
         limit: usize,
         rpcmethod: F,
-    ) -> HashMap<[u8; ID_LEN], RawResponse>
+    ) -> HashMap<Node, RawResponse>
     where
         F: Fn(Arc<P>, Node, Node) -> Fut + Clone,
         Fut: std::future::Future<Output = RawResponse> + Send,
@@ -43,13 +42,12 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
         let peers = self.next_peers(limit);
 
         let mut futs: Vec<_> = Vec::with_capacity(peers.len());
-        for peer in &peers {
+        for peer in peers {
             let proto = Arc::clone(&self.protocol);
             let peer_clone = peer.clone();
             let node_clone = self.node.clone();
             let f = rpcmethod.clone();
-            let id = peer.id;
-            futs.push(async move { (id, f(proto, peer_clone, node_clone).await) });
+            futs.push(async move { (peer, f(proto, peer_clone, node_clone).await) });
         }
 
         futures::future::join_all(futs).await.into_iter().collect()
@@ -89,11 +87,11 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
     use crate::crawling::test_support::*;
-    use crate::crawling::{FindPayload, RawResponse, SpiderCrawl, SpiderProtocol};
+    use crate::crawling::{FindPayload, Held, RawResponse, SpiderCrawl, SpiderProtocol};
     use crate::node::Node;
     use crate::utils::ID_LEN;
 
@@ -113,8 +111,8 @@ mod tests {
             RawResponse(true, FindPayload::Empty)
         }
 
-        async fn failing_among(&self, _nodes: &[Node]) -> HashSet<[u8; ID_LEN]> {
-            HashSet::new()
+        async fn held_among(&self, _nodes: &[Node]) -> HashMap<Node, Held> {
+            HashMap::new()
         }
     }
 

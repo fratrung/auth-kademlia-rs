@@ -1,62 +1,128 @@
-//! The nodes a lookup meets: those answers report, which join it unless
-//! they failed in it or this node knows they are not responding, those that
-//! failed, and the result of a lookup of nodes, the `k` closest that
-//! answered.
+//! The nodes a lookup meets, each a triple, an id, an IP address and a port
+//! (Kademlia §2.3): those answers report, which join it unless they failed
+//! in it, this node knows they are not responding, or their id has `alpha`
+//! triples in it already; those that failed and those that answered; and
+//! the result of a lookup of nodes, the `k` closest ids that answered, each
+//! at one triple.
+
+use std::collections::HashSet;
 
 use crate::node::Node;
-use crate::utils::ID_LEN;
 
-use super::{LookupNodes, SpiderCrawl, SpiderProtocol};
+use super::{Held, LookupNodes, SpiderCrawl, SpiderProtocol};
 
 impl<P: SpiderProtocol> SpiderCrawl<P> {
-    /// Add contacts reported by a peer, leaving out those that failed in this
-    /// lookup or that this node knows are not responding (Kademlia §4.1). Other
-    /// nodes may not have tried them yet, so they can keep reporting them.
-    /// An answer counts for at most `ksize` nodes, those closest to the target,
-    /// as FIND_NODE returns: a longer list would only grow the lookup.
-    /// Whether one of them is closer to the target than every node met
-    /// before.
-    pub(super) async fn add_reported(&mut self, mut nodes: Vec<Node>) -> bool {
-        if nodes.len() > self.ksize {
-            nodes.sort_unstable_by_key(|node| node.distance_to(&self.node));
-            nodes.truncate(self.ksize);
+    /// Add the triples a peer reported, leaving out those that failed in
+    /// this lookup or that this node knows are not responding (Kademlia
+    /// §4.1): other nodes may not have tried them yet, so they can keep
+    /// reporting them. A triple the routing table holds comes before the
+    /// other triples of its id. Whether one of them is closer to the target
+    /// than every node met before.
+    pub(super) async fn add_reported(&mut self, nodes: Vec<Node>) -> bool {
+        let nodes = self.one_answer(nodes);
+        let held = self.protocol.held_among(&nodes).await;
+        let (mut preferred, mut others) = (vec![], vec![]);
+        for node in nodes {
+            match held.get(&node) {
+                Some(Held::Failing) => {
+                    self.skipped.insert(node);
+                }
+                Some(Held::Live) if self.admits(&node) => preferred.push(node),
+                None if self.admits(&node) => others.push(node),
+                _ => {}
+            }
         }
-        let known_failing = self.protocol.failing_among(&nodes).await;
-        let usable: Vec<Node> = nodes
-            .into_iter()
-            .filter(|node| !self.failed.contains(&node.id) && !known_failing.contains(&node.id))
-            .collect();
-        self.skipped.extend(known_failing);
-        let closest = usable.iter().map(|node| node.distance_to(&self.node)).min();
+        let closest = preferred
+            .iter()
+            .chain(&others)
+            .map(|node| node.distance_to(&self.node))
+            .min();
         let closer =
             closest.is_some_and(|closest| self.closest_seen.is_none_or(|seen| closest < seen));
         if closer {
             self.closest_seen = closest;
         }
-        self.nearest.push(usable);
+        self.nearest.push_preferred(preferred);
+        self.nearest.push(others);
         closer
     }
 
-    /// Drop peers that did not respond from this lookup for good, so that the
-    /// result holds only peers that did (Kademlia §2.3).
-    pub(super) fn remove_failed(&mut self, peers: Vec<[u8; ID_LEN]>) {
+    /// The triples one answer brings: those with an address that parses
+    /// (any other cannot be asked, and would leave the lookup with its id);
+    /// each id once, at the first triple named for it; and of them the
+    /// `ksize` closest to the target, as FIND_NODE returns: a longer list
+    /// would only grow the lookup.
+    fn one_answer(&self, mut nodes: Vec<Node>) -> Vec<Node> {
+        let mut named = HashSet::new();
+        nodes.retain(|node| node.socket_addr().is_some() && named.insert(node.id));
+        if nodes.len() > self.ksize {
+            nodes.sort_unstable_by_key(|node| node.distance_to(&self.node));
+            nodes.truncate(self.ksize);
+        }
+        nodes
+    }
+
+    /// Whether a reported triple joins the lookup: one it has not met, and
+    /// at most `alpha` triples per id. An answer at one triple does not show
+    /// that the triple is the node's, since nothing binds an id to an
+    /// address, so each is asked, even after the id answered at another;
+    /// the bound keeps one id named at many triples from using up the
+    /// requests.
+    fn admits(&mut self, node: &Node) -> bool {
+        if self.nearest.contains(node) || self.failed.contains(node) {
+            return false;
+        }
+        let triples = self.triples.entry(node.id).or_insert(0);
+        if *triples >= self.alpha.max(1) {
+            return false;
+        }
+        *triples += 1;
+        true
+    }
+
+    /// Drop triples that did not respond from this lookup for good, so that
+    /// the result holds only nodes that did (Kademlia §2.3). The same ids at
+    /// other triples stay.
+    pub(super) fn remove_failed(&mut self, peers: Vec<Node>) {
         self.nearest.remove(&peers);
         self.failed.extend(peers);
     }
 
-    /// The `ksize` closest nodes that answered, however the lookup ended. One
+    /// Count the answer of `peer`, in the order answers came.
+    pub(super) fn note_answered(&mut self, peer: &Node) {
+        let order = self.answered.len();
+        self.answered.entry(peer.clone()).or_insert(order);
+    }
+
+    /// The `ksize` closest ids that answered, however the lookup ended. One
     /// that ends by the rule of Kademlia (§2.3) has heard from the `ksize`
-    /// closest nodes it met, so these are they; one cut short may have met
+    /// closest ids it met, so these are they; one cut short may have met
     /// closer nodes that it never asked, or that never answered, and a
-    /// publication would send them its STOREs.
+    /// publication would send them its STOREs. Each id once, at the triple
+    /// the routing table holds if it answered, otherwise at the first of
+    /// its triples that answered.
     pub(super) fn lookup_nodes(&self) -> LookupNodes {
         LookupNodes {
             nodes: self
                 .nearest
-                .closest_matching(self.ksize, |node| self.answered.contains(&node.id)),
-            unresponsive: self.failed.union(&self.skipped).count(),
+                .closest_matching(self.ksize, |node| self.answered.get(node).copied()),
+            unresponsive: self.unresponsive(),
             cut_short: self.cut_short,
         }
+    }
+
+    /// How many ids this lookup knows did not respond: they failed in it or
+    /// were left out as not responding, at every triple it met them at.
+    fn unresponsive(&self) -> usize {
+        let answered: HashSet<_> = self.answered.keys().map(|node| node.id).collect();
+        let silent: HashSet<_> = self
+            .failed
+            .iter()
+            .chain(&self.skipped)
+            .map(|node| node.id)
+            .filter(|id| !answered.contains(id))
+            .collect();
+        silent.len()
     }
 }
 
@@ -66,11 +132,13 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use crate::crawling::test_support::*;
-    use crate::crawling::{FindPayload, NodeSpiderCrawl, RawResponse, SpiderProtocol};
+    use crate::crawling::{FindPayload, Held, NodeSpiderCrawl, RawResponse, SpiderProtocol};
     use crate::node::Node;
     use crate::utils::ID_LEN;
 
-    /// Peers answer FIND_NODE with a fixed list; peers in `dead` never answer.
+    /// Peers answer FIND_NODE with a fixed list; peers in `dead` never
+    /// answer; the routing table holds those in `known_failing` and knows
+    /// they are not responding.
     #[derive(Default)]
     struct ScriptedProtocol {
         reports: HashMap<[u8; ID_LEN], Vec<Node>>,
@@ -98,11 +166,11 @@ mod tests {
             RawResponse(true, FindPayload::Empty)
         }
 
-        async fn failing_among(&self, nodes: &[Node]) -> HashSet<[u8; ID_LEN]> {
+        async fn held_among(&self, nodes: &[Node]) -> HashMap<Node, Held> {
             nodes
                 .iter()
                 .filter(|node| self.known_failing.contains(&node.id))
-                .map(|node| node.id)
+                .map(|node| (node.clone(), Held::Failing))
                 .collect()
         }
     }

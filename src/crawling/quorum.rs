@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::utils::ID_LEN;
+use crate::node::Node;
 
 use super::{RPCFindResponse, SpiderProtocol, ValueSpiderCrawl};
 
@@ -68,14 +68,14 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
                 })
                 .await;
 
-            let mut to_remove: Vec<[u8; ID_LEN]> = vec![];
-            for (peer_id, raw) in &responses {
+            let mut to_remove: Vec<Node> = vec![];
+            for (peer, raw) in &responses {
                 let response = RPCFindResponse::new(raw.clone());
                 if !response.happened() {
-                    to_remove.push(*peer_id);
+                    to_remove.push(peer.clone());
                     continue;
                 }
-                self.base.answered.insert(*peer_id);
+                self.base.note_answered(peer);
                 if let Some(value) = response.get_value() {
                     found_values.push(value);
                 } else {

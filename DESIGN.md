@@ -302,6 +302,20 @@ nothing. Whether cut short or not, a lookup of nodes returns the `k`
 closest of the nodes that answered: a publication sends no STORE to a node
 that was never asked, or never answered.
 
+A contact is a triple: an id, an IP address and a port (Kademlia §2.3).
+Nothing binds an id to an address, so any peer can name a node at an address
+of its choosing: one where nobody answers, or one where the peer answers
+itself under the node's id. A lookup therefore drops a triple whose address
+does not parse, takes each id once from one answer, and asks an id at up to
+`alpha` of the triples peers name for it, the one the routing table holds
+first; a triple that fails leaves the lookup, not the id. The triples of one
+id hold one place among the `k` closest, so they cannot push other nodes out.
+A lookup of nodes returns each id once: at the triple the routing table holds,
+if that triple answered, otherwise at the first that answered. Until December
+2026 only the first triple named for an id was asked, and one answer naming
+the holder at a wrong address hid the holder from the lookup; it now costs one
+more request.
+
 A node that sends a message enters the routing table at once (Kademlia §2.2),
 however busy the node is sending records to other new nodes (section 11). When
 its bucket is full and cannot split, the bucket's oldest contact is pinged to
@@ -317,8 +331,10 @@ Unresponsive contacts follow Kademlia §4.1 rather than being dropped at the
 first timeout. A failure starts an exponential backoff (5 s to 300 s), and
 after 5 failures in a row the contact is stale: it is replaced if a replacement
 exists, otherwise kept but not advertised. Any answer clears the failures. A
-lookup does not re-ask a peer that failed during it, nor a peer this node knows
-is failing, even when other nodes keep reporting it. A once-per-second
+failure counts only when the request went to the triple the table holds for the
+contact: a request to its id at an address another peer named says nothing of
+it. A lookup does not re-ask a triple that failed during it, nor a triple the
+table holds and knows is failing, even when other nodes keep reporting it. A once-per-second
 maintenance tick pings failing contacts whose backoff has elapsed and, when the
 node has no live contact, retries its bootstrap seeds.
 
@@ -787,7 +803,10 @@ any list the issuer signed, an older one included.
   nodes a replica knew: they hide a higher record only from a replica that
   knew no node holding it (or from a node far from the key, which asks
   `alpha` nodes at a time and may meet them first). It cannot make a replica
-  store a record the owner did not sign.
+  store a record the owner did not sign. For a node the publisher's routing
+  table does not hold, a peer that answers under its id at an address of its
+  own, before the node does, is where the publication sends that node's
+  STORE; a read still asks the node at its own address.
 - **An answer counts for the address it comes from.** Message ids are drawn
   at random for each request, so a node that does not read the traffic cannot
   answer for another; one that reads it can, and then hide a higher record

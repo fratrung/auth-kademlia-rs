@@ -40,7 +40,14 @@ application.
     replaces it for the Status List;
   - `SetReport` adds `stale_rejections` and `unproven_refusals`, and
     `SetRejection` adds `NewerVersion`;
-  - `SignatureVerifierHandler::handle_update_verification` is removed.
+  - `SignatureVerifierHandler::handle_update_verification` is removed;
+  - a lookup keys a contact by its id, IP address and port instead of its
+    id: `NodeHeap::remove` takes nodes, `NodeHeap::contacted` holds nodes,
+    `NodeHeap::closest_matching` takes a rank instead of a filter, and
+    `SpiderCrawl::find_round` and `find_round_limited` return their answers
+    by node; `SpiderProtocol::failing_among` is replaced by `held_among`,
+    which gives the reported nodes the routing table holds at that address,
+    each `Held::Live` or `Held::Failing`.
 - **Python API:** `Server.update` is removed: `set` publishes every position,
   and `update_status_list(value)` replaces the Status List. The `set_detailed`
   report adds `stale_rejections` and `unproven_refusals`, and the reason
@@ -242,6 +249,17 @@ application.
   record to addresses an attacker had made up. In Rust,
   `ValueSpiderCrawl::find` now returns the first value an answer carries,
   and `SpiderProtocol` adds `set_aside_after`, with a default.
+- A lookup takes a contact as its id, IP address and port together, as
+  Kademlia does: an id named at several addresses is asked at up to `alpha`
+  of them, the one the routing table holds first, and a lookup of nodes
+  returns it at that one if it answered. It asked an id only at the first
+  address named for it, so one answer that named the holder at an address
+  where nobody listens, or where the attacker answered under the holder's
+  id with a forged record, hid the holder from a read. An answer naming an
+  id twice counts once, an address that does not parse is dropped, and the
+  addresses of one id take one place among the `k` closest. A failure
+  counts against a contact only when the request went to the address the
+  routing table holds for it.
 - A peer can no longer crash the task that sends it a record by answering
   with receipts without end: each receipt makes the next copy wait longer,
   never beyond the call's deadline. About 64 receipts for one STORE

@@ -1,14 +1,14 @@
 //! The requests this node sends: `call_*`, and the requests of the lookups
 //! (`SpiderProtocol`, used by `crawling/`).
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 
-use crate::crawling::{FindPayload, RawResponse, SpiderProtocol};
+use crate::crawling::{FindPayload, Held, RawResponse, SpiderProtocol};
 use crate::node::Node;
 use crate::protocol::messages::{Frame, KeyEntry, RpcMessage, StoreStatus, RECORD_HASH_LEN};
 use crate::retransmit::INITIAL_RESEND_AFTER;
@@ -19,7 +19,7 @@ use super::KademliaProtocol;
 #[async_trait]
 impl SpiderProtocol for KademliaProtocol {
     async fn call_find_node(self: Arc<Self>, peer: Node, target: Node) -> RawResponse {
-        let Some(sock_addr) = socket_addr_of(&peer) else {
+        let Some(sock_addr) = peer.socket_addr() else {
             return RawResponse(false, FindPayload::Empty);
         };
         match self
@@ -56,12 +56,19 @@ impl SpiderProtocol for KademliaProtocol {
         self.call_find(peer, request).await
     }
 
-    async fn failing_among(&self, nodes: &[Node]) -> HashSet<[u8; ID_LEN]> {
+    async fn held_among(&self, nodes: &[Node]) -> HashMap<Node, Held> {
         let router = self.router.read().await;
         nodes
             .iter()
-            .filter(|node| router.has_failures(&node.id))
-            .map(|node| node.id)
+            .filter(|node| router.holds(node))
+            .map(|node| {
+                let held = if router.has_failures(&node.id) {
+                    Held::Failing
+                } else {
+                    Held::Live
+                };
+                (node.clone(), held)
+            })
             .collect()
     }
 
@@ -75,7 +82,7 @@ impl SpiderProtocol for KademliaProtocol {
     /// (`RoundTrips::resend_after`): from then on `call` takes the request
     /// as possibly lost.
     fn set_aside_after(&self, peer: &Node) -> Duration {
-        socket_addr_of(peer).map_or(INITIAL_RESEND_AFTER, |addr| {
+        peer.socket_addr().map_or(INITIAL_RESEND_AFTER, |addr| {
             self.round_trips.resend_after(addr)
         })
     }
@@ -106,7 +113,7 @@ impl KademliaProtocol {
         key: [u8; ID_LEN],
         value: Vec<u8>,
     ) -> Option<StoreStatus> {
-        let sock_addr = socket_addr_of(peer)?;
+        let sock_addr = peer.socket_addr()?;
         match self
             .call(
                 sock_addr,
@@ -137,7 +144,7 @@ impl KademliaProtocol {
         key: [u8; ID_LEN],
         value: Vec<u8>,
     ) -> bool {
-        let Some(sock_addr) = socket_addr_of(peer) else {
+        let Some(sock_addr) = peer.socket_addr() else {
             return false;
         };
         match self
@@ -166,7 +173,7 @@ impl KademliaProtocol {
     /// Notify `peer` of this node's departure. `Leave` has no response, so
     /// delivery is best-effort and there is nothing to wait for.
     pub async fn call_leave_rpc(&self, peer: &Node) {
-        let Some(sock_addr) = socket_addr_of(peer) else {
+        let Some(sock_addr) = peer.socket_addr() else {
             return;
         };
         let frame = Frame {
@@ -187,7 +194,7 @@ impl KademliaProtocol {
         peer: &Node,
         after: Option<[u8; ID_LEN]>,
     ) -> Option<(Vec<KeyEntry>, bool)> {
-        let sock_addr = socket_addr_of(peer)?;
+        let sock_addr = peer.socket_addr()?;
         match self
             .call(
                 sock_addr,
@@ -223,7 +230,7 @@ impl KademliaProtocol {
 
     /// Send a `FindValue` or `FindHash` request and translate the answer.
     async fn call_find(self: Arc<Self>, peer: Node, request: RpcMessage) -> RawResponse {
-        let Some(sock_addr) = socket_addr_of(&peer) else {
+        let Some(sock_addr) = peer.socket_addr() else {
             return RawResponse(false, FindPayload::Empty);
         };
         match self.call(sock_addr, request).await {
@@ -271,8 +278,39 @@ fn socket_addr(addr: &(String, u16)) -> Option<SocketAddr> {
     format!("{}:{}", addr.0, addr.1).parse().ok()
 }
 
-/// The socket address of `peer`. `None` for a node without an address (a
-/// target in the key space), or one whose IP does not parse.
-fn socket_addr_of(peer: &Node) -> Option<SocketAddr> {
-    socket_addr(&peer.address()?)
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    use crate::crawling::{Held, SpiderProtocol};
+    use crate::protocol::test_support::*;
+    use crate::utils::ID_LEN;
+
+    /// The routing table holds a contact at one triple: a lookup takes that
+    /// triple as the table's, live, then failing once the table knows it is
+    /// not responding there. The same id at another IP address or port is
+    /// not the table's, so a lookup still asks it there, as a node that
+    /// changed its address.
+    #[tokio::test]
+    async fn a_contact_failing_at_its_triple_is_not_failing_at_another() {
+        let protocol = test_protocol(Arc::new(TestHandler::new(true, true)), false).await;
+        let registered = contact_at([9; ID_LEN], 7000);
+        let elsewhere = contact_at([9; ID_LEN], 7001);
+        let both = [registered.clone(), elsewhere];
+        protocol
+            .router
+            .write()
+            .await
+            .add_contact(registered.clone());
+        assert_eq!(
+            protocol.held_among(&both).await,
+            HashMap::from([(registered.clone(), Held::Live)])
+        );
+        protocol.router.write().await.record_failure(&registered);
+        assert_eq!(
+            protocol.held_among(&both).await,
+            HashMap::from([(registered, Held::Failing)])
+        );
+    }
 }

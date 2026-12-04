@@ -31,7 +31,7 @@ mod without_rounds;
 pub use nodes::NodeSpiderCrawl;
 pub use value::ValueSpiderCrawl;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -131,8 +131,11 @@ pub trait SpiderProtocol: Send + Sync {
     /// (`schedule_welcome_if_new`).
     async fn call_find_node(self: Arc<Self>, peer: Node, target: Node) -> RawResponse;
     async fn call_find_value(self: Arc<Self>, peer: Node, target: Node) -> RawResponse;
-    /// Those of `nodes` that this node already knows are not responding.
-    async fn failing_among(&self, nodes: &[Node]) -> HashSet<[u8; ID_LEN]>;
+    /// The triples of `nodes` that this node's routing table holds for their
+    /// ids, each `Live`, or `Failing` if it knows the contact is not
+    /// responding. Any other triple is not the table's, even one of an id
+    /// it holds at another IP address or port.
+    async fn held_among(&self, nodes: &[Node]) -> HashMap<Node, Held>;
     /// `nodes` did not answer before a lookup gave up on them, so their
     /// requests never reached a timeout: count them as if they had.
     async fn note_no_answer(&self, _nodes: &[Node]) {}
@@ -143,6 +146,16 @@ pub trait SpiderProtocol: Send + Sync {
     fn set_aside_after(&self, _peer: &Node) -> Duration {
         INITIAL_RESEND_AFTER
     }
+}
+
+/// What the routing table knows of a triple it holds for an id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// Responding, as far as it knows: a lookup asks it before the other
+    /// triples of its id, and returns it if it answers.
+    Live,
+    /// Not responding: a lookup that meets it in an answer does not ask it.
+    Failing,
 }
 
 /// Outcome of a value lookup that must hear from every peer it asks.
@@ -174,18 +187,21 @@ pub struct SpiderCrawl<P: SpiderProtocol> {
     pub alpha: usize,
     /// The target key we are searching for.
     pub node: Node,
-    /// The nodes met, closest to `node` first, with contact tracking; the
-    /// lookup works on the closest `ksize`.
+    /// The triples met, closest to `node` first, with contact tracking; the
+    /// lookup works on those of the closest `ksize` ids.
     pub nearest: NodeHeap,
     /// IDs seen in the previous round, used to detect convergence.
     pub last_ids_crawled: Vec<[u8; ID_LEN]>,
-    /// Peers that failed to respond during this lookup.
-    failed: HashSet<[u8; ID_LEN]>,
-    /// Reported peers left out because this node knows they are not responding.
-    skipped: HashSet<[u8; ID_LEN]>,
-    /// Peers that answered during this lookup: its result is the `ksize`
-    /// closest of them.
-    answered: HashSet<[u8; ID_LEN]>,
+    /// Triples that failed to respond during this lookup.
+    failed: HashSet<Node>,
+    /// Reported triples left out because this node knows they are not
+    /// responding.
+    skipped: HashSet<Node>,
+    /// Triples that answered during this lookup, each with the order of its
+    /// answer: the result is the `ksize` closest ids among them.
+    answered: HashMap<Node, usize>,
+    /// How many triples of each id joined the lookup: at most `alpha`.
+    triples: HashMap<[u8; ID_LEN], usize>,
     /// The distance to the target of the closest node met so far.
     closest_seen: Option<U256>,
     /// Answers in a row that brought no node closer than `closest_seen`.
@@ -209,6 +225,9 @@ pub struct SpiderCrawl<P: SpiderProtocol> {
 }
 
 impl<P: SpiderProtocol> SpiderCrawl<P> {
+    /// A lookup of `node` that starts from `peers`: the contacts of the
+    /// routing table closest to it, or the seeds of a bootstrap that
+    /// answered, so it takes them as the table's triples of their ids.
     pub fn new(protocol: Arc<P>, node: Node, peers: Vec<Node>, ksize: usize, alpha: usize) -> Self {
         let mut nearest = NodeHeap::new(node.clone(), ksize);
         log::info!(
@@ -217,7 +236,11 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
             peers.len()
         );
         let closest_seen = peers.iter().map(|peer| peer.distance_to(&node)).min();
-        nearest.push(peers);
+        let mut triples = HashMap::new();
+        for peer in &peers {
+            *triples.entry(peer.id).or_insert(0) += 1;
+        }
+        nearest.push_preferred(peers);
         Self {
             protocol,
             ksize,
@@ -227,7 +250,8 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
             last_ids_crawled: vec![],
             failed: HashSet::new(),
             skipped: HashSet::new(),
-            answered: HashSet::new(),
+            answered: HashMap::new(),
+            triples,
             closest_seen,
             unimproved: 0,
             in_rounds: false,

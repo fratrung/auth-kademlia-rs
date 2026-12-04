@@ -11,13 +11,11 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::node::Node;
-use crate::utils::ID_LEN;
 
 use super::{RPCFindResponse, RawResponse, SpiderCrawl, SpiderProtocol};
 
 /// A request of a lookup without rounds, running in its own task.
 pub(super) struct Waiting {
-    node: Node,
     asked_at: Instant,
     /// When the lookup stops counting it among the `alpha` and asks another
     /// node in its place, unless it has answered by then.
@@ -25,13 +23,13 @@ pub(super) struct Waiting {
     set_aside: bool,
 }
 
-/// The requests a lookup without rounds waits for. Each runs as its own
-/// task, owned by the lookup, and those still running when the lookup
-/// returns or is dropped are aborted (futurelock: see
+/// The requests a lookup without rounds waits for, one per triple asked.
+/// Each runs as its own task, owned by the lookup, and those still running
+/// when the lookup returns or is dropped are aborted (futurelock: see
 /// `ValueSpiderCrawl::search`).
 pub(super) struct Requests {
-    tasks: JoinSet<([u8; ID_LEN], RawResponse)>,
-    pub(super) waiting: HashMap<[u8; ID_LEN], Waiting>,
+    tasks: JoinSet<(Node, RawResponse)>,
+    pub(super) waiting: HashMap<Node, Waiting>,
 }
 
 impl Requests {
@@ -50,12 +48,12 @@ impl Requests {
             .count()
     }
 
-    /// The nodes asked at least `silent_for` ago that have not answered.
+    /// The triples asked at least `silent_for` ago that have not answered.
     pub(super) fn silent_for(&self, silent_for: Duration) -> Vec<Node> {
         self.waiting
-            .values()
-            .filter(|request| request.asked_at.elapsed() >= silent_for)
-            .map(|request| request.node.clone())
+            .iter()
+            .filter(|(_, request)| request.asked_at.elapsed() >= silent_for)
+            .map(|(node, _)| node.clone())
             .collect()
     }
 }
@@ -113,13 +111,12 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
             self.asked += 1;
             let asked_at = Instant::now();
             let set_aside_at = asked_at + self.protocol.set_aside_after(&peer);
-            let id = peer.id;
+            let asked = peer.clone();
             let request = rpc(Arc::clone(&self.protocol), peer.clone(), self.node.clone());
-            requests.tasks.spawn(async move { (id, request.await) });
+            requests.tasks.spawn(async move { (asked, request.await) });
             requests.waiting.insert(
-                id,
+                peer,
                 Waiting {
-                    node: peer,
                     asked_at,
                     set_aside_at,
                     set_aside: false,
@@ -163,11 +160,8 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
             };
             match joined {
                 None => return Event::Idle,
-                Some(Ok((id, raw))) => {
-                    let node = requests
-                        .waiting
-                        .remove(&id)
-                        .map_or_else(|| Node::from_id(id), |request| request.node);
+                Some(Ok((node, raw))) => {
+                    requests.waiting.remove(&node);
                     return Event::Answer(node, raw);
                 }
                 // A request that panicked takes the lookup down, as when it
@@ -182,16 +176,16 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
         }
     }
 
-    /// A node's answer: it answered, and the nodes it reports join the
+    /// A triple's answer: it answered, and the nodes it reports join the
     /// lookup, or it brought a value; or its request failed, and it leaves
     /// the lookup.
     pub(super) async fn take_answer(&mut self, peer: &Node, raw: RawResponse) -> Answered {
         let response = RPCFindResponse::new(raw);
         if !response.happened() {
-            self.remove_failed(vec![peer.id]);
+            self.remove_failed(vec![peer.clone()]);
             return Answered::Nothing;
         }
-        self.answered.insert(peer.id);
+        self.note_answered(peer);
         if let Some(value) = response.get_value() {
             self.unimproved += 1;
             return Answered::Value(value);
@@ -203,29 +197,31 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
 
     /// Whether a lookup without rounds is over. Cut short, once no request
     /// is waiting, since any of them may still answer. Otherwise once it has
-    /// asked, and heard from or dropped, each of the `ksize` closest nodes
-    /// met (Kademlia §2.3): a node set aside among them may still answer, as
-    /// a slow honest node does, so the lookup waits for it until its request
-    /// times out. Requests to nodes no longer among them are aborted.
+    /// asked, and heard from or dropped, each triple of the `ksize` closest
+    /// ids met (Kademlia §2.3): a triple set aside among them may still
+    /// answer, as a slow honest node does, so the lookup waits for it until
+    /// its request times out. Requests to triples no longer among them are
+    /// aborted.
     pub(super) fn finished(&self, requests: &Requests) -> bool {
         if self.cut_short {
             return requests.waiting.is_empty();
         }
         self.nearest.iter().all(|node| {
-            self.nearest.contacted.contains(&node.id) && !requests.waiting.contains_key(&node.id)
+            self.nearest.contacted.contains(&node) && !requests.waiting.contains_key(&node)
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::Duration;
 
     use crate::crawling::test_support::*;
     use crate::crawling::{
-        FindPayload, NodeSpiderCrawl, RawResponse, SpiderProtocol, ValueSearch, ValueSpiderCrawl,
+        FindPayload, Held, NodeSpiderCrawl, RawResponse, SpiderProtocol, ValueSearch,
+        ValueSpiderCrawl,
     };
     use crate::node::Node;
     use crate::utils::{digest, ID_LEN};
@@ -267,9 +263,9 @@ mod tests {
             self.answer(peer).await
         }
 
-        async fn failing_among(&self, _nodes: &[Node]) -> HashSet<[u8; ID_LEN]> {
+        async fn held_among(&self, _nodes: &[Node]) -> HashMap<Node, Held> {
             let _table = self.table.read().await;
-            HashSet::new()
+            HashMap::new()
         }
 
         async fn note_no_answer(&self, _nodes: &[Node]) {

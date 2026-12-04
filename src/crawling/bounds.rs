@@ -41,14 +41,14 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use crate::crawling::test_support::*;
     use crate::crawling::{
-        FindPayload, NodeSpiderCrawl, RawResponse, SpiderProtocol, ValueSearch, ValueSpiderCrawl,
-        LOOKUP_DEADLINE,
+        FindPayload, Held, NodeSpiderCrawl, RawResponse, SpiderProtocol, ValueSearch,
+        ValueSpiderCrawl, LOOKUP_DEADLINE,
     };
     use crate::node::Node;
     use crate::utils::ID_LEN;
@@ -106,8 +106,8 @@ mod tests {
             self.closer_nodes(peer).await
         }
 
-        async fn failing_among(&self, _nodes: &[Node]) -> HashSet<[u8; ID_LEN]> {
-            HashSet::new()
+        async fn held_among(&self, _nodes: &[Node]) -> HashMap<Node, Held> {
+            HashMap::new()
         }
     }
 

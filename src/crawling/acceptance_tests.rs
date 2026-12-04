@@ -1,14 +1,17 @@
-//! Lookups against peers that report silent made-up nodes closer to the
-//! key than the holder (ADR 0008): a read still reaches the holder within
-//! its bounds, and a lookup of nodes cut short returns only nodes that
-//! answered.
+//! The acceptance cases of ADR 0008 for lookups. Peers that report silent
+//! made-up nodes closer to the key than the holder: a read still reaches
+//! the holder within its bounds, and a lookup of nodes cut short returns
+//! only nodes that answered. Peers that name nodes at triples of their own,
+//! or at triples that cannot be asked: the holder is still asked at its
+//! own triple.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::crawling::test_support::*;
 use crate::crawling::{
-    NodeSpiderCrawl, SpiderProtocol, ValueSearch, ValueSpiderCrawl, LOOKUP_DEADLINE,
+    Held, LookupNodes, NodeSpiderCrawl, SpiderProtocol, ValueSearch, ValueSpiderCrawl,
+    LOOKUP_DEADLINE,
 };
 use crate::node::Node;
 use crate::utils::ID_LEN;
@@ -176,7 +179,7 @@ fn a_node_lookup_cut_short_returns_only_nodes_that_answered() {
         assert!(!lookup.nodes.is_empty());
         for node in &lookup.nodes {
             assert!(
-                attack.network.peers.contains_key(&node.id),
+                attack.network.peers.contains_key(node),
                 "{node} never answered"
             );
             assert!(attack.network.was_asked(node), "{node} was never asked");
@@ -185,5 +188,297 @@ fn a_node_lookup_cut_short_returns_only_nodes_that_answered() {
             .nodes
             .iter()
             .all(|node| attack.made_up.iter().all(|made_up| made_up.id != node.id)));
+    });
+}
+
+/// The id of `node` at another triple: `127.0.0.2` and `port`.
+fn moved(node: &Node, port: u16) -> Node {
+    Node::new(node.id, Some("127.0.0.2".into()), Some(port))
+}
+
+/// A node that answers at once: a FIND_NODE, and a FIND_VALUE it holds
+/// no value for, with the `k` closest of `knows`.
+fn naming(knows: Vec<Node>) -> Peer {
+    Peer {
+        knows,
+        ..Peer::default()
+    }
+}
+
+/// A node that answers at once, a FIND_VALUE with `value`.
+fn holding(value: &[u8]) -> Peer {
+    Peer {
+        value: Some(value.to_vec()),
+        ..Peer::default()
+    }
+}
+
+/// A node that answers after `delay`, naming `knows`.
+fn slow(delay_ms: u64, knows: Vec<Node>) -> Peer {
+    Peer {
+        delay: Duration::from_millis(delay_ms),
+        knows,
+        ..Peer::default()
+    }
+}
+
+/// The read of the key 0 from `initial`, `k` = 20, `alpha` = 3, that
+/// takes only the value `record`.
+async fn read_record(network: &Arc<Network>, initial: Vec<Node>) -> ValueSearch {
+    let mut crawl = ValueSpiderCrawl::new(
+        Arc::clone(network),
+        Node::from_id([0; ID_LEN]),
+        initial,
+        20,
+        3,
+    );
+    crawl
+        .search(
+            None,
+            |protocol, peer, target| protocol.call_find_value(peer, target),
+            |_, value| async move { (value == b"record").then_some(value) },
+        )
+        .await
+}
+
+/// The lookup of the nodes closest to the key 0 from `initial`.
+async fn find_nodes(
+    network: &Arc<Network>,
+    initial: Vec<Node>,
+    ksize: usize,
+    alpha: usize,
+) -> LookupNodes {
+    NodeSpiderCrawl::new(
+        Arc::clone(network),
+        Node::from_id([0; ID_LEN]),
+        initial,
+        ksize,
+        alpha,
+    )
+    .find_lookup_nodes()
+    .await
+}
+
+/// The triple at which `lookup` returns the id of `node`, if it does.
+fn returned_as(lookup: &LookupNodes, node: &Node) -> Option<Node> {
+    lookup
+        .nodes
+        .iter()
+        .find(|returned| returned.id == node.id)
+        .cloned()
+}
+
+/// Three peers name the holder without an IP address, without a port,
+/// and at an address that does not parse; a fourth, farther from the
+/// key and so asked later, names it at its triple. The three are
+/// dropped from their answers, the holder is asked at its triple, the
+/// read finds its record and a lookup of nodes returns it there.
+#[test]
+fn a_triple_without_an_address_that_parses_does_not_hide_the_holder() {
+    paused_runtime().block_on(async {
+        let holder = at(0x08, 0);
+        let unusable = [
+            Node::new(holder.id, None, Some(7000)),
+            Node::new(holder.id, Some("127.0.0.1".into()), None),
+            Node::new(holder.id, Some("not an address".into()), Some(7000)),
+        ];
+        let mut peers = vec![(holder.clone(), holding(b"record"))];
+        let mut initial = vec![];
+        for (first, triple) in (0x41..).zip(unusable) {
+            let peer = at(first, 0);
+            peers.push((peer.clone(), naming(vec![triple])));
+            initial.push(peer);
+        }
+        let honest = at(0x50, 0);
+        peers.push((honest.clone(), naming(vec![holder.clone()])));
+        initial.push(honest);
+
+        let network = Network::new(20, peers.clone());
+        let outcome = read_record(&network, initial.clone()).await;
+        assert_eq!(outcome, ValueSearch::Found(b"record".to_vec()));
+        assert_eq!(network.asked_under(&holder), vec![holder.clone()]);
+
+        let network = Network::new(20, peers);
+        let lookup = find_nodes(&network, initial, 20, 3).await;
+        assert_eq!(returned_as(&lookup, &holder), Some(holder.clone()));
+        assert_eq!(network.asked_under(&holder), vec![holder]);
+    });
+}
+
+/// One answer names the holder twice, first at a triple that does not
+/// answer: an answer names each id once, so the second is never asked.
+#[test]
+fn an_answer_names_each_id_once() {
+    paused_runtime().block_on(async {
+        let holder = at(0x08, 0);
+        let silent = moved(&holder, 7001);
+        let peer = at(0x41, 0);
+        let network = Network::new(
+            20,
+            [
+                (holder.clone(), naming(vec![])),
+                (peer.clone(), naming(vec![silent.clone(), holder.clone()])),
+            ],
+        );
+        let lookup = find_nodes(&network, vec![peer], 20, 3).await;
+        assert_eq!(network.asked_under(&holder), vec![silent]);
+        assert_eq!(returned_as(&lookup, &holder), None);
+    });
+}
+
+/// One peer names the holder at a triple that does not answer; while
+/// that request waits, a slower peer names it at its triple. The holder
+/// is asked there too, and returned there, as a node that answered.
+#[test]
+fn a_silent_triple_does_not_hide_the_same_id_at_another() {
+    paused_runtime().block_on(async {
+        let holder = at(0x08, 0);
+        let silent = moved(&holder, 7001);
+        let (first, second) = (at(0x41, 0), at(0x42, 0));
+        let network = Network::new(
+            20,
+            [
+                (holder.clone(), naming(vec![])),
+                (first.clone(), naming(vec![silent.clone()])),
+                (second.clone(), slow(100, vec![holder.clone()])),
+            ],
+        );
+        let lookup = find_nodes(&network, vec![first, second], 20, 3).await;
+        assert_eq!(network.asked_under(&holder), vec![silent, holder.clone()]);
+        assert_eq!(returned_as(&lookup, &holder), Some(holder));
+    });
+}
+
+/// A peer names the holder at a triple of its own, which answers at
+/// once, under the holder's id, with a forged record; a slower honest
+/// peer names the holder at its triple. The forged record is discarded
+/// and the read finds the holder's.
+#[test]
+fn a_forged_record_under_the_holder_id_does_not_hide_the_holder() {
+    paused_runtime().block_on(async {
+        let holder = at(0x08, 0);
+        let posing = moved(&holder, 7001);
+        let (attacker, honest) = (at(0x41, 0), at(0x42, 0));
+        let network = Network::new(
+            20,
+            [
+                (holder.clone(), holding(b"record")),
+                (posing.clone(), holding(b"forged")),
+                (attacker.clone(), naming(vec![posing.clone()])),
+                (honest.clone(), slow(100, vec![holder.clone()])),
+            ],
+        );
+        let outcome = read_record(&network, vec![attacker, honest]).await;
+        assert_eq!(outcome, ValueSearch::Found(b"record".to_vec()));
+        assert_eq!(network.asked_under(&holder), vec![posing, holder]);
+    });
+}
+
+/// Five peers each name one id at a triple of their own, none of which
+/// answers: it is asked at `alpha` = 3 of them, no more.
+#[test]
+fn an_id_is_asked_at_alpha_triples_at_most() {
+    paused_runtime().block_on(async {
+        let named = at(0x08, 0);
+        let peers: Vec<(Node, Peer)> = (1..=5)
+            .map(|i| {
+                (
+                    at(0x40 + i, 0),
+                    naming(vec![moved(&named, 7000 + u16::from(i))]),
+                )
+            })
+            .collect();
+        let initial = peers.iter().map(|(node, _)| node.clone()).collect();
+        let network = Network::new(20, peers);
+        let lookup = find_nodes(&network, initial, 20, 3).await;
+        assert_eq!(network.asked_under(&named).len(), 3);
+        assert_eq!(returned_as(&lookup, &named), None);
+    });
+}
+
+/// `k` = 4. An honest peer names the four nodes closest to the key at
+/// their triples, which answer in 10 ms; a peer then names each of them
+/// also at a triple of its own, which answers at once under that id. The
+/// lookup asks each of the four at both triples and returns four distinct
+/// ids: the triples of one id hold one place among the `k` closest, so the
+/// lookup does not end after asking two of them.
+#[test]
+fn the_triples_of_one_id_hold_one_place_among_the_k_closest() {
+    paused_runtime().block_on(async {
+        let honest: Vec<Node> = (1..=6).map(|first| at(first, 0)).collect();
+        let posing: Vec<Node> = honest[..4]
+            .iter()
+            .zip(7001..)
+            .map(|(node, port)| moved(node, port))
+            .collect();
+        let (reporter, attacker) = (at(0x30, 0), at(0x40, 0));
+        let mut peers: Vec<(Node, Peer)> = honest
+            .iter()
+            .map(|node| (node.clone(), slow(10, honest.clone())))
+            .collect();
+        peers.extend(posing.iter().map(|node| (node.clone(), naming(vec![]))));
+        peers.push((reporter.clone(), naming(honest.clone())));
+        peers.push((attacker.clone(), slow(1, posing.clone())));
+        let network = Network::new(4, peers);
+
+        let lookup = find_nodes(&network, vec![reporter, attacker], 4, 3).await;
+        for node in honest[..4].iter().chain(&posing) {
+            assert!(network.was_asked(node), "{node} was not asked");
+        }
+        let ids: Vec<_> = lookup.nodes.iter().map(|node| node.id).collect();
+        let closest: Vec<_> = honest[..4].iter().map(|node| node.id).collect();
+        assert_eq!(ids, closest);
+    });
+}
+
+/// The lookup starts from the holder, at the triple the reader's
+/// routing table holds, which answers in 100 ms; a peer names the
+/// holder at a triple of its own, which answers at once under the
+/// holder's id. The holder's triple is asked first, and the lookup of
+/// nodes returns the holder at it.
+#[test]
+fn the_triple_the_table_holds_comes_first() {
+    paused_runtime().block_on(async {
+        let holder = at(0x08, 0);
+        let posing = moved(&holder, 7001);
+        let attacker = at(0x41, 0);
+        let network = Network::new(
+            20,
+            [
+                (holder.clone(), slow(100, vec![])),
+                (posing.clone(), naming(vec![])),
+                (attacker.clone(), naming(vec![posing])),
+            ],
+        );
+        let lookup = find_nodes(&network, vec![holder.clone(), attacker], 20, 3).await;
+        assert_eq!(network.asked_under(&holder).first(), Some(&holder));
+        assert_eq!(returned_as(&lookup, &holder), Some(holder));
+    });
+}
+
+/// The reader's routing table holds the holder, though not among the peers
+/// the lookup starts from. A peer names the holder at a triple of its own,
+/// which answers at once under the holder's id; an honest peer, slower,
+/// names the holder at its triple, which answers later. The lookup of
+/// nodes returns the holder at the triple the table holds.
+#[test]
+fn the_triple_the_table_holds_is_returned_though_it_answers_later() {
+    paused_runtime().block_on(async {
+        let holder = at(0x08, 0);
+        let posing = moved(&holder, 7001);
+        let (attacker, honest) = (at(0x41, 0), at(0x42, 0));
+        let network = Network::with_table(
+            20,
+            [
+                (holder.clone(), slow(100, vec![])),
+                (posing.clone(), naming(vec![])),
+                (attacker.clone(), naming(vec![posing.clone()])),
+                (honest.clone(), slow(10, vec![holder.clone()])),
+            ],
+            [(holder.clone(), Held::Live)],
+        );
+        let lookup = find_nodes(&network, vec![attacker, honest], 20, 3).await;
+        assert_eq!(network.asked_under(&holder), vec![posing, holder.clone()]);
+        assert_eq!(returned_as(&lookup, &holder), Some(holder));
     });
 }
