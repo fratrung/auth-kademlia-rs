@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use tokio::time::Instant;
+
 use crate::crawling::{FindPayload, Held, RawResponse, SpiderProtocol};
 use crate::node::Node;
 use crate::utils::ID_LEN;
@@ -33,7 +35,7 @@ pub(super) fn test_runtime() -> tokio::runtime::Runtime {
 
 /// When a request to a node that never answers fails, as the protocol's
 /// request timeout.
-const REQUEST_TIMEOUT: Duration = Duration::from_millis(2500);
+pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_millis(2500);
 
 /// A node of a `Network`.
 #[derive(Clone, Default)]
@@ -52,13 +54,14 @@ pub(super) struct Peer {
 /// without an address that parses fails at once, as the protocol's does;
 /// to any other triple it never answers, and fails at `REQUEST_TIMEOUT`, as
 /// a node made up at an address where nobody listens. The reader's routing
-/// table holds the triples in `table`.
+/// table holds the triples in `table`. It notes each triple asked, with
+/// the time of the request.
 #[derive(Default)]
 pub(super) struct Network {
     pub(super) peers: HashMap<Node, Peer>,
     table: HashMap<Node, Held>,
     ksize: usize,
-    pub(super) asked: Mutex<Vec<Node>>,
+    pub(super) asked: Mutex<Vec<(Node, Instant)>>,
 }
 
 impl Network {
@@ -81,7 +84,17 @@ impl Network {
     }
 
     pub(super) fn was_asked(&self, node: &Node) -> bool {
-        self.asked.lock().unwrap().contains(node)
+        self.asked_when(node).is_some()
+    }
+
+    /// When `node` was first asked, if it was.
+    pub(super) fn asked_when(&self, node: &Node) -> Option<Instant> {
+        self.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(asked, _)| asked == node)
+            .map(|(_, when)| *when)
     }
 
     /// The triples asked under the id of `node`, in the order asked.
@@ -90,13 +103,16 @@ impl Network {
             .lock()
             .unwrap()
             .iter()
-            .filter(|asked| asked.id == node.id)
-            .cloned()
+            .filter(|(asked, _)| asked.id == node.id)
+            .map(|(asked, _)| asked.clone())
             .collect()
     }
 
     async fn answer(&self, peer: Node, target: Node, find_value: bool) -> RawResponse {
-        self.asked.lock().unwrap().push(peer.clone());
+        self.asked
+            .lock()
+            .unwrap()
+            .push((peer.clone(), Instant::now()));
         if peer.socket_addr().is_none() {
             return RawResponse(false, FindPayload::Empty);
         }

@@ -328,7 +328,8 @@ fn an_answer_names_each_id_once() {
 
 /// One peer names the holder at a triple that does not answer; while
 /// that request waits, a slower peer names it at its triple. The holder
-/// is asked there too, and returned there, as a node that answered.
+/// is asked there too, before the first request fails, and returned
+/// there, as a node that answered.
 #[test]
 fn a_silent_triple_does_not_hide_the_same_id_at_another() {
     paused_runtime().block_on(async {
@@ -344,7 +345,15 @@ fn a_silent_triple_does_not_hide_the_same_id_at_another() {
             ],
         );
         let lookup = find_nodes(&network, vec![first, second], 20, 3).await;
-        assert_eq!(network.asked_under(&holder), vec![silent, holder.clone()]);
+        assert_eq!(
+            network.asked_under(&holder),
+            vec![silent.clone(), holder.clone()]
+        );
+        let first_fails = network.asked_when(&silent).unwrap() + REQUEST_TIMEOUT;
+        assert!(
+            network.asked_when(&holder).unwrap() < first_fails,
+            "{holder} was asked only once the request to {silent} failed"
+        );
         assert_eq!(returned_as(&lookup, &holder), Some(holder));
     });
 }
