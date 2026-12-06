@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 455 tests
-cargo test --features counters       # 460: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 464: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 464 tests
+cargo test --features counters       # 469: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 473: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -179,13 +179,31 @@ Large PQ records (~6 KB) are split into 1400-byte chunks. Per UDP datagram
 ```
 `frag_id` is unique per message per sender, `index` 0-based, `total` ≥ 1.
 Constants: `FRAG_CHUNK_SIZE=1400`, `FRAG_HEADER_LEN=12`,
-`MAX_MESSAGE_SIZE=256 KB`, `MAX_FRAGMENTS=188`, `REASSEMBLY_TTL=10 s`.
+`MAX_MESSAGE_SIZE=256 KB`, `MAX_FRAGMENTS=188`, `REASSEMBLY_TTL=10 s`,
+`REASSEMBLY_BUDGET=8 MiB`. Every fragment but the last is full
+(`parse_fragment`), as the sender makes it.
 `handle_datagram()` reassembles before deserialising (`accept_fragment`). A
 fragment whose total is above `MAX_FRAGMENTS` is discarded before the
 reassembly buffer, and a message longer than `MAX_MESSAGE_SIZE` is dropped:
 the sender refuses the same ones. Count the last fragment by its real length:
 counted as full, the receiver dropped messages just under 256 KiB that the
 sender let through.
+
+`Reassembly` holds every partial message within `REASSEMBLY_BUDGET`, charged
+on the fragments that have arrived, plus `MESSAGE_ALLOWANCE` (256 B) per
+message and `FRAGMENT_ALLOWANCE` (64 B) per fragment. Nothing is reserved
+for the total a fragment announces: any sender can make it up. When a
+fragment does not fit, the oldest partial messages leave, whoever sent them
+(RFC 8900, §3.7: flush reassembly buffers when necessary). An honest message
+is whole within milliseconds of its first fragment; a request that lost one
+comes back whole with its resend. Do not go back to refusing the new
+message, to a count of messages, or to a limit per source: with 64 messages,
+8 per address and port, and the newest refused, 64 KADF headers of 12 bytes
+from 8 ports kept every record out of a node, and a gateway reading 64 DIDs
+at once dropped its own answers. Nor choose whom to evict by source address:
+a sender writes any address over UDP, and one partial message under each of
+many forged addresses would make an honest holder, with several answers in
+flight, the heaviest source.
 
 ## RPC message types (`src/protocol/messages.rs`)
 | Variant | Direction | Purpose |
@@ -556,7 +574,8 @@ All RPCs are serialised with `bincode` and framed with a
   made-up ids would veto every empty replica (Douceur, "The Sybil Attack").
   Do not switch the check back to `FindValue`: a hash fits in one datagram, a
   record takes 5–6 fragments per holder, and a burst of STOREs made the
-  replica drop the holders' answers (`MAX_REASSEMBLY_ENTRIES_PER_PEER`). The
+  replica drop the holders' answers (then at most 8 messages in reassembly
+  per peer). The
   limit that remains is in `DESIGN.md`, section 13.
 - There is no DELETE API or RPC: TTL expiry is the only way a record is
   removed.
@@ -591,11 +610,11 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/scenarios/churn.rs` | 1 | Publisher leaves, record survives for a new joiner |
 | `tests/scenarios/worker_pool.rs` | 1 | 40-client burst, all responses delivered |
 | `tests/scenarios/crypto.rs` | 4 | Tamper, injection, downgrade, revocation |
-| `tests/quorum_tests.rs` | 16 | DID GET without a vote, multi-hop lookup, Status List quorum and update, retries, the network check of an empty replica |
+| `tests/quorum_tests.rs` | 17 | DID GET without a vote, multi-hop lookup, a gateway's 64 reads, eight at a time, Status List quorum and update, retries, the network check of an empty replica |
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 330 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 338 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.
@@ -647,8 +666,9 @@ ranges are respected.
 | 16076–16078 | a restarted replica pushes its records once it has joined (`src/network/mod.rs`) |
 | 16079–16082 | a node that synchronizes once per listen (`tests/sync_tests.rs`, feature `counters`), on 127.0.0.1 to 127.0.0.3 |
 | 16083–16084 | a publication whose lookup was cut short (`src/network/publish.rs`) |
+| 16085–16091 | a gateway reading 64 DIDs eight at a time from six holders (`tests/quorum_tests.rs`) |
 
-When adding a new integration test use ports **16085+** and document them here (15900 is reserved below).
+When adding a new integration test use ports **16092+** and document them here (15900 is reserved below).
 
 | 15900 | resilience test: Node A victim (host-exposed UDP, Docker only) |
 

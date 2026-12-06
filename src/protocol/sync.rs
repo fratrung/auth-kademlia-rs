@@ -61,8 +61,8 @@ const LIST_DEADLINE: Duration = Duration::from_secs(5);
 /// Records fetched at once.
 const FETCHES: usize = 4;
 
-/// Records fetched at once from one neighbour: a peer has at most
-/// `MAX_REASSEMBLY_ENTRIES_PER_PEER` (8) messages in reassembly here.
+/// Records fetched at once from one neighbour, so that the fetches spread
+/// over several neighbours and one slow to answer holds back two at most.
 const FETCHES_PER_NEIGHBOUR: usize = 2;
 
 /// Neighbours asked at least, whatever `k`. With a small `k` the other

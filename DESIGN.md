@@ -223,11 +223,23 @@ address it comes from.
 
 Post-quantum records are about 7 KB, more than one datagram, so every message
 is split into fragments of at most 1400 bytes with a 12-byte header (`KADF`,
-fragment id, index, total). Reassembly is bounded: at most 256 KB per message,
-so at most 188 fragments, the last one partly filled, 64 partial messages in
-all, 8 per peer, kept 10 s. These limits protect memory.
-They also mean that a node receiving many large answers from the same peer at
-once drops some: section 7 explains why the STORE check asks for hashes.
+fragment id, index, total). Every fragment but the last is full. A message
+is at most 256 KB, so at most 188 fragments. Partial messages are kept 10 s
+and hold at most 8 MiB in all, counted on the fragments that have arrived,
+never on the total a fragment announces, which any sender can make up. When a
+fragment does not fit, the oldest partial messages leave, whoever sent them.
+The fragments of an honest message leave one after the other, so it is whole
+within milliseconds; the oldest are those that lost a fragment, which a
+resent request brings back whole, and those a sender opens and never
+completes, under whatever address it writes. This is the remedy [RFC 8900]
+gives for the exhaustion of reassembly buffers, flushing them when
+necessary; FreeBSD reuses its oldest reassembly queue [FreeBSD ip_reass],
+and Linux bounds the memory of IP fragments in bytes [Linux ip-sysctl]. The
+bound was 64 partial messages, 8 per peer, and a full node refused the new
+one: 64 headers of 12 bytes kept every record out of it for 10 s, and a
+gateway reading 64 DIDs at once, three answers carrying a record for each,
+filled it by itself and some reads came back empty. Hashes still fit in one
+datagram, which is why the STORE check asks for them (section 7).
 
 | Request | Answer | Purpose |
 |---|---|---|
@@ -758,8 +770,8 @@ any list the issuer signed, an older one included.
   expiries and the daily flush run on the blocking pool.
 - A node that starts asks its neighbours for its records once per start
   (section 11): at most 64 pages from each, waited for 5 s at most, four
-  records fetched at once and two from one neighbour, which has at most 8
-  messages in reassembly here, and it stops after 30 s, at its storage
+  records fetched at once and at most two from one neighbour, and it stops
+  after 30 s, at its storage
   budget, or when a write cannot be made durable; what is left comes with a
   republication. The deadline is a last bound: a neighbour that lists keys
   it never shows costs two fetches at most. A neighbour builds one page at a time, whoever
@@ -768,6 +780,8 @@ any list the issuer signed, an older one included.
   address: a `FindValue` already brings back a whole record from any
   address, and a sender over UDP can write another source address in each
   request.
+- Partial messages hold at most 8 MiB, and the oldest leave when a fragment
+  does not fit (section 4).
 - Sending new nodes their records (section 11) scans the whole storage, so one
   scan runs at a time and at most 256 nodes wait for it. The bound is on the
   records, not on the routing table: a node met beyond it is still added. The
@@ -811,6 +825,25 @@ any list the issuer signed, an older one included.
   at random for each request, so a node that does not read the traffic cannot
   answer for another; one that reads it can, and then hide a higher record
   from an empty replica as above.
+- **A flood of fragments still pushes honest messages out.** A sender that
+  opens new partial messages faster than an honest message completes, tens
+  of thousands within a few milliseconds, under forged addresses if it
+  likes, pushes that message out of reassembly. Such a flood also fills the
+  link, and only the network can stop it. A node that asks for more answers
+  carrying a record at once than 8 MiB holds, about a thousand, loses the
+  oldest of them the same way.
+- **A node that asks for many records at once can lose answers in its
+  socket.** The node leaves the socket's receive buffer at the system
+  default (`net.core.rmem_default`, 212992 bytes on the test machine), and
+  UDP has no flow control: answers that arrive faster than the node reads
+  them are dropped by the kernel before reassembly sees them [RFC 8085,
+  §5]. Resends recover a few. A gateway asking for 64 records at once, with
+  its holders on the same machine, lost thousands of datagrams and some
+  reads came back empty. This is the incast of synchronized reads
+  [Phanishayee 2008], where a larger buffer only moves the threshold: an
+  application that reads many DIDs keeps a few reads in flight (the
+  gateway test keeps eight), regulating the bursts it causes [RFC 8085,
+  §3.1.6].
 - **A stolen key of a published position** can sign another document at
   that position, which holders refuse and an empty replica that sees no
   higher position may store. The owner's next position supersedes it.
@@ -859,6 +892,8 @@ experiments and their results.
   https://doi.org/10.1007/3-540-45748-8_24
 - [FIPS 204] NIST, "Module-Lattice-Based Digital Signature Standard", FIPS
   204, August 2024.
+- [FreeBSD ip_reass] FreeBSD, `sys/netinet/ip_reass.c`, `ipq_reuse`.
+  https://github.com/freebsd/freebsd-src/blob/main/sys/netinet/ip_reass.c
 - [Hohpe 2003] G. Hohpe and B. Woolf, *Enterprise Integration Patterns*,
   Addison-Wesley, 2003, "Idempotent Receiver".
 - [Karn 1987] P. Karn and C. Partridge, "Improving Round-Trip Time Estimates in
@@ -866,16 +901,28 @@ experiments and their results.
 - [KERI] Trust over IP, "Key Event Receipt Infrastructure (KERI)", v1.1,
   "Pre-rotation" and "Reserve Rotation".
   https://trustoverip.github.io/kswg-keri-specification/
+- [Linux ip-sysctl] The Linux kernel documentation, "IP Sysctl",
+  `ipfrag_high_thresh`. https://docs.kernel.org/networking/ip-sysctl.html
 - [Maymounkov 2002] P. Maymounkov and D. Mazières, "Kademlia: A Peer-to-peer
   Information System Based on the XOR Metric", IPTPS 2002.
 - [Oxide RFD 609] Oxide Computer Company, "Futurelock", RFD 609, 2025.
   https://rfd.shared.oxide.computer/rfd/0609
+- [Phanishayee 2008] A. Phanishayee, E. Krevat, V. Vasudevan, D. G.
+  Andersen, G. R. Ganger, G. A. Gibson and S. Seshan, "Measurement and
+  Analysis of TCP Throughput Collapse in Cluster-based Storage Systems",
+  USENIX FAST 2008, §1, §4.3.
+  https://www.usenix.org/legacy/events/fast08/tech/full_papers/phanishayee/phanishayee_html/index.html
 - [RFC 6298] V. Paxson, M. Allman, J. Chu and M. Sargent, "Computing TCP's
   Retransmission Timer", RFC 6298, 2011.
+- [RFC 8085] L. Eggert, G. Fairhurst and G. Shepherd, "UDP Usage
+  Guidelines", RFC 8085 (BCP 145), 2017, §3.1.6, §5.
+  https://www.rfc-editor.org/rfc/rfc8085
 - [RFC 8391] A. Huelsing, D. Butin, S. Gazdag, J. Rijneveld and A. Mohaisen,
   "XMSS: eXtended Merkle Signature Scheme", RFC 8391, 2018, §4.1.8.
 - [RFC 8554] D. McGrew, M. Curcio and S. Fluhrer, "Leighton-Micali Hash-Based
   Signatures", RFC 8554, 2019, §5.4.
+- [RFC 8900] "IP Fragmentation Considered Fragile", RFC 8900, 2020, §3.7.
+  https://www.rfc-editor.org/rfc/rfc8900
 - [RFC 9110] R. Fielding, M. Nottingham and J. Reschke, "HTTP Semantics",
   RFC 9110, 2022, §9.2.2 "Idempotent Methods".
 - [RFC 9162] B. Laurie, E. Messeri and R. Stradling, "Certificate

@@ -2,7 +2,7 @@
 //!
 //! Every test uses real UDP nodes and valid ML-DSA-65 records. Records are
 //! injected only after bootstrap so the tests control the exact replica state.
-//! Ports: 15866-15894, 15904-15905, 15913-15923, 15928-15953.
+//! Ports: 15866-15894, 15904-15905, 15913-15923, 15928-15953, 16085-16091.
 
 mod common;
 
@@ -12,7 +12,6 @@ use std::time::Duration;
 
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
 use auth_kademlia_rs::crypto::mldsa::MlDsa65KeyPair;
-use auth_kademlia_rs::fragmentation::MAX_REASSEMBLY_ENTRIES_PER_PEER;
 use auth_kademlia_rs::network::Server;
 use auth_kademlia_rs::node::Node;
 use auth_kademlia_rs::protocol::StoreStatus;
@@ -545,9 +544,9 @@ fn a_node_holding_an_invalid_copy_does_not_block_the_store() {
 /// STOREs at once must not hold those workers: every lookup must still
 /// receive its answers and the record it fetches. Answers are spread over
 /// the workers in turn, so a single held worker is enough to delay some.
-/// One sender and one holder: each can have at most
-/// `MAX_REASSEMBLY_ENTRIES_PER_PEER` fragmented messages in flight to the
-/// replica, and the rest would be dropped.
+/// One sender and one holder, each with 16 fragmented messages in flight to
+/// the replica at once: the reassembly once took 8 per peer and dropped the
+/// rest.
 #[test]
 fn many_stores_to_an_empty_replica_all_get_their_lookup_answers() {
     runtime().block_on(async {
@@ -558,7 +557,7 @@ fn many_stores_to_an_empty_replica_all_get_their_lookup_answers() {
         let sender = start_node(15950, issuer, node_id(81)).await;
         bootstrap_to(&replica, &[15949]).await;
 
-        let count = MAX_REASSEMBLY_ENTRIES_PER_PEER;
+        let count = 16;
         let mut chains = Vec::with_capacity(count);
         for _ in 0..count {
             let chain = Chain::with_versions(1);
@@ -585,6 +584,48 @@ fn many_stores_to_an_empty_replica_all_get_their_lookup_answers() {
         for chain in &chains {
             assert_eq!(replica.storage.get(&chain.key), Some(chain.version(1)));
         }
+    });
+}
+
+/// A gateway reads 64 DIDs from six holders, eight at a time: each read
+/// asks `alpha` = 3 of them, so up to 24 answers carrying a record reach the
+/// gateway together, and every read finds its record. Eight at a time keeps
+/// the answers within the socket's receive buffer, which the node leaves at
+/// the system default: with 64 at once the kernel dropped thousands of
+/// datagrams on loopback and some reads came back empty (`DESIGN.md`,
+/// section 13). That the reassembly takes the answers to 64 reads at once is
+/// checked without the kernel, in `src/fragmentation.rs`.
+#[test]
+fn a_gateway_reading_64_dids_eight_at_a_time_finds_every_record() {
+    use futures::StreamExt;
+
+    runtime().block_on(async {
+        let issuer = Path::new("issuer_pub_key.bin");
+        let gateway = start_node(16085, issuer, node_id(90)).await;
+        let mut holders = Vec::new();
+        for (port, marker) in (16086..=16091).zip(91..) {
+            holders.push(start_node(port, issuer, node_id(marker)).await);
+        }
+        bootstrap_to(&gateway, &[16086, 16087, 16088, 16089, 16090, 16091]).await;
+
+        let chains: Vec<Chain> = (0..64).map(|_| Chain::new()).collect();
+        for holder in &holders {
+            for chain in &chains {
+                holder.storage.set(chain.key.to_vec(), chain.version(0));
+            }
+        }
+
+        let found: Vec<_> = futures::stream::iter(&chains)
+            .map(|chain| gateway.get(&chain.did))
+            .buffered(8)
+            .collect()
+            .await;
+        let missing = chains
+            .iter()
+            .zip(&found)
+            .filter(|(chain, found)| found.as_deref() != Some(chain.version(0).as_slice()))
+            .count();
+        assert_eq!(missing, 0, "{missing} of 64 reads did not find their record");
     });
 }
 

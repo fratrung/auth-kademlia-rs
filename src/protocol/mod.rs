@@ -36,7 +36,6 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
-use std::time::Instant;
 
 use dashmap::DashMap;
 use tokio::net::UdpSocket;
@@ -101,7 +100,6 @@ pub struct KademliaProtocol {
     /// (`next_id`, `fresh_id`).
     next_frag_id: AtomicU32,
     reassembly: ReassemblyMap,
-    last_reassembly_gc: Mutex<Instant>,
     /// Every task that keeps this protocol and its socket alive. `None` once
     /// the node has stopped, so no task can start during or after shutdown.
     tasks: StdMutex<Option<JoinSet<()>>>,
@@ -167,8 +165,7 @@ impl KademliaProtocol {
             requests_in_progress: Arc::new(DashMap::new()),
             counters: Counters::default(),
             next_frag_id: AtomicU32::new(rand::random()),
-            reassembly: Arc::new(Mutex::new(HashMap::new())),
-            last_reassembly_gc: Mutex::new(Instant::now()),
+            reassembly: ReassemblyMap::default(),
             tasks: StdMutex::new(Some(JoinSet::new())),
             seeds: StdMutex::new(Vec::new()),
             bootstraps: AtomicUsize::new(0),

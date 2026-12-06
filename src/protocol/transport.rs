@@ -9,15 +9,12 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dashmap::DashMap;
 use tokio::sync::{oneshot, Mutex, Notify};
 
-use crate::fragmentation::{
-    accept_fragment, encode_fragments, parse_fragment, MAX_MESSAGE_SIZE, REASSEMBLY_GC_INTERVAL,
-    REASSEMBLY_TTL,
-};
+use crate::fragmentation::{accept_fragment, encode_fragments, parse_fragment, MAX_MESSAGE_SIZE};
 use crate::node::Node;
 use crate::protocol::messages::{
     carried_record, record_hash, rpc_message_name, ExpectedResponse, Frame, RpcMessage,
@@ -118,22 +115,6 @@ impl KademliaProtocol {
 
     fn next_frag_id_val(&self) -> u32 {
         self.next_frag_id.fetch_add(1, Ordering::Relaxed)
-    }
-
-    /// Drop reassembly buffers older than `REASSEMBLY_TTL` at a bounded cadence.
-    /// This keeps the O(n) sweep off the per-fragment hot path.
-    async fn gc_reassembly(&self) {
-        let now = Instant::now();
-        {
-            let mut last_gc = self.last_reassembly_gc.lock().await;
-            if now.duration_since(*last_gc) < REASSEMBLY_GC_INTERVAL {
-                return;
-            }
-            *last_gc = now;
-        }
-
-        let mut map = self.reassembly.lock().await;
-        map.retain(|_, entry| now.duration_since(entry.created_at) < REASSEMBLY_TTL);
     }
 
     /// Serialize and fragment a frame for `addr`. `None` if it cannot be sent.
@@ -336,8 +317,6 @@ impl KademliaProtocol {
         let payload: Vec<u8> = if header.total == 1 {
             chunk.to_vec()
         } else {
-            self.gc_reassembly().await;
-
             match accept_fragment(&self.reassembly, peer, &header, chunk).await {
                 Some(payload) => payload,
                 None => return,
@@ -483,13 +462,17 @@ impl KademliaProtocol {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::Ordering;
+    use std::time::Instant;
 
     use tokio::time::timeout;
 
     use crate::auth_handler::tree::MAX_RECORD_LEN;
-    use crate::fragmentation::{FRAG_CHUNK_SIZE, MAX_REASSEMBLY_ENTRIES};
+    use crate::fragmentation::{
+        FRAG_CHUNK_SIZE, FRAGMENT_ALLOWANCE, MESSAGE_ALLOWANCE, REASSEMBLY_BUDGET,
+    };
     use crate::protocol::messages::{ExpectedResponse, Frame, RpcMessage, StoreStatus};
     use crate::protocol::test_support::*;
+    use crate::storage::{ForgetfulStorage, IStorage};
     use crate::utils::ID_LEN;
 
     use super::*;
@@ -972,19 +955,24 @@ mod tests {
         assert!(protocol.reassembly.lock().await.is_empty());
     }
 
+    /// The reassembly keeps within its budget: past it, the newest message
+    /// gets in and the oldest leave. A fragment whose total differs from the
+    /// first one's drops the message.
     #[tokio::test]
-    async fn reassembly_limits_entries_and_discards_inconsistent_totals() {
+    async fn reassembly_stays_within_its_budget_and_discards_inconsistent_totals() {
         let protocol = test_protocol(Arc::new(TestHandler::new(true, true)), false).await;
         let incomplete = encode_fragments(0, &vec![0; FRAG_CHUNK_SIZE + 1]);
-        for port in 9400..(9400 + MAX_REASSEMBLY_ENTRIES as u16 + 1) {
-            let peer: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+        let opening = FRAG_CHUNK_SIZE + FRAGMENT_ALLOWANCE + MESSAGE_ALLOWANCE;
+        let count = (REASSEMBLY_BUDGET / opening + 10) as u16;
+        for port in 0..count {
+            let peer = SocketAddr::from(([127, 0, 0, 1], 20_000 + port));
             protocol.handle_datagram(incomplete[0].clone(), peer).await;
         }
-        assert_eq!(
-            protocol.reassembly.lock().await.len(),
-            MAX_REASSEMBLY_ENTRIES,
-            "the global in-flight reassembly limit must be enforced"
-        );
+        let reassembly = protocol.reassembly.lock().await;
+        assert!(reassembly.held() <= REASSEMBLY_BUDGET);
+        assert!(reassembly.holds(SocketAddr::from(([127, 0, 0, 1], 20_000 + count - 1)), 0));
+        assert!(!reassembly.holds(SocketAddr::from(([127, 0, 0, 1], 20_000)), 0));
+        drop(reassembly);
 
         let fresh_protocol = test_protocol(Arc::new(TestHandler::new(true, true)), false).await;
         let peer: SocketAddr = "127.0.0.1:9500".parse().unwrap();
@@ -1000,6 +988,80 @@ mod tests {
             fresh_protocol.reassembly.lock().await.is_empty(),
             "an inconsistent fragment total must not poison the reassembly slot"
         );
+    }
+
+    /// A peer fills the reassembly with messages it never completes and
+    /// keeps opening new ones, from 8 ports or under a new forged address
+    /// each time, while an honest node sends a STORE: the STORE is stored.
+    /// The 12-byte header alone is refused; the last fragment, which may be
+    /// short, opens a message with one byte. 64 such headers from 8 ports
+    /// once kept every fragmented message out for 10 s.
+    #[tokio::test]
+    async fn a_store_gets_through_while_a_peer_floods_the_reassembly() {
+        fn opening(frag_id: u32, payload: usize) -> Vec<u8> {
+            let mut datagram = b"KADF".to_vec();
+            datagram.extend_from_slice(&frag_id.to_be_bytes());
+            let index: u16 = if payload == 0 { 0 } else { 187 };
+            datagram.extend_from_slice(&index.to_be_bytes());
+            datagram.extend_from_slice(&188u16.to_be_bytes());
+            datagram.resize(datagram.len() + payload, 0);
+            datagram
+        }
+        fn attacker(forged: bool, frag_id: u32) -> SocketAddr {
+            if forged {
+                let [_, a, b, c] = frag_id.to_be_bytes();
+                SocketAddr::from(([10, a, b, c], 4000))
+            } else {
+                SocketAddr::from(([127, 0, 0, 1], 9000 + (frag_id % 8) as u16))
+            }
+        }
+
+        for forged in [false, true] {
+            let victim = test_protocol(Arc::new(TestHandler::new(true, true)), false).await;
+            serve(&victim);
+            victim.handle_datagram(opening(0, 0), attacker(forged, 0)).await;
+            assert!(victim.reassembly.lock().await.is_empty());
+
+            let fill = (REASSEMBLY_BUDGET / (1 + FRAGMENT_ALLOWANCE + MESSAGE_ALLOWANCE)) as u32;
+            for frag_id in 1..=fill {
+                victim
+                    .handle_datagram(opening(frag_id, 1), attacker(forged, frag_id))
+                    .await;
+            }
+            let flooding = tokio::spawn({
+                let victim = Arc::clone(&victim);
+                async move {
+                    for frag_id in fill + 1.. {
+                        victim
+                            .handle_datagram(opening(frag_id, 1), attacker(forged, frag_id))
+                            .await;
+                        tokio::task::yield_now().await;
+                    }
+                }
+            });
+
+            let socket = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+            let sender = Arc::new(KademliaProtocol::new(
+                Node::from_id([2; ID_LEN]),
+                socket,
+                Arc::new(ForgetfulStorage::new(-1)),
+                20,
+                3,
+                Arc::new(TestHandler::new(true, true)),
+                None,
+            ));
+            serve(&sender);
+            let owner = crate::auth_handler::test_tree::TreeOwner::new(3);
+            let record = owner.record(0, None);
+            let port = victim.socket.local_addr().unwrap().port();
+            let status = sender
+                .call_store_rpc(&contact_at([1; ID_LEN], port), owner.key, record)
+                .await;
+            flooding.abort();
+            assert_eq!(status, Some(StoreStatus::Stored), "forged: {forged}");
+            assert!(victim.storage.get(&owner.key).is_some());
+            assert!(victim.reassembly.lock().await.held() <= REASSEMBLY_BUDGET);
+        }
     }
 
     /// The longest record a replica accepts fits, with its envelope, in a

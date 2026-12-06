@@ -52,6 +52,9 @@ application.
   and `update_status_list(value)` replaces the Status List. The `set_detailed`
   report adds `stale_rejections` and `unproven_refusals`, and the reason
   `newer_version`. Keys are DIDs. `Ed25519KeyManager` is removed.
+- **Reassembly:** `fragmentation::Reassembly` and `REASSEMBLY_BUDGET`
+  replace `ReassemblyEntry`, `MAX_REASSEMBLY_ENTRIES`,
+  `MAX_REASSEMBLY_ENTRIES_PER_PEER` and `REASSEMBLY_GC_INTERVAL`.
 
 ### Added
 
@@ -266,6 +269,15 @@ application.
   addresses of one id take one place among the `k` closest. A failure
   counts against a contact only when the request went to the address the
   routing table holds for it.
+- The partial messages a node reassembles hold at most 8 MiB, counted on the
+  fragments that have arrived, and when a fragment does not fit the oldest
+  leave, whoever sent them; a fragment other than the last must be full. The
+  limit was 64 partial messages, 8 per address and port, and a full node
+  refused the new one: 64 KADF headers of 12 bytes from 8 ports, sent again
+  every 10 s, kept every record out of a node (no STORE, no Status List
+  update, no answer carrying a record), and a gateway reading 64 DIDs at
+  once filled the 64 places with its own answers, so that 15 of 100 reads
+  came back empty on the Docker testbed (127 nodes, LAN).
 - A peer can no longer crash the task that sends it a record by answering
   with receipts without end: each receipt makes the next copy wait longer,
   never beyond the call's deadline. About 64 receipts for one STORE
