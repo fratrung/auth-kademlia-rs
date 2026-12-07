@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 464 tests
-cargo test --features counters       # 469: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 473: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 468 tests
+cargo test --features counters       # 473: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 477: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -425,7 +425,14 @@ All RPCs are serialised with `bincode` and framed with a
   `find_neighbors` touches the bucket of the target, evaluates every known
   primary contact with the full 256-bit XOR metric, excludes `target.id` and
   the optional caller-supplied peer, and returns the exact local top-k. Split
-  condition §4.2: `covers(local_node) OR depth % 5 != 0`.
+  condition §4.2: `covers(local_node) OR depth % 5 != 0`, where `depth` is
+  that of the bucket's range (the leading zeros of `lo ^ hi`), so a table
+  holds at most 1583 buckets
+  (`chosen_ids_keep_a_table_within_1583_buckets`). Do not go back to the
+  prefix the contacts share, Python's rule: the sender chooses the ids, and
+  21 sharing 251 bits split a far bucket into 253, 2520 into 29 409 buckets.
+  Buckets stay in key order (`split_bucket` puts both halves where the
+  bucket was), which the binary search of `bucket_index_for` relies on.
 
 ## Key invariants
 - **A record proves its own key** (ADR 0006, `tree_form`): its `id` decodes to
@@ -614,7 +621,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 338 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 342 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.

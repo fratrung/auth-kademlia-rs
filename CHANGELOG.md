@@ -278,6 +278,15 @@ application.
   update, no answer carrying a record), and a gateway reading 64 DIDs at
   once filled the 64 places with its own answers, so that 15 of 100 reads
   came back empty on the Docker testbed (127 nodes, LAN).
+- A routing table holds at most 1583 buckets, whatever ids it is sent. A
+  full bucket that does not cover the node's id splits while its depth is
+  not a multiple of 5 (Kademlia §4.2), and the depth is now that of the
+  bucket's range: it was the prefix its contacts shared, which the sender
+  of the ids chooses. 21 ids sharing 251 bits split a far bucket into 253,
+  250 of them empty, and 2520 ids from one address made 29 409 buckets: the
+  slowest insert took 135 ms with the table locked, and the hourly refresh
+  started one lookup per bucket at once. The bucket of an id is now found by
+  a binary search. With random ids the table is the same as before.
 - A peer can no longer crash the task that sends it a record by answering
   with receipts without end: each receipt makes the next copy wait longer,
   never beyond the call's deadline. About 64 receipts for one STORE

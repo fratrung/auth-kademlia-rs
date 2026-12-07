@@ -287,12 +287,17 @@ one, so all nodes of a network must run the same release.
 ## 5. Routing
 
 The routing table is Kademlia's: k-buckets over the 256-bit space, split when
-they cover the node's own id or when the depth is not a multiple of 5. A
-lookup asks `alpha` nodes at a time and moves towards the key until the `k`
-closest nodes it knows have all answered. Defaults: `k = 20`, `alpha = 3`.
-It does not wait for rounds (Kademlia §2.3): as soon as a request answers,
-fails, or goes unanswered for the wait before its first resend (section 4),
-500 ms for a node never heard from, the lookup asks the next closest node.
+they cover the node's own id or when the depth is not a multiple of 5
+(Kademlia §4.2). The depth is that of the bucket's range, "the length of the
+prefix shared by all nodes in the k-bucket's range", not the prefix its
+contacts share, as in Python: the sender of an id chooses it, and 21 ids
+sharing 251 bits split a far bucket into 253. A table holds at most 1583
+buckets. A lookup asks `alpha` nodes at a time and moves towards the key
+until the `k` closest nodes it knows have all answered. Defaults: `k = 20`,
+`alpha = 3`. It does not wait for rounds (Kademlia §2.3): as soon as a
+request answers, fails, or goes unanswered for the wait before its first
+resend (section 4), 500 ms for a node never heard from, the lookup asks the
+next closest node.
 A request set aside goes on until its timeout, and its answer still counts;
 among the `k` closest it also holds the end of the lookup, so a slow node
 there is still found. When `alpha` answers in a row bring no closer node,
@@ -812,11 +817,13 @@ any list the issuer signed, an older one included.
   on the credential check of section 8, and repair their copy.
 - **Made-up ids cannot forge, but they cost.** A node answering under many
   ids can delay a check up to its deadline, make the replica fetch up to
-  `k − 1` records, and fill routing tables. Its made-up nodes are asked only
-  after the answer that names them, so their claims come after those of the
-  nodes a replica knew: they hide a higher record only from a replica that
-  knew no node holding it (or from a node far from the key, which asks
-  `alpha` nodes at a time and may meet them first). It cannot make a replica
+  `k − 1` records, and fill routing tables, up to 1583 buckets (section 5),
+  whose hourly refresh then starts one lookup per bucket, all at once. Its
+  made-up nodes are asked only after the answer that names them, so their
+  claims come after those of the nodes a replica knew: they hide a higher
+  record only from a replica that knew no node holding it (or from a node
+  far from the key, which asks `alpha` nodes at a time and may meet them
+  first). It cannot make a replica
   store a record the owner did not sign. For a node the publisher's routing
   table does not hold, a peer that answers under its id at an address of its
   own, before the node does, is where the publication sends that node's
