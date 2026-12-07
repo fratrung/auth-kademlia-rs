@@ -1,0 +1,559 @@
+diff --git a/src/counters.rs b/src/counters.rs
+index 3d11836..b332898 100644
+--- a/src/counters.rs
++++ b/src/counters.rs
+@@ -12,6 +12,12 @@
+ //! - the network check of a STORE to an empty replica (`rpc_store`,
+ //!   `network_check`): how it ended, how many rounds its lookup took, and how
+ //!   long it lasted, apart for the checks that fetched claimed records.
++//!
++//! Kept apart, and emptied each time they are taken (`take_lookups`):
++//! - each lookup of nodes or of a value (`crate::crawling`): what it was,
++//!   how it ended, the requests it sent and how long it took;
++//! - the most requests the node had waiting for an answer at one time, all
++//!   of them, lookups or not.
+ 
+ use std::collections::BTreeMap;
+ use std::time::Duration;
+@@ -67,6 +73,67 @@ pub(crate) enum CheckEnd {
+ #[cfg(feature = "counters")]
+ const CHECK_ENDS: usize = CheckEnd::Superseded as usize + 1;
+ 
++/// The most lookups kept between two takes; beyond, they are counted only.
++pub const LOOKUP_LOG_LEN: usize = 16_384;
++
++/// What a lookup looked for, and for whom.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
++#[serde(rename_all = "snake_case")]
++pub enum LookupKind {
++    /// The `k` closest nodes: publication, republication, join, refresh of
++    /// buckets, update of the Status List.
++    Nodes,
++    /// A value, with no deadline of its caller: the read of a DID.
++    Value,
++    /// A value, within a deadline of its caller: the network check of an
++    /// empty replica, the repair.
++    ValueWithDeadline,
++}
++
++/// How a lookup ended.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
++#[serde(rename_all = "snake_case")]
++pub enum LookupEnd {
++    /// A lookup of nodes returned its nodes.
++    Nodes,
++    /// A value the caller approved.
++    Found,
++    /// Every node asked answered, none with a value the caller approved.
++    NotFound,
++    /// A node asked did not answer, or the lookup stopped at a bound or at
++    /// its caller's deadline.
++    Incomplete,
++}
++
++/// One lookup that ended.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
++pub struct Lookup {
++    pub kind: LookupKind,
++    pub end: LookupEnd,
++    /// It stopped at a bound with nodes left to ask.
++    pub cut_short: bool,
++    /// The requests it sent, one per node asked: the resends of a request
++    /// are that request.
++    pub asked: usize,
++    /// How long it took, in µs.
++    pub us: u64,
++}
++
++/// The lookups a node ended since they were last taken, and the most
++/// requests it had waiting at one time meanwhile.
++#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
++pub struct LookupLog {
++    /// The most requests waiting for an answer at one time, all of them,
++    /// lookups or not. It starts again from those waiting when taken.
++    pub most_waiting: usize,
++    /// The requests waiting when taken.
++    pub waiting: usize,
++    /// In the order they ended, at most `LOOKUP_LOG_LEN`.
++    pub lookups: Vec<Lookup>,
++    /// Lookups beyond `LOOKUP_LOG_LEN`, not kept.
++    pub dropped: u64,
++}
++
+ /// Datagrams and bytes of one message type.
+ #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+ pub struct Sent {
+@@ -155,21 +222,57 @@ impl Counters {
+         let _ = claims;
+     }
+ 
++    /// A request is waiting for its answer, and `waiting` with it.
++    #[inline]
++    pub(crate) fn waiting(&self, waiting: usize) {
++        #[cfg(feature = "counters")]
++        self.inner.waiting(waiting);
++        #[cfg(not(feature = "counters"))]
++        let _ = waiting;
++    }
++
++    /// A lookup ended.
++    #[inline]
++    pub(crate) fn lookup(&self, lookup: Lookup) {
++        #[cfg(feature = "counters")]
++        self.inner.lookup(lookup);
++        #[cfg(not(feature = "counters"))]
++        let _ = lookup;
++    }
++
+     #[cfg(feature = "counters")]
+     pub(crate) fn snapshot(&self) -> CounterSnapshot {
+         self.inner.snapshot()
+     }
++
++    /// The lookups ended and the most requests waiting since the last take,
++    /// which this one starts again: from no lookup, and from `waiting`, the
++    /// requests waiting now.
++    #[cfg(feature = "counters")]
++    pub(crate) fn take_lookups(&self, waiting: usize) -> LookupLog {
++        self.inner.take_lookups(waiting)
++    }
+ }
+ 
+ #[cfg(feature = "counters")]
+ mod enabled {
+-    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
++    use std::sync::{Mutex, MutexGuard};
+     use std::time::Duration;
+ 
+     use super::*;
+ 
++    /// The lookups kept since the last take.
++    #[derive(Default)]
++    struct Lookups {
++        kept: Vec<Lookup>,
++        dropped: u64,
++    }
++
+     #[derive(Default)]
+     pub(super) struct Inner {
++        most_waiting: AtomicUsize,
++        lookups: Mutex<Lookups>,
+         datagrams: [AtomicU64; MESSAGE_TYPES.len()],
+         bytes: [AtomicU64; MESSAGE_TYPES.len()],
+         resends_measured: AtomicU64,
+@@ -224,6 +327,37 @@ mod enabled {
+             self.unshown_claims.fetch_add(claims as u64, Relaxed);
+         }
+ 
++        pub(super) fn waiting(&self, waiting: usize) {
++            self.most_waiting.fetch_max(waiting, Relaxed);
++        }
++
++        /// The log of lookups, also after a thread panicked holding it: it
++        /// only counts.
++        fn lookups(&self) -> MutexGuard<'_, Lookups> {
++            self.lookups
++                .lock()
++                .unwrap_or_else(|poisoned| poisoned.into_inner())
++        }
++
++        pub(super) fn lookup(&self, lookup: Lookup) {
++            let mut lookups = self.lookups();
++            if lookups.kept.len() < LOOKUP_LOG_LEN {
++                lookups.kept.push(lookup);
++            } else {
++                lookups.dropped += 1;
++            }
++        }
++
++        pub(super) fn take_lookups(&self, waiting: usize) -> LookupLog {
++            let lookups = std::mem::take(&mut *self.lookups());
++            LookupLog {
++                most_waiting: self.most_waiting.swap(waiting, Relaxed),
++                waiting,
++                lookups: lookups.kept,
++                dropped: lookups.dropped,
++            }
++        }
++
+         pub(super) fn snapshot(&self) -> CounterSnapshot {
+             let load = |counter: &AtomicU64| counter.load(Relaxed);
+             let sent = MESSAGE_TYPES
+@@ -263,7 +397,10 @@ mod enabled {
+     mod tests {
+         use std::time::Duration;
+ 
+-        use crate::counters::{CheckEnd, Counters, Sent, MESSAGE_TYPES};
++        use crate::counters::{
++            CheckEnd, Counters, Lookup, LookupEnd, LookupKind, LookupLog, Sent, LOOKUP_LOG_LEN,
++            MESSAGE_TYPES,
++        };
+ 
+         #[test]
+         fn every_message_type_has_a_counter() {
+@@ -308,5 +445,55 @@ mod enabled {
+             assert_eq!(checks.fetches, 1);
+             assert_eq!(checks.fetch_duration_ms, vec![0, 0, 0, 0, 0, 0, 0, 0, 1]);
+         }
++
++        /// A take returns the lookups ended and the most requests waiting
++        /// since the last one, then starts again: from no lookup, and from
++        /// the requests waiting then. Lookups beyond the log are counted.
++        #[test]
++        fn a_take_returns_the_lookups_and_the_most_waiting_and_starts_again() {
++            let counters = Counters::default();
++            let lookup = |asked| Lookup {
++                kind: LookupKind::Value,
++                end: LookupEnd::Found,
++                cut_short: false,
++                asked,
++                us: 1_500,
++            };
++            counters.waiting(3);
++            counters.waiting(9);
++            counters.waiting(4);
++            counters.lookup(lookup(7));
++            let taken = counters.take_lookups(2);
++            assert_eq!(
++                taken,
++                LookupLog {
++                    most_waiting: 9,
++                    waiting: 2,
++                    lookups: vec![lookup(7)],
++                    dropped: 0,
++                }
++            );
++            // Taken again with the same two requests waiting and none sent
++            // since: the most waiting starts again from those two, not from
++            // zero.
++            assert_eq!(counters.take_lookups(2).most_waiting, 2);
++            assert_eq!(counters.take_lookups(2).most_waiting, 2);
++            counters.waiting(3);
++            let taken = counters.take_lookups(0);
++            assert_eq!((taken.most_waiting, taken.lookups.len()), (3, 0));
++            assert_eq!(counters.take_lookups(0).most_waiting, 0);
++
++            for asked in 0..LOOKUP_LOG_LEN + 2 {
++                counters.lookup(lookup(asked));
++            }
++            let taken = counters.take_lookups(0);
++            assert_eq!(taken.lookups.len(), LOOKUP_LOG_LEN);
++            assert_eq!(
++                taken.lookups.last().map(|kept| kept.asked),
++                Some(LOOKUP_LOG_LEN - 1)
++            );
++            assert_eq!(taken.dropped, 2);
++            assert_eq!(counters.take_lookups(0).dropped, 0);
++        }
+     }
+ }
+diff --git a/src/crawling.rs b/src/crawling.rs
+index 072e628..807a5d5 100644
+--- a/src/crawling.rs
++++ b/src/crawling.rs
+@@ -13,6 +13,7 @@ use log;
+ use tokio::task::JoinSet;
+ use tokio::time::Instant;
+ 
++use crate::counters::{Lookup, LookupEnd, LookupKind};
+ use crate::node::{Node, NodeHeap};
+ use crate::utils::ID_LEN;
+ 
+@@ -112,6 +113,8 @@ pub trait SpiderProtocol: Send + Sync {
+     /// `nodes` did not answer before a lookup gave up on them, so their
+     /// requests never reached a timeout: count them as if they had.
+     async fn note_no_answer(&self, _nodes: &[Node]) {}
++    /// A lookup ended: for measurements (`src/counters.rs`).
++    fn lookup_ended(&self, _lookup: Lookup) {}
+ }
+ 
+ /// Outcome of a value lookup that must hear from every peer it asks.
+@@ -194,6 +197,18 @@ impl<P: SpiderProtocol> SpiderCrawl<P> {
+         }
+     }
+ 
++    /// Tell the protocol that this lookup ended, and how
++    /// (`SpiderProtocol::lookup_ended`).
++    fn report(&self, kind: LookupKind, end: LookupEnd) {
++        self.protocol.lookup_ended(Lookup {
++            kind,
++            end,
++            cut_short: self.cut_short,
++            asked: self.asked,
++            us: u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX),
++        });
++    }
++
+     fn deadline(&self) -> Instant {
+         self.started + LOOKUP_DEADLINE
+     }
+@@ -484,6 +499,32 @@ impl<P: SpiderProtocol + 'static> ValueSpiderCrawl<P> {
+         rpc: R,
+         accept: A,
+     ) -> ValueSearch
++    where
++        R: Fn(Arc<P>, Node, Node) -> RFut,
++        RFut: std::future::Future<Output = RawResponse> + Send + 'static,
++        A: Fn(Node, Vec<u8>) -> Fut,
++        Fut: std::future::Future<Output = Option<Vec<u8>>>,
++    {
++        let kind = match deadline {
++            Some(_) => LookupKind::ValueWithDeadline,
++            None => LookupKind::Value,
++        };
++        let search = self.search_unreported(deadline, rpc, accept).await;
++        let end = match search {
++            ValueSearch::Found(_) => LookupEnd::Found,
++            ValueSearch::NotFound => LookupEnd::NotFound,
++            ValueSearch::Incomplete => LookupEnd::Incomplete,
++        };
++        self.base.report(kind, end);
++        search
++    }
++
++    async fn search_unreported<R, RFut, A, Fut>(
++        &mut self,
++        deadline: Option<Instant>,
++        rpc: R,
++        accept: A,
++    ) -> ValueSearch
+     where
+         R: Fn(Arc<P>, Node, Node) -> RFut,
+         RFut: std::future::Future<Output = RawResponse> + Send + 'static,
+@@ -651,7 +692,9 @@ impl<P: SpiderProtocol + 'static> NodeSpiderCrawl<P> {
+             self.base.remove_failed(to_remove);
+ 
+             if !self.base.more_to_ask() {
+-                return self.base.lookup_nodes();
++                let nodes = self.base.lookup_nodes();
++                self.base.report(LookupKind::Nodes, LookupEnd::Nodes);
++                return nodes;
+             }
+         }
+     }
+diff --git a/src/network/maintenance.rs b/src/network/maintenance.rs
+index d7e1fff..c96339a 100644
+--- a/src/network/maintenance.rs
++++ b/src/network/maintenance.rs
+@@ -111,6 +111,17 @@ impl Server {
+         self.protocol.as_ref().map(|protocol| protocol.counters())
+     }
+ 
++    /// The lookups this node ended and the most requests it had waiting at
++    /// one time since the last take, which this one starts again (feature
++    /// `counters`), or `None` before `listen`. See `src/counters.rs`.
++    #[cfg(feature = "counters")]
++    pub async fn take_lookups(&self) -> Option<crate::counters::LookupLog> {
++        match &self.protocol {
++            Some(protocol) => Some(protocol.take_lookups().await),
++            None => None,
++        }
++    }
++
+     /// Testbed only: make this node lie in `FindHash`, or stop
+     /// (`KademliaProtocol::set_lying`). False when it is not listening.
+     #[cfg(feature = "testbed")]
+diff --git a/src/protocol/client.rs b/src/protocol/client.rs
+index 4601e7f..e8b95e4 100644
+--- a/src/protocol/client.rs
++++ b/src/protocol/client.rs
+@@ -7,6 +7,7 @@ use std::sync::Arc;
+ 
+ use async_trait::async_trait;
+ 
++use crate::counters::Lookup;
+ use crate::crawling::{FindPayload, RawResponse, SpiderProtocol};
+ use crate::node::Node;
+ use crate::protocol::messages::{Frame, KeyEntry, RpcMessage, StoreStatus, RECORD_HASH_LEN};
+@@ -68,6 +69,10 @@ impl SpiderProtocol for KademliaProtocol {
+             self.note_failure(node).await;
+         }
+     }
++
++    fn lookup_ended(&self, lookup: Lookup) {
++        self.counters.lookup(lookup);
++    }
+ }
+ 
+ impl KademliaProtocol {
+diff --git a/src/protocol/mod.rs b/src/protocol/mod.rs
+index 6bd3a68..9dd4f20 100644
+--- a/src/protocol/mod.rs
++++ b/src/protocol/mod.rs
+@@ -243,6 +243,16 @@ impl KademliaProtocol {
+         self.counters.snapshot()
+     }
+ 
++    /// The lookups this node ended and the most requests it had waiting at
++    /// one time, since the last take, which this one starts again (feature
++    /// `counters`). Taken under the lock of the requests waiting, which
++    /// every new request takes to enter them.
++    #[cfg(feature = "counters")]
++    pub async fn take_lookups(&self) -> crate::counters::LookupLog {
++        let pending = self.pending.lock().await;
++        self.counters.take_lookups(pending.len())
++    }
++
+     /// Testbed and the crate's own tests only: this node never asks its
+     /// neighbours for its records, as before the synchronization at start,
+     /// so that a replica restarted empty stays empty until a STORE reaches
+diff --git a/src/protocol/transport.rs b/src/protocol/transport.rs
+index d67e92c..b441116 100644
+--- a/src/protocol/transport.rs
++++ b/src/protocol/transport.rs
+@@ -229,6 +229,7 @@ impl KademliaProtocol {
+                     received: Arc::clone(&received),
+                 },
+             );
++            self.counters.waiting(pending.len());
+             msg_id
+         };
+         let _guard = PendingGuard {
+diff --git a/testbed/node.rs b/testbed/node.rs
+index d47edad..ace3004 100644
+--- a/testbed/node.rs
++++ b/testbed/node.rs
+@@ -3,6 +3,7 @@
+ //!
+ //! `testbed_node`             run the node, configured from the environment
+ //! `testbed_node ctl <cmd>`   send one command to the node of this container
++//! `testbed_node ctl --stream` send a command per stdin line over one connection
+ //!
+ //! Environment:
+ //! NODE_NAME   name shown in the logs (default `node`)
+@@ -17,8 +18,8 @@
+ //!
+ //! Commands: `info`, `new`, `publish`, `update`, `republish`, `discard`,
+ //! `forget`, `get <did>`, `watch <did> <ms>`, `push <did>`, `lie on|v0|list|off`,
+-//! `stats`, `storage`, `routing`. A DID may be given as its suffix, without
+-//! `did:iiot:`.
++//! `stats`, `counters`, `lookups`, `storage [did]`, `routing`. A DID may be given as
++//! its suffix, without `did:iiot:`.
+ //! Each answers with one JSON line. Times named `*_unix_ms` are wall-clock
+ //! milliseconds: containers share the host clock, so they compare across
+ //! nodes.
+@@ -26,6 +27,7 @@
+ //! The node id is derived from NODE_NAME, so a node that restarts keeps its
+ //! id, as after a crash, and comes back with empty storage.
+ 
++use std::io::{self, BufRead, Write};
+ use std::path::PathBuf;
+ use std::sync::Arc;
+ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+@@ -133,14 +135,15 @@ async fn handle(node: &Node, line: &str) -> Value {
+         },
+         "stats" => stats(node).await,
+         "counters" => counters(node).await,
+-        "storage" => storage(node).await,
++        "lookups" => lookups(node).await,
++        "storage" => storage(node, words.next()).await,
+         "routing" => routing(node).await,
+         other => json!({
+             "error": format!("unknown command '{other}'"),
+             "commands": ["info", "new", "publish", "update", "republish", "discard", "forget",
+                          "get <did>", "watch <did> <ms>", "push <did>", "lie on|v0|list|off", "stats",
+-                         "counters",
+-                         "storage", "routing"],
++                         "counters", "lookups",
++                         "storage [did]", "routing"],
+         }),
+     }
+ }
+@@ -507,11 +510,30 @@ async fn counters(node: &Node) -> Value {
+     json!({ "name": node.name, "counters": counters })
+ }
+ 
+-async fn storage(node: &Node) -> Value {
++/// The lookups the node ended and the most requests it had waiting at one
++/// time, since the last `lookups`, which this one starts again
++/// (`src/counters.rs`).
++async fn lookups(node: &Node) -> Value {
++    let lookups = node.server.read().await.take_lookups().await;
++    json!({ "name": node.name, "lookups": lookups })
++}
++
++async fn storage(node: &Node, target: Option<&str>) -> Value {
+     let server = node.server.read().await;
+-    let records: Vec<Value> = server
+-        .storage
+-        .iter_all()
++    let entries = if let Some(target) = target {
++        let Some(key) = key_of_did(&did_of_target(target)) else {
++            return json!({ "error": "invalid DID" });
++        };
++        server
++            .storage
++            .get(&key)
++            .map(|value| (key.to_vec(), value))
++            .into_iter()
++            .collect()
++    } else {
++        server.storage.iter_all()
++    };
++    let records: Vec<Value> = entries
+         .into_iter()
+         .map(|(key, value)| json!({ "key": hex::encode(&key[..key.len().min(6)]), "record": describe(&value) }))
+         .collect();
+@@ -535,10 +557,12 @@ async fn routing(node: &Node) -> Value {
+ 
+ async fn answer(node: Arc<Node>, stream: TcpStream) -> std::io::Result<()> {
+     let (read, mut write) = stream.into_split();
+-    let mut line = String::new();
+-    BufReader::new(read).read_line(&mut line).await?;
+-    let reply = handle(&node, line.trim()).await;
+-    write.write_all(format!("{reply}\n").as_bytes()).await
++    let mut lines = BufReader::new(read).lines();
++    while let Some(line) = lines.next_line().await? {
++        let reply = handle(&node, line.trim()).await;
++        write.write_all(format!("{reply}\n").as_bytes()).await?;
++    }
++    Ok(())
+ }
+ 
+ async fn serve_control(node: Arc<Node>, port: u16) {
+@@ -564,12 +588,24 @@ async fn serve_control(node: Arc<Node>, port: u16) {
+     }
+ }
+ 
+-async fn ctl(port: u16, line: String) -> std::io::Result<()> {
+-    let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
+-    stream.write_all(format!("{line}\n").as_bytes()).await?;
+-    let mut reply = String::new();
+-    BufReader::new(stream).read_line(&mut reply).await?;
+-    print!("{reply}");
++async fn ctl(port: u16, commands: impl Iterator<Item = io::Result<String>>) -> io::Result<()> {
++    let mut stream = BufReader::new(TcpStream::connect(("127.0.0.1", port)).await?);
++    let mut stdout = io::stdout().lock();
++    for command in commands {
++        stream
++            .write_all(format!("{}\n", command?).as_bytes())
++            .await?;
++        let mut reply = String::new();
++        stream.read_line(&mut reply).await?;
++        if !reply.ends_with('\n') {
++            return Err(io::Error::new(
++                io::ErrorKind::UnexpectedEof,
++                "control reply ended early",
++            ));
++        }
++        stdout.write_all(reply.as_bytes())?;
++        stdout.flush()?;
++    }
+     Ok(())
+ }
+ 
+@@ -700,7 +736,12 @@ fn main() {
+             .enable_all()
+             .build()
+             .expect("tokio runtime");
+-        if let Err(error) = runtime.block_on(ctl(ctl_port, args[1..].join(" "))) {
++        let result = if args.get(1).map(String::as_str) == Some("--stream") {
++            runtime.block_on(ctl(ctl_port, io::stdin().lock().lines()))
++        } else {
++            runtime.block_on(ctl(ctl_port, std::iter::once(Ok(args[1..].join(" ")))))
++        };
++        if let Err(error) = result {
+             eprintln!("ctl: {error}");
+             std::process::exit(1);
+         }

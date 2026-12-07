@@ -1,0 +1,9 @@
+{
+ "errors": {},
+ "panics": {},
+ "warnings": {
+  " auth_kademlia_rs::protocol::contacts] ping: no response from #": 4300,
+  " auth_kademlia_rs::protocol::client] no response from #": 49,
+  " auth_kademlia_rs::crawling] Lookup for <key:#> cut short after # requests in #s, with nodes left to ask": 1
+ }
+}

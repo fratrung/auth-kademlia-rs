@@ -5,7 +5,9 @@ already made (commit `10122ef`, 2026-11-28). Points 4 and 5, decided on
 2026-12-02, correct two effects of that change and are implemented (commit
 `c3976b2`, 2026-12-04). Point 6, decided and implemented on 2026-12-04,
 closes a third way to keep a node out of a lookup. The measurements of Open
-point A are due before the status becomes Accepted.
+point A were taken from 2026-12-04 to 2026-12-07. The status becomes
+Accepted once the degraded publications they show, with nodes gone, are
+explained.
 
 ## Context
 
@@ -278,18 +280,23 @@ triple, not its id alone.
      was kept, and the peer that answers first names first, so this is no
      worse.
 7. **The numbers.**
-   - 8 × (`k` + `alpha`): in a simulation of honest networks of 100 to
-     10 000 nodes, each node knowing all the others or a sample of them, a
-     lookup asked at most 17 nodes with `k` = 3, 21 with `k` = 5 and 63 with
-     `k` = 20 (`alpha` = 3), less than 3 × (`k` + `alpha`). The script and
-     the data of that simulation are not in the repository (Open point A).
+   - 8 × (`k` + `alpha`): a simulation of honest networks ran 100 to
+     10 000 nodes, each node knowing all the others or `k` per bucket. In
+     it, a lookup asked at most 18 nodes with `k` = 3, 16 with `k` = 5 and
+     26 with `k` = 20 (`alpha` = 3), and 35 with `k` = 25 (`alpha` = 5).
+     With one node in ten gone, the most was 20, 18, 38 and 44, against
+     bounds of 48, 64, 184 and 240. On the testbed, at 127 nodes, the most
+     was 49 of 240, in the empty replicas' check at `k` = 25 (Open
+     point A).
    - 10 s: the slowest publication recorded on the testbed, lookup and
      STOREs, took 5.06 s, two request timeouts (127 nodes, `k` = 20, WAN
      Europe with 0.5% loss, an image without resends,
      `experiments/2026-11-03-store-check`). With resends the slowest
      recorded is 2.5 s (`EXPERIMENTS.md`, 127 nodes, WAN Europe with 0.5%
      loss). A request to a node that is gone waits 2.5 s, so 10 s is four
-     such requests in a row.
+     such requests in a row. With 27 of 127 nodes gone, no lookup without
+     rounds was cut short, and the slowest lookup of nodes took 5.6 s (Open
+     point A).
    - Both bounds are needed. With the bound on requests alone, a peer that
      answers each request just before its timeout holds a lookup for about
      184 / 3 ≈ 61 requests of 2.5 s in a row, about 150 s. With the bound
@@ -357,7 +364,13 @@ may still answer: there it ends as late as with rounds. A lookup can send more r
 aside is replaced while its request goes on. An honest lookup can still be
 cut short where requests are slow and nodes gone: the publication is then
 `Degraded` and the owner publishes again later, and a read returns nothing.
-None of this has been measured yet (Open point A).
+Measured (Open point A), honest lookups without rounds:
+- They sent as many requests as with rounds, at most one or two more.
+- With 27 of 127 nodes gone, none was cut short, against 4 with rounds.
+- The slowest lookup of nodes took 5.6 s instead of 10 s, and the
+  slowest read 0.53 s instead of 2.53 s.
+- In the simulation, with one node in ten gone, 18 lookups of nodes of
+  40 000 were cut short, against 924 with rounds.
 
 With point 6 a lookup can send up to `alpha` more requests per id,
 only for ids named at several triples, which honest peers do not do; they
@@ -379,7 +392,7 @@ These are to be decided before the status becomes Accepted.
 
 **A. The numbers.** The simulation of point 7 is to be run again and kept
 in `experiments/` with its script, as the other campaigns are. Points 4 to
-6 are to be measured against `10122ef` on the testbed, at `k` = 20,
+6 are to be measured against `554c71b` on the testbed, at `k` = 20,
 `alpha` = 3 and at `k` = 25, `alpha` = 5, about 100 to 127 nodes, with
 nodes leaving and limited CPUs:
 
@@ -398,6 +411,43 @@ An honest network must not do worse than with rounds, and the bounds must
 rest on measurements on devices like those this targets. A limit on the
 requests a node keeps waiting across all its lookups is a separate change,
 made only if these measurements call for one.
+
+Measured from 2026-12-04 to 2026-12-07 (`EXPERIMENTS.md`, K1; data and
+scripts in `experiments/2026-12-04-lookup-bounds/`). `554c71b` has the
+bounds of `10122ef` and the storage fix that followed it. On the testbed
+it carries the other fixes of `a35500a`, so the two versions differ only
+in their lookups. The testbed has 127 nodes, under five conditions: LAN;
+WAN Europe; the same with 0.5% loss; with 27 nodes killed; and with every
+container limited to 0.5 CPU.
+
+- **Per lookup.**
+  - Requests are those of rounds: `k` for a lookup of nodes, `alpha` for
+    most reads, and at most 49 of 240.
+  - With nodes killed, no lookup was cut short, against 4 with rounds.
+  - The 99th percentile of the lookups of nodes fell from up to 10.01 s
+    to 5.06 s at most, and the slowest from 10.06 s to 5.58 s.
+- **Per operation.**
+  - Every read found the record: 12 600 per network, 9 900 with nodes
+    killed.
+  - With nodes killed, 16 of 400 publications were `Degraded`, against 18
+    with rounds. Each missed one replica, once two, where rounds missed
+    up to five. Under loss, 1 of 200, against none.
+  - Once a publication had returned, every copy it counted was in its
+    replica's storage.
+- **Per node.**
+  - During the publications no node kept more than 58 requests waiting
+    (115 with rounds).
+  - A gateway reading 64 DIDs at once kept at most 245 waiting (255 with
+    rounds) and found every record. Its socket receive buffer
+    overflowed in both versions, and resends recovered the answers
+    (`DESIGN.md`, section 13).
+  - The measurements do not call for a limit on the requests a node
+    keeps waiting.
+
+Two things remain open:
+- why one replica of a degraded publication did not confirm;
+- the 0.5 CPU limit per container, on a desktop host, stands in for a
+  device of the target class, which was not measured.
 
 ## Alternatives rejected
 

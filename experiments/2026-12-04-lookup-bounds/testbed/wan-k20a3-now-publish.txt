@@ -1,0 +1,114 @@
+publish: 100 rounds, owner node-1, 127 nodes, k=20, profile wan-eu, image auth-kademlia-testbed:lookups-now-routing
+round  outcome      publish  first read  reads after
+control streams ready on 127 nodes in 1.4 s
+    1  complete     87.8 ms       never  126/126
+    2  complete     91.9 ms       never  126/126
+    3  complete     89.5 ms       never  126/126
+    4  complete     95.0 ms       never  126/126
+    5  complete     89.5 ms       never  126/126
+    6  complete     95.5 ms       never  126/126
+    7  complete     94.5 ms       never  126/126
+    8  complete     94.7 ms       never  126/126
+    9  complete     89.7 ms       never  126/126
+   10  complete     95.1 ms       never  126/126
+   11  complete     67.3 ms       never  126/126
+   12  complete     66.9 ms       never  126/126
+   13  complete     88.9 ms       never  126/126
+   14  complete     66.4 ms       never  126/126
+   15  complete     94.3 ms       never  126/126
+   16  complete     67.0 ms       never  126/126
+   17  complete     96.6 ms       never  126/126
+   18  complete     89.3 ms       never  126/126
+   19  complete     97.1 ms       never  126/126
+   20  complete     88.0 ms       never  126/126
+   21  complete     89.0 ms       never  126/126
+   22  complete     65.0 ms       never  126/126
+   23  complete     66.4 ms       never  126/126
+   24  complete     65.6 ms       never  126/126
+   25  complete     65.6 ms       never  126/126
+   26  complete     65.9 ms       never  126/126
+   27  complete     66.6 ms       never  126/126
+   28  complete     66.4 ms       never  126/126
+   29  complete     66.1 ms       never  126/126
+   30  complete     69.4 ms       never  126/126
+   31  complete     65.8 ms       never  126/126
+   32  complete     67.0 ms       never  126/126
+   33  complete     95.0 ms       never  126/126
+   34  complete     66.7 ms       never  126/126
+   35  complete     66.5 ms       never  126/126
+   36  complete     65.9 ms       never  126/126
+   37  complete     65.9 ms       never  126/126
+   38  complete     96.2 ms       never  126/126
+   39  complete     97.3 ms       never  126/126
+   40  complete     67.0 ms       never  126/126
+   41  complete     65.5 ms       never  126/126
+   42  complete     66.4 ms       never  126/126
+   43  complete     66.4 ms       never  126/126
+   44  complete     65.7 ms       never  126/126
+   45  complete     65.5 ms       never  126/126
+   46  complete     65.7 ms       never  126/126
+   47  complete     65.7 ms       never  126/126
+   48  complete     66.4 ms       never  126/126
+   49  complete     65.6 ms       never  126/126
+   50  complete     65.6 ms       never  126/126
+   51  complete     66.2 ms       never  126/126
+   52  complete     66.1 ms       never  126/126
+   53  complete     66.0 ms       never  126/126
+   54  complete     66.8 ms       never  126/126
+   55  complete     65.5 ms       never  126/126
+   56  complete     66.9 ms       never  126/126
+   57  complete     87.4 ms       never  126/126
+   58  complete     66.3 ms       never  126/126
+   59  complete     66.6 ms       never  126/126
+   60  complete     66.1 ms       never  126/126
+   61  complete     65.8 ms       never  126/126
+   62  complete     65.3 ms       never  126/126
+   63  complete     66.4 ms       never  126/126
+   64  complete     67.4 ms       never  126/126
+   65  complete     66.0 ms       never  126/126
+   66  complete     66.6 ms       never  126/126
+   67  complete     67.0 ms       never  126/126
+   68  complete     66.8 ms       never  126/126
+   69  complete     64.7 ms       never  126/126
+   70  complete     65.7 ms       never  126/126
+   71  complete     64.9 ms       never  126/126
+   72  complete     66.2 ms       never  126/126
+   73  complete     63.0 ms       never  126/126
+   74  complete     65.8 ms       never  126/126
+   75  complete     66.2 ms       never  126/126
+   76  complete     66.3 ms       never  126/126
+   77  complete     65.3 ms       never  126/126
+   78  complete     66.8 ms       never  126/126
+   79  complete     66.2 ms       never  126/126
+   80  complete     65.7 ms       never  126/126
+   81  complete     65.8 ms       never  126/126
+   82  complete     66.4 ms       never  126/126
+   83  complete     65.7 ms       never  126/126
+   84  complete     65.9 ms       never  126/126
+   85  complete     66.7 ms       never  126/126
+   86  complete     65.4 ms       never  126/126
+   87  complete     66.3 ms       never  126/126
+   88  complete     66.3 ms       never  126/126
+   89  complete     88.9 ms       never  126/126
+   90  complete     66.3 ms       never  126/126
+   91  complete     66.1 ms       never  126/126
+   92  complete     66.7 ms       never  126/126
+   93  complete     65.4 ms       never  126/126
+   94  complete     66.6 ms       never  126/126
+   95  complete     65.5 ms       never  126/126
+   96  complete     66.2 ms       never  126/126
+   97  complete     66.1 ms       never  126/126
+   98  complete     65.9 ms       never  126/126
+   99  complete     67.0 ms       never  126/126
+  100  complete     66.0 ms       never  126/126
+
+summary
+  outcomes: complete 100
+  publication time: median 66.4 ms, p95 95.1 ms, p99 97.1 ms, max 97.3 ms (n=100)
+  readable by the first watcher, from the start of the publication: no samples
+  watchers that found it within 10000 ms: 0/0
+  reads by every other node after publication: 12600/12600 found, 0 command errors
+  successful remote read time: median 14.7 ms, p95 17.0 ms, p99 18.3 ms, max 44.1 ms (n=10617)
+  local copy samples across publications: {'match': 1983, 'empty': 10617}
+  copy sample finish after publish reply: median 11.8 ms, p95 20.8 ms, p99 25.1 ms, max 28.2 ms (n=12600)
+  details: testbed/.generated/publish-wan-eu-20261207-144314.json

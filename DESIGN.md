@@ -844,13 +844,18 @@ any list the issuer signed, an older one included.
   default (`net.core.rmem_default`, 212992 bytes on the test machine), and
   UDP has no flow control: answers that arrive faster than the node reads
   them are dropped by the kernel before reassembly sees them [RFC 8085,
-  §5]. Resends recover a few. A gateway asking for 64 records at once, with
-  its holders on the same machine, lost thousands of datagrams and some
-  reads came back empty. This is the incast of synchronized reads
-  [Phanishayee 2008], where a larger buffer only moves the threshold: an
-  application that reads many DIDs keeps a few reads in flight (the
-  gateway test keeps eight), regulating the bursts it causes [RFC 8085,
-  §3.1.6].
+  §5], and resends ask for them again. On the testbed, 127 nodes on one
+  machine, a gateway reading 64 records at once dropped up to about 1 400
+  datagrams; every read still found its record, the slowest in 24 ms, or
+  in 415 ms with every container limited to 0.5 CPU (`EXPERIMENTS.md`,
+  K1). In the integration test, every node in one process on loopback,
+  the same 64 reads lost thousands of datagrams and some came back empty.
+  This is the incast of synchronized reads [Phanishayee 2008], where a
+  larger buffer only moves the threshold: an application that reads many
+  DIDs keeps a few reads in flight (the gateway test keeps eight),
+  regulating the bursts it causes [RFC 8085, §3.1.6]. The node sets no
+  limit of its own on the requests it keeps waiting: the measurements did
+  not call for one (ADR 0008).
 - **A stolen key of a published position** can sign another document at
   that position, which holders refuse and an empty replica that sees no
   higher position may store. The owner's next position supersedes it.

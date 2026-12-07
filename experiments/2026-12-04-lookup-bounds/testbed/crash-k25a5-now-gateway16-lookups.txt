@@ -1,0 +1,6 @@
+lookups on 100 nodes, profile wan-eu, k=25, alpha=5; not running: 27
+  value: 71 lookups, ends {'found': 71}, cut short 0
+    requests: median 5, p95 5, p99 7, max 7
+    duration: median 15.5 ms, p95 16.4 ms, p99 59.2 ms, max 59.2 ms
+  most requests waiting at one time, per node: median 0.0, p99 2, max 65 (node-10)
+  details: testbed/.generated/lookups-wan-eu-20261207-150822.json

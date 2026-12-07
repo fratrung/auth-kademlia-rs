@@ -1,0 +1,4 @@
+# shared lockfile control-stream-cargo.lock, SHA-256 c194cdabff876caf3e0f6936823b1ee14db081629adc68f21f8bdcf82c8429c8
+# tag, image id, source revision, created
+auth-kademlia-testbed:lookups-before-stream sha256:0f828ae5e6f2cf31ceabfdc61913e1a86316e098ed4a874c308836d0fdc5b498 554c71b6dfc285978aad6982d3746c4bbd1ec4b7-dirty 2026-12-04T23:51:52.408785607+01:00
+auth-kademlia-testbed:lookups-now-stream sha256:a967a8e101cd850b924867024ea71dc672c8c5d4272b96efbf98e7cd379dc534 565d4f252b7a5c63a1458b18f25346dbcd1b20fa-dirty 2026-12-04T23:52:11.771094099+01:00

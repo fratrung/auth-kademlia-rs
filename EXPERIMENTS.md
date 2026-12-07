@@ -28,7 +28,10 @@ Each experiment states the question it answers, how it is run, what is
 measured, the results and how to read them. The raw data of the current runs
 is in `experiments/2026-11-26-adr0007/` and `experiments/2026-11-23-adr0006/`
 (section 1); that of the comparisons in `experiments/2026-11-11-adr0005/`
-and `experiments/2026-11-11-owner-outage/`.
+and `experiments/2026-11-11-owner-outage/`. K1 compares lookups in rounds
+with lookups without rounds (ADR 0008) on later code, in a simulation and
+on the testbed; its code, data and images are in
+`experiments/2026-12-04-lookup-bounds/`.
 
 ## Contents
 
@@ -49,8 +52,9 @@ and `experiments/2026-11-11-owner-outage/`.
 15. [D1. Crashes with records on disk](#15-d1-crashes-with-records-on-disk)
 16. [R1. Memory, disk and writes of a node](#16-r1-memory-disk-and-writes-of-a-node)
 17. [S1. Synchronization of a node that starts](#17-s1-synchronization-of-a-node-that-starts)
-18. [Summary](#18-summary)
-19. [How to reproduce](#19-how-to-reproduce)
+18. [K1. Lookups within their bounds](#18-k1-lookups-within-their-bounds)
+19. [Summary](#19-summary)
+20. [How to reproduce](#20-how-to-reproduce)
 
 ## 1. Environment
 
@@ -1036,7 +1040,176 @@ and 787 KiB.
   Peer-to-peer Information System Based on the XOR Metric", IPTPS 2002,
   section 2.3). Open.
 
-## 18. Summary
+## 18. K1. Lookups within their bounds
+
+**Question.** Since ADR 0008, a lookup asks without rounds. It stays
+within 10 s and 8 × (`k` + `alpha`) requests: 184 with `k` = 20 and
+`alpha` = 3, 240 with `k` = 25 and `alpha` = 5. The question has three
+parts:
+- Does an honest network do worse than with rounds?
+- How many requests does a lookup send?
+- How long do the slowest lookups take, and how many requests does a node
+  keep waiting at one time, as on a gateway?
+
+**Setup.** `experiments/2026-12-04-lookup-bounds/`, whose `README.md` has
+every detail, holds two parts.
+- **A simulation in virtual time.** It runs the library's lookups on
+  networks of 100 to 10 000 nodes made up in memory. Each node knows either
+  every other node or `k` per bucket. Nodes answer in 10 to 190 ms, and
+  there are two more variants:
+  - one node in ten answers only after its request is set aside;
+  - those same nodes have left.
+
+  Each case runs 1000 lookups of nodes and 1000 of a value, on `554c71b`
+  (rounds, both bounds) and on `565d4f2` (without rounds). The lookup code
+  of `565d4f2` is the same as today's.
+- **The testbed.** It compares the same two versions in Docker:
+  - `554c71b` and `a35500a`, each carrying the other fixes of `a35500a`,
+    so they differ only in their lookups;
+  - 127 nodes, `k` = 20 with `alpha` = 3 and `k` = 25 with `alpha` = 5;
+  - five conditions: LAN; WAN Europe; WAN Europe with 0.5% loss; the same
+    with 27 nodes killed 10 s before the first publication (`crash`); and
+    the same with every container limited to 0.5 CPU (`cpu`).
+
+  On each network node-1 publishes 100 DIDs. After each publication every
+  other live node looks in its own storage, then reads the DID. Then
+  node-10 reads the 100 DIDs as a gateway, 16 at once, then 64 at once.
+  Each node logs every lookup it ends (`bcbb832`). The run took one hour
+  on 2026-12-07. All 316 steps exited 0, the host dropped no datagram, and
+  no node logged an error or a panic.
+
+**Results: the simulation.** `sim-summary.md` holds every case. The most
+requests one lookup sent, in any case of either version:
+
+| `k` / `alpha` | Bound | Honest | Slow | Gone |
+|---|---|---|---|---|
+| 3 / 3 | 48 | 18 | 18 | 20 |
+| 5 / 3 | 64 | 16 | 16 | 18 |
+| 20 / 3 | 184 | 26 | 27 | 38 |
+| 25 / 5 | 240 | 35 | 35 | 44 |
+
+Over all 40 cases of each variant, rounds against no rounds:
+
+| Variant | Lookups of nodes cut short | Slowest p99, nodes | Slowest p99, value | Reads that found the record |
+|---|---|---|---|---|
+| Honest | 0 and 0 of 40 000 | 854 ms and 638 ms | 701 ms and 532 ms | 40 000 and 40 000 |
+| Slow | 0 and 0 | 5.9 s and 2.5 s | 4.1 s and 0.96 s | 40 000 and 40 000 |
+| Gone | 924 and 18 | 10.4 s and 7.9 s | 7.8 s and 0.96 s | 39 966 and 39 975 |
+
+**Results: the testbed.** `testbed-summary.md`, made by
+`summarize_testbed.py`, holds every network.
+
+*Lookups of nodes.* These come from publications, joins and refreshes, in
+all three parts of a network. With rounds, then without:
+
+| Network | Cut short | Most requests | Duration p99 | Slowest |
+|---|---|---|---|---|
+| LAN, WAN, loss, both `k` | 0 and 0 | `k` and `k` | at most 531 ms and 91 ms | at most 532 ms and 516 ms |
+| `crash`, `k` = 20 | 1 and 0 | 25 and 26 | 7.53 s and 5.03 s | 10.04 s and 5.03 s |
+| `crash`, `k` = 25 | 1 and 0 | 31 and 32 | 5.06 s and 5.05 s | 10.01 s and 5.58 s |
+| `cpu`, `k` = 20 | 1 and 0 | 26 and 28 | 10.01 s and 5.06 s | 10.06 s and 5.06 s |
+| `cpu`, `k` = 25 | 1 and 0 | 30 and 32 | 7.60 s and 5.03 s | 10.01 s and 5.03 s |
+
+Two other kinds of lookup sent more requests than these, still far below
+the bound:
+- **Reads.** A lookup of a value sent at most 6 to 11 requests, with a
+  median of `alpha`.
+- **The empty replicas' check before a STORE.** It asks every node in each
+  round, and sent up to 33 requests at `k` = 20 and 49 at `k` = 25.
+
+*Publications.* Complete out of 100, with the slowest, rounds and then no
+rounds:
+
+| Network | `k` = 20 | `k` = 25 |
+|---|---|---|
+| LAN | 100, 13 ms; 100, 12 ms | 100, 14 ms; 100, 16 ms |
+| WAN Europe | 100, 97 ms; 100, 97 ms | 100, 97 ms; 100, 97 ms |
+| WAN Europe, 0.5% loss | 100, 1.08 s; 100, 0.60 s | 100, 0.65 s; 99, 2.58 s |
+| `crash` | 95, 12.5 s; 99, 7.1 s | 96, 12.5 s; 96, 7.7 s |
+| `cpu` | 97, 12.5 s; 93, 7.1 s | 94, 12.5 s; 96, 7.1 s |
+
+The degraded publications missed replicas as follows:
+- **With rounds:** 18 degraded, missing 1 to 5 replicas each (16 of 20,
+  19 of 24 and 23 of 26 among them).
+- **Without rounds:** 17 degraded, each missing one replica, except one
+  that missed two (18 of 20).
+
+Once each publication had returned, every copy it counted was in its
+replica's storage: in no round did the other nodes hold fewer copies than
+the count, the owner's own copy aside.
+
+*Reads right after each publication.* Each row covers 7 400 to 10 600 reads
+that asked the network, all of which found the record. This is the time of
+`Server::get`: the lookup, then the check of the tree and of the
+signature. With rounds, then without, at `k` = 20:
+
+| Network | Median | p99 | Slowest |
+|---|---|---|---|
+| LAN | 1.7 ms and 1.8 ms | 4.9 ms and 5.0 ms | 15.1 ms and 10.2 ms |
+| WAN Europe (round trip 13.6 ms) | 14.6 ms and 14.7 ms | 18.2 ms and 18.3 ms | 44.5 ms and 44.1 ms |
+| WAN Europe, 0.5% loss | 14.7 ms and 14.7 ms | 18.7 ms and 18.7 ms | 62.5 ms and 45.6 ms |
+| `crash` | 15.3 ms and 15.4 ms | 32.2 ms and 32.7 ms | 2.53 s and 0.53 s |
+| `cpu` | 15.4 ms and 15.5 ms | 32.2 ms and 31.4 ms | 2.53 s and 0.53 s |
+
+At `k` = 25 the slowest read under `crash` and `cpu` went from 2.53 s to
+58 ms and 36 ms.
+
+*The gateway, 64 reads at once.* Without rounds, at `k` = 20, every read
+found its DID:
+
+| Network | All 100 | Each read that asked the network, median and slowest | Most requests waiting | node-10's socket drops |
+|---|---|---|---|---|
+| LAN | 109 ms | 4.8 ms, 22.9 ms | 116 | 151 |
+| WAN Europe | 113 ms | 14.4 ms, 15.4 ms | 147 | 0 |
+| WAN Europe, 0.5% loss | 124 ms | 14.3 ms, 15.4 ms | 153 | 0 |
+| `crash` | 115 ms | 14.3 ms, 16.3 ms | 144 | 0 |
+| `cpu` | 0.80 s (3.00 s with rounds) | 112 ms, 415 ms (2.52 s with rounds) | 198 | 1 152 |
+
+The most requests node-10 kept waiting at one time, with 64 reads at once,
+was 108 to 255 with rounds and 116 to 245 without. During the
+publications no node kept more than 27 waiting at `k` = 20, nor more than
+58 at `k` = 25 without rounds (115 with rounds).
+
+**Reading.**
+- **An honest network does no worse without rounds.**
+  - Lookups send as many requests as with rounds: `k` for a lookup of
+    nodes, `alpha` for most reads.
+  - Reads take as long: one round trip and about 1 ms in WAN Europe.
+  - With nodes gone, no lookup was cut short (4 with rounds). The
+    slowest lookup of nodes took 5.6 s instead of 10 s, the slowest
+    publication 7.7 s instead of 12.5 s, and the slowest read 0.53 s
+    instead of 2.53 s.
+  - The simulation agrees: with one node in ten gone, 18 lookups of nodes
+    of 40 000 were cut short, against 924.
+- **The bound on requests is far from honest lookups.** Measured lookups
+  reached at most 49 of 240 requests, in the empty replicas' check at
+  `k` = 25, and at most 44 in the simulation. The 10 s deadline cut short
+  no lookup without rounds on the testbed.
+- **With nodes gone, a publication takes about 2.05 s even when complete.**
+  The empty replicas' check waits its 2 s for the dead nodes in their
+  tables. It takes up to 7.7 s when dead nodes are among the `k` closest:
+  the lookup of nodes waits for its requests to them to time out, 2.5 s
+  each, 5.6 s at most here.
+- **Degraded publications: about as many, each missing fewer replicas.** In the
+  `crash` and `cpu` networks there were 16 of 400 without rounds and 18
+  with rounds. Without rounds each of them missed one replica (once two),
+  while with rounds some missed four. The `cpu` network at `k` = 20 had 7
+  against 3. Why one replica did not confirm is being examined. Every
+  read still found the record.
+- **No limit on the requests a node keeps waiting is needed.** A gateway
+  reading 64 DIDs at once kept at most 245 waiting and found every
+  record. Its UDP receive buffer overflowed in both versions (`DESIGN.md`,
+  section 13), and resends recovered every answer.
+- **How far these numbers hold.**
+  - The gateway's total time includes starting 100 processes in its
+    container.
+  - Its signature checks were most likely in the signature cache, since
+    node-10 had read each DID once before.
+  - The `cpu` condition limits containers on a desktop host, and stopped
+    them in 0.1% of their CPU periods. A device of the target class was
+    not measured.
+
+## 19. Summary
 
 Validated on the code of ADR 0006, and again with the synchronization at
 start of ADR 0007:
@@ -1077,6 +1250,12 @@ start of ADR 0007:
 - **Readers in the worst case**, with the owner offline, replicas lost and a
   persistent attacker: no forged record stored or read, every first
   publication complete, every reader served while a holder remains.
+- **Lookups within their bounds** (K1, ADR 0008). Lookups without rounds
+  send as many requests as with rounds and read as fast: one round trip
+  and about 1 ms in WAN Europe. With 27 of 127 nodes gone, no lookup was
+  cut short (4 with rounds), and the slowest read took 0.53 s instead of
+  2.53 s. No honest lookup came near the bound on requests: at most 49
+  of 240, and 44 in a simulation of up to 10 000 nodes.
 
 Measured costs and limits:
 - **A replica that restarts empty without a rotation** stayed empty until a
@@ -1100,13 +1279,22 @@ Measured costs and limits:
   the answers to the replicas' checks.
 - **Tail under loss**: publications of 0.7 to 2.5 s in the slowest rounds
   under 0.5% loss.
+- **Publications with nodes gone** (K1): about 2.05 s even when
+  complete, since the empty replicas' check waits its 2 s for dead
+  nodes, and up to 7.7 s when dead nodes are among the `k` closest. 16
+  of 400 were `degraded`, each missing one replica (once two). Why is
+  being examined.
+- **A gateway reading 64 DIDs at once** (K1) overflows its UDP receive
+  buffer, in both versions. Resends recover every answer: every read
+  found its DID, the slowest in 24 ms, and in 415 ms with containers
+  limited to 0.5 CPU (`DESIGN.md`, section 13).
 - **Memory and writes** (R1): a whole node takes about 6.2 MiB with no
   record and 8 MiB with the records of DIDs only; a replica of 20 records on
   disk writes 4 KiB a day, against 3.75 MiB before `f183e76`; a round of
   republication costs about 167 KiB per record in the network, once a day
   instead of every hour.
 
-## 19. How to reproduce
+## 20. How to reproduce
 
 Host limits, once per boot:
 
@@ -1155,6 +1343,14 @@ experiments/2026-11-25-memory-and-writes/run.sh <work dir outside the repository
 
 The comparisons of 2026-11-11 are reproduced as their own README files say:
 `experiments/2026-11-11-adr0005/` and `experiments/2026-11-11-owner-outage/`.
+So is K1: `experiments/2026-12-04-lookup-bounds/README.md` builds its
+two images, runs the simulation and the campaign (about 1 hour), and
+makes the tables:
+
+```bash
+OUT=<output dir> experiments/2026-12-04-lookup-bounds/run_experiments.sh
+python3 experiments/2026-12-04-lookup-bounds/summarize_testbed.py <output dir>
+```
 
 One step by hand, for example E1 on WAN Europe:
 

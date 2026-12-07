@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Tables of the testbed campaign (run_experiments.sh), in Markdown.
+
+  summarize_testbed.py [DIR]
+
+DIR is the campaign's output, testbed/ next to this script by default; each
+data file may be gzipped (<name>.json.gz, <name>.txt.gz). One row per
+network: condition, configuration, version.
+
+1. Lookups, by kind, the three parts of a network together (the
+   publications with the reads after each, then the gateway's 16 and 64
+   reads at once): how many, how many were cut short, requests sent
+   (median, p99, maximum), duration (median, p99, maximum), and how they
+   ended. Kinds: a lookup of nodes (publications, refreshes, joins), of a
+   value (reads), and of a value with a deadline (the network check of an
+   empty replica before a STORE).
+2. Publications: complete and degraded, the replicas of each degraded one
+   (stored/expected), and the duration.
+3. The reads after each publication by every other live node: found, from
+   a local copy, and the duration of those that asked the network.
+4. Copies: after each publication every other live node looks in its own
+   storage; the rounds where fewer copies were there than the publication
+   counted.
+5. The gateway (node-10) reading the 100 DIDs, 16 then 64 at once: found,
+   from a local copy, total time, the reads that asked the network, its
+   FindValue datagrams, the most requests it kept waiting at one time, and
+   its UDP receive-buffer drops (runner.log).
+6. The most requests a node kept waiting at one time during the
+   publications, and where.
+7. The run: duration of the publications, the host's CPU use then, the
+   share of CPU periods in which the containers were throttled, and the
+   nodes' logs (errors, panics, lookups cut short).
+"""
+import gzip
+import json
+import math
+import re
+import statistics
+import sys
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+
+CONDITIONS = ["lan", "wan", "loss", "crash", "cpu"]
+CONFIGS = ["k20a3", "k25a5"]
+VERSIONS = ["before", "now"]
+PARTS = ["publish", "gateway16", "gateway64"]
+KINDS = ["nodes", "value", "value_with_deadline"]
+
+
+def load(directory, name):
+    """The JSON of <name>, gzipped or not."""
+    for path, opener in ((directory / name, open), (directory / f"{name}.gz", gzip.open)):
+        if path.exists():
+            with opener(path, "rt") as f:
+                return json.load(f)
+    sys.exit(f"no {name} in {directory}")
+
+
+def ranked(values):
+    """Median, p95, p99 and maximum, the percentiles by the nearest rank as
+    in testbed/measure.py."""
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    rank = lambda q: ordered[math.ceil(q * len(ordered)) - 1]
+    return {"n": len(ordered), "median": statistics.median(ordered), "p95": rank(0.95),
+            "p99": rank(0.99), "max": ordered[-1]}
+
+
+def num(x):
+    return f"{x:.0f}" if float(x).is_integer() else f"{x:.1f}"
+
+
+def ms(x):
+    """Milliseconds, in seconds from 1000 ms."""
+    return f"{x / 1000:.2f} s" if x >= 1000 else f"{x:.1f} ms"
+
+
+def triple(r, fmt):
+    return "–" if r is None else f'{fmt(r["median"])} / {fmt(r["p99"])} / {fmt(r["max"])}'
+
+
+def networks():
+    for condition in CONDITIONS:
+        for config in CONFIGS:
+            for version in VERSIONS:
+                yield condition, config, version
+
+
+def row_head(condition, config, version):
+    return f"| {condition} | {config} | {version} |"
+
+
+def runner_steps(directory):
+    """Each step of runner.log: start and end time, and the end line."""
+    log = (directory / "runner.log").read_text().splitlines()
+    starts, ends = {}, {}
+    line_re = re.compile(r"^=== (\S+ \S+) (\S+): (.*)$")
+    for line in log:
+        m = line_re.match(line)
+        if not m:
+            continue
+        when, step, rest = datetime.strptime(m[1], "%Y-%m-%d %H:%M:%S"), m[2], m[3]
+        if rest.startswith("exit "):
+            ends[step] = (when, rest)
+        else:
+            starts[step] = when
+    return starts, ends
+
+
+def lookups_section(directory):
+    print("## 1. Lookups, by kind\n")
+    print("The three parts of each network together. Requests and durations: median / p99 / maximum.\n")
+    dropped = 0
+    for kind in KINDS:
+        print(f"\n### {kind}\n")
+        print("| condition | config | version | lookups | cut short | requests | duration | ends |")
+        print("|---|---|---|---|---|---|---|---|")
+        for condition, config, version in networks():
+            entries = []
+            for part in PARTS:
+                logs = load(directory, f"{condition}-{config}-{version}-{part}-lookups.json")["logs"]
+                for log in logs.values():
+                    if kind == KINDS[0]:
+                        dropped += log["dropped"]
+                    entries += [e for e in log["lookups"] if e["kind"] == kind]
+            ends = Counter(e["end"] for e in entries)
+            print(f'{row_head(condition, config, version)} {len(entries)} '
+                  f'| {sum(e["cut_short"] for e in entries)} '
+                  f'| {triple(ranked([e["asked"] for e in entries]), num)} '
+                  f'| {triple(ranked([e["us"] / 1000 for e in entries]), ms)} '
+                  f'| {", ".join(f"{end} {n}" for end, n in sorted(ends.items()))} |')
+    print(f"\nLog entries the nodes dropped before they were taken: {dropped}.")
+
+
+def publications_section(directory):
+    print("\n## 2. Publications\n")
+    print("Duration: median / p99 / maximum. Degraded: stored/expected, times.\n")
+    print("| condition | config | version | complete | degraded | replicas of the degraded | duration |")
+    print("|---|---|---|---|---|---|---|")
+    for condition, config, version in networks():
+        rounds = load(directory, f"{condition}-{config}-{version}-publish.json")["rounds"]
+        outcomes = Counter(r["outcome"] for r in rounds)
+        others = set(outcomes) - {"complete", "degraded"}
+        if others:
+            sys.exit(f"unexpected outcomes {others} in {condition}-{config}-{version}")
+        short = Counter(f'{r["stored"]}/{r["expected"]}' for r in rounds if r["outcome"] == "degraded")
+        print(f'{row_head(condition, config, version)} {outcomes["complete"]} | {outcomes["degraded"]} '
+              f'| {", ".join(f"{s} ×{n}" for s, n in sorted(short.items(), reverse=True)) or "–"} '
+              f'| {triple(ranked([r["publish_ms"] for r in rounds]), ms)} |')
+
+
+def reads_section(directory):
+    print("\n## 3. Reads after each publication\n")
+    print("Every other live node reads the new DID once the publication has returned. "
+          "Duration of the reads that asked the network: median / p95 / p99 / maximum.\n")
+    print("| condition | config | version | found | from a local copy | from the network | duration |")
+    print("|---|---|---|---|---|---|---|")
+    for condition, config, version in networks():
+        rounds = load(directory, f"{condition}-{config}-{version}-publish.json")["rounds"]
+        samples = [s for r in rounds for s in r["read_samples"]]
+        found = sum(s["outcome"] == "found" for s in samples)
+        local = sum(s["local_copy"] is True for s in samples)
+        remote = ranked([x for r in rounds for x in r["remote_read_ms"]])
+        print(f'{row_head(condition, config, version)} {found}/{len(samples)} | {local} | {remote["n"]} '
+              f'| {ms(remote["median"])} / {ms(remote["p95"])} / {ms(remote["p99"])} / {ms(remote["max"])} |')
+
+
+def copies_section(directory):
+    print("\n## 4. Copies in storage once the publication has returned\n")
+    print("Copies found by the other live nodes in their own storage, against the replicas the "
+          "publication counted (the owner, node-1, is not asked and may be one of them).\n")
+    print("| condition | config | version | rounds | copies per round, median (min–max) "
+          "| rounds with fewer than counted − 1 | other outcomes |")
+    print("|---|---|---|---|---|---|---|")
+    for condition, config, version in networks():
+        rounds = load(directory, f"{condition}-{config}-{version}-publish.json")["rounds"]
+        per_round, short, other = [], 0, Counter()
+        for r in rounds:
+            outcomes = Counter(s["outcome"] for s in r["copy_samples"])
+            other.update({o: n for o, n in outcomes.items() if o not in ("match", "empty")})
+            per_round.append(outcomes["match"])
+            short += outcomes["match"] < r["stored"] - 1
+        print(f'{row_head(condition, config, version)} {len(rounds)} '
+              f'| {num(statistics.median(per_round))} ({min(per_round)}–{max(per_round)}) | {short} '
+              f'| {", ".join(f"{o} {n}" for o, n in sorted(other.items())) or "–"} |')
+
+
+def gateway_section(directory, ends):
+    print("\n## 5. The gateway, node-10, reading the 100 DIDs\n")
+    print("Reads that asked the network: median / maximum. Waiting: the most requests node-10 kept "
+          "waiting at one time. Drops: UDP receive-buffer drops at node-10 (runner.log).\n")
+    print("| condition | config | version | at once | found | from a local copy | total | from the network "
+          "| FindValue datagrams | waiting | drops |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    drop_re = re.compile(r"UDP RcvbufErrors \+(\d+) \(max (\S+) \+(\d+)\)")
+    for condition, config, version in networks():
+        for parallel in (16, 64):
+            name = f"{condition}-{config}-{version}-gateway{parallel}"
+            data = load(directory, f"{name}.json")
+            reads = data["reads"]
+            found = sum(r["outcome"] == "found" for r in reads)
+            local = sum(r["local_copy"] is True for r in reads)
+            remote = ranked([r["ms"] for r in reads if r["outcome"] == "found" and r["local_copy"] is False])
+            sent = data["counters"]["sent"].get("FindValue", {}).get("datagrams", 0)
+            waiting = load(directory, f"{name}-lookups.json")["logs"]["node-10"]["most_waiting"]
+            m = drop_re.search(ends[name][1])
+            if m and int(m[1]) != (int(m[3]) if m[2] == "tb-node-10" else 0):
+                sys.exit(f"{name}: drops at nodes other than node-10: {m[0]}")
+            drops = int(m[3]) if m and m[2] == "tb-node-10" else 0
+            print(f'{row_head(condition, config, version)} {parallel} | {found}/{len(reads)} | {local} '
+                  f'| {ms(data["elapsed_ms"])} | {ms(remote["median"])} / {ms(remote["max"])} '
+                  f'| {sent} | {waiting} | {drops} |')
+
+
+def waiting_section(directory):
+    print("\n## 6. The most requests waiting at one node during the publications\n")
+    print("| condition | config | version | median over nodes | maximum | node |")
+    print("|---|---|---|---|---|---|")
+    for condition, config, version in networks():
+        summary = load(directory, f"{condition}-{config}-{version}-publish-lookups.json")["summary"]
+        w = summary["most_waiting"]
+        print(f'{row_head(condition, config, version)} {num(w["median"])} | {w["max"]} | {summary["busiest_node"]} |')
+
+
+def run_section(directory, starts, ends):
+    print("\n## 7. The run\n")
+    print("Publications: the step's duration and the host's CPU use during it. Throttled: the share of "
+          "the containers' CPU periods in which their limit stopped them, from the start of the "
+          "publications to the end of the gateway's reads. Logs: errors, panics, and the warnings of "
+          "lookups cut short.\n")
+    print("| condition | config | version | publications | host CPU | throttled | errors | panics | cut short |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    cpu_re = re.compile(r"host CPU (\d+)%")
+    for condition, config, version in networks():
+        p = f"{condition}-{config}-{version}"
+        took = (ends[f"{p}-publish"][0] - starts[f"{p}-publish"]).total_seconds()
+        cpu = cpu_re.search(ends[f"{p}-publish"][1])[1]
+        first = load(directory, f"{p}-cgroups-start.txt")["nodes"]
+        last = load(directory, f"{p}-cgroups-end.txt")["nodes"]
+        both = first.keys() & last.keys()
+        periods = sum(last[n]["nr_periods"] - first[n]["nr_periods"] for n in both)
+        throttled = sum(last[n]["nr_throttled"] - first[n]["nr_throttled"] for n in both)
+        share = f"{100 * throttled / periods:.1f}%" if periods else "no limit"
+        logs = load(directory, f"{p}-logs.txt")
+        cut = sum(n for message, n in logs["warnings"].items() if "cut short" in message)
+        print(f'{row_head(condition, config, version)} {took / 60:.1f} min | {cpu}% | {share} '
+              f'| {sum(logs["errors"].values()) if isinstance(logs["errors"], dict) else len(logs["errors"])} '
+              f'| {sum(logs["panics"].values()) if isinstance(logs["panics"], dict) else len(logs["panics"])} '
+              f'| {cut} |')
+
+
+def main(directory):
+    starts, ends = runner_steps(directory)
+    lookups_section(directory)
+    publications_section(directory)
+    reads_section(directory)
+    copies_section(directory)
+    gateway_section(directory, ends)
+    waiting_section(directory)
+    run_section(directory, starts, ends)
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent / "testbed")

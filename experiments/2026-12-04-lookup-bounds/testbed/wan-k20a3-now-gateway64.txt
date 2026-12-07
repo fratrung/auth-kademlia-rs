@@ -1,0 +1,7 @@
+gateway node-10: 100 reads in 113.1 ms, up to 64 commands at once
+  all reads: {'found': 100}
+  observed remote reads: {'found': 82}
+  remote read time (found): median 14.4 ms, p95 15.3 ms, p99 15.4 ms, max 15.4 ms (n=82)
+  remote read time (empty): no samples
+  FindValue datagrams sent by the gateway: 246
+  details: testbed/.generated/gateway-wan-eu-20261207-144324.json

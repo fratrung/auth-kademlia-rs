@@ -1,0 +1,12 @@
+lookups on 127 nodes, profile lan, k=20, alpha=3
+  nodes: 100 lookups, ends {'nodes': 100}, cut short 0
+    requests: median 20.0, p95 20, p99 20, max 20
+    duration: median 1.3 ms, p95 1.6 ms, p99 1.8 ms, max 1.9 ms
+  value: 10617 lookups, ends {'found': 10617}, cut short 0
+    requests: median 3, p95 3, p99 3, max 6
+    duration: median 1.8 ms, p95 3.9 ms, p99 5.4 ms, max 11.3 ms
+  value_with_deadline: 1983 lookups, ends {'not_found': 1983}, cut short 0
+    requests: median 20, p95 21, p99 24, max 32
+    duration: median 3.1 ms, p95 4.9 ms, p99 5.7 ms, max 7.1 ms
+  most requests waiting at one time, per node: median 20, p99 20, max 20 (node-1)
+  details: testbed/.generated/lookups-lan-20261205-002202.json

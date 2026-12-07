@@ -1,0 +1,240 @@
+diff --git a/src/routing.rs b/src/routing.rs
+index bac80cd..edc6384 100644
+--- a/src/routing.rs
++++ b/src/routing.rs
+@@ -3,6 +3,9 @@
+ /// Follows the Python AuthKademlia implementation strictly:
+ /// - KBucket has a primary `nodes` list and a `replacement_nodes` list (§4.1).
+ /// - Bucket splits when full AND (covers local node OR depth % 5 != 0) (§4.2).
++///   Unlike Python, the depth is that of the bucket's range, not the prefix its
++///   contacts share: ids chosen by a sender split a far bucket only down to a
++///   depth multiple of 5, so a table holds at most 1583 buckets.
+ /// - When split is not possible, the LRU head is returned to the caller for pinging.
+ /// - `remove_node` promotes from replacement_nodes automatically.
+ /// - Lonely buckets = not updated in the last hour (time-based, §2.3).
+@@ -26,6 +29,10 @@ use crate::utils::ID_LEN;
+ 
+ /// Consecutive failures after which a contact is stale (Kademlia §4.1).
+ pub const STALE_AFTER_FAILURES: u32 = 5;
++/// The `b` of Kademlia §4.2: a full bucket that does not cover this node
++/// splits while its depth is not a multiple of `b`, so the part of the key
++/// space a far bucket held at depth `d` ends in at most 2^(b − 1) buckets.
++const DIGIT_BITS: usize = 5;
+ /// Backoff after the first failure. Failures inside the window are not counted,
+ /// so a burst of concurrent timeouts counts as one.
+ const BACKOFF_BASE: Duration = Duration::from_secs(5);
+@@ -192,30 +199,15 @@ impl KBucket {
+         (low, high)
+     }
+ 
+-    /// Length of the shared binary prefix (in bits) of all primary node IDs.
+-    /// Used by the §4.2 split condition: also split when depth % 5 != 0.
++    /// The bucket's depth in the routing tree: "the length of the prefix
++    /// shared by all nodes in the k-bucket's range" (Kademlia §4.2), the bits
++    /// `lo` and `hi`, and so every id between them, have in common. The whole
++    /// key space has depth 0. It depends on the range alone. The prefix its
++    /// contacts share, Python's rule, is chosen by whoever sends the ids:
++    /// k + 1 ids sharing 251 bits made a far bucket split some 250 times, and
++    /// each empty bucket left behind could be filled again.
+     pub fn depth(&self) -> usize {
+-        if self.nodes.len() < 2 {
+-            return if self.nodes.is_empty() {
+-                0
+-            } else {
+-                self.nodes[0].id.len() * 8
+-            };
+-        }
+-        let first = &self.nodes[0].id;
+-        let mut prefix_len = 0;
+-        'outer: for (byte_idx, &byte) in first.iter().enumerate() {
+-            for shift in (0..8).rev() {
+-                let bit = (byte >> shift) & 1;
+-                for node in self.nodes.iter().skip(1) {
+-                    if ((node.id[byte_idx] >> shift) & 1) != bit {
+-                        break 'outer;
+-                    }
+-                }
+-                prefix_len += 1;
+-            }
+-        }
+-        prefix_len
++        (*self.range.start() ^ *self.range.end()).leading_zeros() as usize
+     }
+ 
+     /// A bucket is "lonely" if it hasn't been touched by a lookup in the last hour (§2.3).
+@@ -298,7 +290,7 @@ impl RoutingTable {
+         }
+         // §4.2: split if bucket covers local node OR if depth % 5 != 0.
+         if self.buckets[idx].covers(self.node.long_id)
+-            || !self.buckets[idx].depth().is_multiple_of(5)
++            || !self.buckets[idx].depth().is_multiple_of(DIGIT_BITS)
+         {
+             self.split_bucket(idx);
+             return self.insert(node);
+@@ -513,11 +505,14 @@ impl RoutingTable {
+         self.buckets.insert(idx, low);
+     }
+ 
++    /// The bucket whose range holds `long_id`. The buckets cover the key
++    /// space in order and without gaps, since a split puts its two halves
++    /// where the bucket was, so it is the first that ends at or after
++    /// `long_id`: a binary search, 11 steps for 1583 buckets.
+     fn bucket_index_for(&self, long_id: U256) -> usize {
+         self.buckets
+-            .iter()
+-            .position(|b| b.covers(long_id))
+-            .unwrap_or(self.buckets.len() - 1)
++            .partition_point(|bucket| *bucket.range.end() < long_id)
++            .min(self.buckets.len() - 1)
+     }
+ 
+     pub fn buckets(&self) -> &Vec<KBucket> {
+@@ -848,4 +843,148 @@ mod tests {
+             }
+         }
+     }
++
++    /// The most buckets a table can hold with 256-bit ids and `DIGIT_BITS`
++    /// = 5: 16 + 8 + 4 + 2 + 1 for every five levels below this node's
++    /// id, 51 times, then one bucket at the last level and this node's own.
++    const MOST_BUCKETS: usize = 1583;
++
++    fn node_at(long_id: U256) -> Node {
++        let mut id = [0u8; ID_LEN];
++        long_id.to_big_endian(&mut id);
++        Node::from_id(id)
++    }
++
++    /// The 32 ids that have every bit of `start` but the last five: any
++    /// k + 1 of them share 251 bits, 251 not a multiple of 5.
++    fn sharing_251_bits(start: U256) -> impl Iterator<Item = Node> {
++        let first = start & !U256::from(0x1f);
++        (0..32u64).map(move |low| node_at(first | U256::from(low)))
++    }
++
++    /// Whether `bucket` is no deeper than the split rule allows: a bucket
++    /// that does not cover this node's id left its path at some depth, and
++    /// splits from there only down to the next multiple of `DIGIT_BITS`.
++    fn within_the_split_rule(bucket: &KBucket, own: U256) -> bool {
++        if bucket.covers(own) {
++            return true;
++        }
++        let left_the_path_at = (*bucket.range.start() ^ own).leading_zeros() as usize + 1;
++        bucket.depth() <= left_the_path_at.next_multiple_of(DIGIT_BITS).min(256)
++    }
++
++    /// The bits every contact of `bucket` has in common.
++    fn prefix_its_contacts_share(bucket: &KBucket) -> usize {
++        let first = bucket.nodes()[0].long_id;
++        bucket
++            .nodes()
++            .iter()
++            .map(|node| (node.long_id ^ first).leading_zeros() as usize)
++            .min()
++            .unwrap_or(256)
++    }
++
++    /// A table whose every bucket not full, down to depth 251, was sent 32
++    /// ids sharing 251 bits, and so again for the buckets that left, until
++    /// none was left: one sender filling the table as far as the split rule
++    /// lets it. The bound is checked after each group, so a table that grows
++    /// without end fails at once.
++    fn table_filled_with_chosen_ids() -> (RoutingTable, U256) {
++        let own = node_at(U256::from(0x5a5a_5a5a_u64) << 200);
++        let mut rt = RoutingTable::new(own.clone(), 20);
++        loop {
++            let targets: Vec<U256> = rt
++                .buckets()
++                .iter()
++                .filter(|bucket| bucket.len() < 20 && bucket.depth() <= 251)
++                .map(|bucket| *bucket.range.start())
++                .collect();
++            if targets.is_empty() {
++                return (rt, own.long_id);
++            }
++            let contacts = |rt: &RoutingTable| rt.buckets().iter().map(KBucket::len).sum::<usize>();
++            let before = contacts(&rt);
++            for start in targets {
++                for node in sharing_251_bits(start) {
++                    rt.add_contact(node);
++                }
++                assert!(
++                    rt.buckets().len() <= MOST_BUCKETS,
++                    "{} buckets",
++                    rt.buckets().len()
++                );
++            }
++            assert!(contacts(&rt) > before, "a round of ids changed nothing");
++        }
++    }
++
++    /// k + 1 ids sharing 251 bits, sent to split a far bucket again and
++    /// again (with the depth taken from the contacts: 253 buckets), split
++    /// it down to depth 5 only, and the last waits in the replacement list.
++    #[test]
++    fn ids_sharing_251_bits_split_a_far_bucket_only_down_to_depth_five() {
++        let mut rt = RoutingTable::new(node_at(U256::zero()), 20);
++        let chosen: Vec<Node> = sharing_251_bits(U256::MAX).take(21).collect();
++        for node in &chosen[..20] {
++            assert!(rt.add_contact(node.clone()).is_none());
++        }
++        assert!(rt.add_contact(chosen[20].clone()).is_some());
++        let depths: Vec<usize> = rt.buckets().iter().map(KBucket::depth).collect();
++        assert_eq!(depths, [1, 2, 3, 4, 5, 5]);
++    }
++
++    /// However many ids one sender chooses, the table stays within the
++    /// bound of the split rule.
++    #[test]
++    fn chosen_ids_keep_a_table_within_1583_buckets() {
++        let (rt, own) = table_filled_with_chosen_ids();
++        assert!(rt.buckets().len() <= MOST_BUCKETS);
++        for bucket in rt.buckets() {
++            assert!(within_the_split_rule(bucket, own), "{:?}", bucket.range);
++        }
++    }
++
++    /// With random ids the far half still splits into 16 buckets, a bucket
++    /// that keeps nodes waiting is at a depth multiple of 5, and the contacts
++    /// of a full bucket share no bit beyond its range, so the prefix of the
++    /// contacts would have taken the same decisions.
++    #[test]
++    fn random_ids_build_the_same_table_as_before() {
++        use rand::{rngs::StdRng, RngCore, SeedableRng};
++        let mut rng = StdRng::seed_from_u64(20_261_207);
++        let random_node = |rng: &mut StdRng| {
++            let mut id = [0u8; ID_LEN];
++            rng.fill_bytes(&mut id);
++            Node::from_id(id)
++        };
++        let own = random_node(&mut rng);
++        let mut rt = RoutingTable::new(own.clone(), 20);
++        for _ in 0..4000 {
++            rt.add_contact(random_node(&mut rng));
++        }
++        let mut far_half = 0;
++        for bucket in rt.buckets() {
++            assert!(within_the_split_rule(bucket, own.long_id));
++            if !bucket.covers(own.long_id) && bucket.has_replacement() {
++                assert!(bucket.depth().is_multiple_of(DIGIT_BITS));
++            }
++            if bucket.len() == 20 {
++                assert_eq!(prefix_its_contacts_share(bucket), bucket.depth());
++            }
++            if (*bucket.range.start() ^ own.long_id).leading_zeros() == 0 {
++                far_half += 1;
++            }
++        }
++        assert_eq!(far_half, 16);
++    }
++
++    /// The first and the last id of every bucket lead to that bucket.
++    #[test]
++    fn every_id_leads_to_the_bucket_that_covers_it() {
++        let (rt, _) = table_filled_with_chosen_ids();
++        for (index, bucket) in rt.buckets().iter().enumerate() {
++            assert_eq!(rt.bucket_index_for(*bucket.range.start()), index);
++            assert_eq!(rt.bucket_index_for(*bucket.range.end()), index);
++        }
++    }
+ }

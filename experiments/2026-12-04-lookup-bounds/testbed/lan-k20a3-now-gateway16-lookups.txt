@@ -1,0 +1,6 @@
+lookups on 127 nodes, profile lan, k=20, alpha=3
+  value: 85 lookups, ends {'found': 85}, cut short 0
+    requests: median 3, p95 3, p99 3, max 3
+    duration: median 1.6 ms, p95 3.1 ms, p99 3.6 ms, max 3.6 ms
+  most requests waiting at one time, per node: median 0, p99 0, max 38 (node-10)
+  details: testbed/.generated/lookups-lan-20261207-143706.json

@@ -1,0 +1,115 @@
+publish: 100 rounds, owner node-1, 127 nodes, k=20, profile wan-eu, image auth-kademlia-testbed:lookups-now-routing
+not running, left out of the copies, the reads and the counters: 27 nodes (node-5, node-6, node-14, node-15, node-17, node-27, node-28, node-31, node-47, node-50, node-52, node-53, node-67, node-72, node-75, node-76, node-80, node-85, node-87, node-93, node-98, node-103, node-108, node-111, node-114, node-120, node-122)
+round  outcome      publish  first read  reads after
+control streams ready on 100 nodes in 1.1 s
+    1  complete   7053.6 ms       never  99/99
+    2  complete   7131.6 ms       never  99/99
+    3  complete   4580.4 ms       never  99/99
+    4  degraded   5048.7 ms       never  99/99
+    5  complete   2110.3 ms       never  99/99
+    6  complete   2049.7 ms       never  99/99
+    7  complete   2049.8 ms       never  99/99
+    8  complete   7083.2 ms       never  99/99
+    9  complete   4536.4 ms       never  99/99
+   10  degraded   5033.7 ms       never  99/99
+   11  complete   2049.5 ms       never  99/99
+   12  complete   2050.2 ms       never  99/99
+   13  complete   2049.9 ms       never  99/99
+   14  degraded   2588.0 ms       never  99/99
+   15  complete   2050.0 ms       never  99/99
+   16  complete   4551.8 ms       never  99/99
+   17  complete   2048.9 ms       never  99/99
+   18  complete   2098.3 ms       never  99/99
+   19  degraded   2533.0 ms       never  99/99
+   20  complete   2050.0 ms       never  99/99
+   21  complete   2049.0 ms       never  99/99
+   22  complete   4583.8 ms       never  99/99
+   23  complete   2048.9 ms       never  99/99
+   24  complete   2104.8 ms       never  99/99
+   25  complete   2062.1 ms       never  99/99
+   26  degraded   2582.1 ms       never  99/99
+   27  complete   2049.5 ms       never  99/99
+   28  complete   2050.3 ms       never  99/99
+   29  complete   2048.6 ms       never  99/99
+   30  complete   2064.9 ms       never  99/99
+   31  complete   2065.9 ms       never  99/99
+   32  complete   2047.4 ms       never  99/99
+   33  complete   2047.5 ms       never  99/99
+   34  complete   2050.1 ms       never  99/99
+   35  complete   2049.5 ms       never  99/99
+   36  complete   2099.3 ms       never  99/99
+   37  complete   2049.3 ms       never  99/99
+   38  complete   2048.6 ms       never  99/99
+   39  complete   2050.4 ms       never  99/99
+   40  degraded   2533.3 ms       never  99/99
+   41  complete   2108.2 ms       never  99/99
+   42  complete   2095.0 ms       never  99/99
+   43  degraded   2532.1 ms       never  99/99
+   44  complete   2049.9 ms       never  99/99
+   45  complete   2049.9 ms       never  99/99
+   46  complete   2142.9 ms       never  99/99
+   47  complete   2049.4 ms       never  99/99
+   48  complete    119.6 ms       never  99/99
+   49  complete   2050.5 ms       never  99/99
+   50  complete   2120.9 ms       never  99/99
+   51  complete   2050.2 ms       never  99/99
+   52  complete   2050.9 ms       never  99/99
+   53  complete   2093.7 ms       never  99/99
+   54  complete   2053.0 ms       never  99/99
+   55  complete   2050.3 ms       never  99/99
+   56  complete   2063.7 ms       never  99/99
+   57  complete   2048.1 ms       never  99/99
+   58  complete   2049.9 ms       never  99/99
+   59  complete   2051.1 ms       never  99/99
+   60  complete    157.6 ms       never  99/99
+   61  complete   2050.8 ms       never  99/99
+   62  complete    116.1 ms       never  99/99
+   63  complete   2049.7 ms       never  99/99
+   64  complete    121.4 ms       never  99/99
+   65  complete   2093.9 ms       never  99/99
+   66  complete    143.7 ms       never  99/99
+   67  complete   2048.6 ms       never  99/99
+   68  complete   2050.2 ms       never  99/99
+   69  complete   2050.2 ms       never  99/99
+   70  complete   2048.9 ms       never  99/99
+   71  complete   2049.6 ms       never  99/99
+   72  complete   2049.8 ms       never  99/99
+   73  complete    137.0 ms       never  99/99
+   74  complete   2097.5 ms       never  99/99
+   75  complete   2050.0 ms       never  99/99
+   76  complete    158.2 ms       never  99/99
+   77  complete    139.0 ms       never  99/99
+   78  complete   2050.8 ms       never  99/99
+   79  complete   2050.9 ms       never  99/99
+   80  complete    131.5 ms       never  99/99
+   81  complete   1083.9 ms       never  99/99
+   82  complete   2051.1 ms       never  99/99
+   83  complete    118.9 ms       never  99/99
+   84  complete    201.0 ms       never  99/99
+   85  complete   2051.5 ms       never  99/99
+   86  complete    119.9 ms       never  99/99
+   87  complete    114.7 ms       never  99/99
+   88  complete    168.4 ms       never  99/99
+   89  complete    122.2 ms       never  99/99
+   90  complete    113.6 ms       never  99/99
+   91  complete    118.4 ms       never  99/99
+   92  complete    136.8 ms       never  99/99
+   93  complete    152.4 ms       never  99/99
+   94  complete    114.3 ms       never  99/99
+   95  complete    143.9 ms       never  99/99
+   96  complete    117.4 ms       never  99/99
+   97  complete    167.5 ms       never  99/99
+   98  complete   2048.5 ms       never  99/99
+   99  complete    112.5 ms       never  99/99
+  100  complete    162.9 ms       never  99/99
+
+summary
+  outcomes: complete 93, degraded 7
+  publication time: median 2049.9 ms, p95 4583.8 ms, p99 7083.2 ms, max 7131.6 ms (n=100)
+  readable by the first watcher, from the start of the publication: no samples
+  watchers that found it within 10000 ms: 0/0
+  reads by every other node after publication: 9900/9900 found, 0 command errors
+  successful remote read time: median 15.5 ms, p95 29.6 ms, p99 31.4 ms, max 530.8 ms (n=7911)
+  local copy samples across publications: {'empty': 7911, 'match': 1989}
+  copy sample finish after publish reply: median 12.5 ms, p95 20.0 ms, p99 26.2 ms, max 36.1 ms (n=9900)
+  details: testbed/.generated/publish-wan-eu-20261207-152326.json

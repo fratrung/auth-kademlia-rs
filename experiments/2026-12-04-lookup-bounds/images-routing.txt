@@ -1,0 +1,6 @@
+# Both trees built with the bucket depth fix of a35500a; shared lockfile control-stream-cargo.lock, SHA-256 c194cdabff876caf3e0f6936823b1ee14db081629adc68f21f8bdcf82c8429c8
+# before: 554c71b + baseline-554c71b-control-stream.diff (which holds the lookup log) + baseline-554c71b-reassembly.diff + baseline-554c71b-routing.diff
+# now: a35500a as committed
+# tag, image id, revision the build labelled it with, created
+auth-kademlia-testbed:lookups-before-routing sha256:6d31e8ca6784b366cca48cdb7e22d81b425763c25d7316df4034417f074ca5a0 554c71b6dfc285978aad6982d3746c4bbd1ec4b7-dirty 2026-12-07T13:42:26.665275755+01:00
+auth-kademlia-testbed:lookups-now-routing sha256:c5089ded12d7b51176fbf0d939c6e85ba486af9649abc383ea148f3180f0b866 a35500ae0ded0b63cff396d1ac53efffc9234dee 2026-12-07T13:42:42.03636098+01:00

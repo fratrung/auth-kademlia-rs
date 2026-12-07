@@ -1,0 +1,43 @@
+=== 2026-12-05 00:20:57 start (lan wan loss crash cpu), auth-kademlia-testbed:lookups-before-stream against auth-kademlia-testbed:lookups-now-stream, 100 publications, swap 911 MiB
+=== crashed on every crash and cpu network: node-5 node-6 node-14 node-15 node-17 node-27 node-28 node-31 node-47 node-50 node-52 node-53 node-67 node-72 node-75 node-76 node-80 node-85 node-87 node-93 node-98 node-103 node-108 node-111 node-114 node-120 node-122
+=== testbed/ at b8f93a3e06c10f93c6ac930020b4bb53ad009ca8
+=== auth-kademlia-testbed:lookups-before-stream sha256:0f828ae5e6f2cf31ceabfdc61913e1a86316e098ed4a874c308836d0fdc5b498 554c71b6dfc285978aad6982d3746c4bbd1ec4b7-dirty
+=== auth-kademlia-testbed:lookups-now-stream sha256:a967a8e101cd850b924867024ea71dc672c8c5d4272b96efbf98e7cd379dc534 565d4f252b7a5c63a1458b18f25346dbcd1b20fa-dirty
+Mem:           15398        2889        2479          12       10369       12508
+Swap:          39098         911       38187
+=== 2026-12-05 00:20:57 lan-k20a3-before-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile lan --loss 0 --image auth-kademlia-testbed:lookups-before-stream --no-build
+=== 2026-12-05 00:21:19 lan-k20a3-before-up: exit 0, host drops 0, host CPU 24%, load 0.73 1.21 2.16, swap 911 MiB
+=== 2026-12-05 00:21:19 lan-k20a3-before-settle: sleep 30
+=== 2026-12-05 00:21:49 lan-k20a3-before-settle: exit 0, host drops 0, host CPU 1%, load 0.58 1.13 2.10, swap 911 MiB
+=== 2026-12-05 00:21:49 lan-k20a3-before-cgroups-start: python3 -I experiments/2026-12-04-lookup-bounds/node_checks.py cgroups
+=== 2026-12-05 00:21:50 lan-k20a3-before-cgroups-start: exit 0, host drops 0, host CPU 9%, load 0.61 1.12 2.09, swap 911 MiB
+=== 2026-12-05 00:21:50 lan-k20a3-before-publish-discard: testbed/measure.py lookups --discard
+=== 2026-12-05 00:21:51 lan-k20a3-before-publish-discard: exit 0, host drops 0, host CPU 84%, load 0.61 1.12 2.09, swap 911 MiB
+=== 2026-12-05 00:21:51 lan-k20a3-before-publish: testbed/measure.py publish --rounds 100 --watchers 0 --verify-copies --persistent-control
+=== 2026-12-05 00:22:00 lan-k20a3-before-publish: exit 0, host drops 0, host CPU 53%, load 3.92 1.84 2.32, swap 914 MiB
+=== 2026-12-05 00:22:00 lan-k20a3-before-publish-lookups: testbed/measure.py lookups
+=== 2026-12-05 00:22:02 lan-k20a3-before-publish-lookups: exit 0, host drops 0, host CPU 80%, load 3.92 1.84 2.32, swap 914 MiB
+=== 2026-12-05 00:22:02 lan-k20a3-before-gateway16-discard: testbed/measure.py lookups --discard
+=== 2026-12-05 00:22:03 lan-k20a3-before-gateway16-discard: exit 0, host drops 0, host CPU 84%, load 3.92 1.84 2.32, swap 914 MiB
+=== 2026-12-05 00:22:03 lan-k20a3-before-gateway16: testbed/measure.py gateway experiments/2026-12-04-lookup-bounds/testbed/lan-k20a3-before-publish.json --node node-10 --parallel 16 --counters
+=== 2026-12-05 00:22:04 lan-k20a3-before-gateway16: exit 0, host drops 0, host CPU 17%, load 3.92 1.84 2.32, swap 914 MiB
+=== 2026-12-05 00:22:04 lan-k20a3-before-gateway16-lookups: testbed/measure.py lookups
+=== 2026-12-05 00:22:05 lan-k20a3-before-gateway16-lookups: exit 0, host drops 0, host CPU 84%, load 8.81 2.89 2.65, swap 914 MiB
+=== 2026-12-05 00:22:05 lan-k20a3-before-gateway64-discard: testbed/measure.py lookups --discard
+=== 2026-12-05 00:22:07 lan-k20a3-before-gateway64-discard: exit 0, host drops 0, host CPU 85%, load 8.81 2.89 2.65, swap 914 MiB
+=== 2026-12-05 00:22:07 lan-k20a3-before-gateway64: testbed/measure.py gateway experiments/2026-12-04-lookup-bounds/testbed/lan-k20a3-before-publish.json --node node-10 --parallel 64 --counters
+=== 2026-12-05 00:22:18 lan-k20a3-before-gateway64: exit 0, host drops 0, host CPU 1%, load 7.45 2.79 2.62, swap 914 MiB
+=== 2026-12-05 00:22:18 lan-k20a3-before-gateway64-lookups: testbed/measure.py lookups
+=== 2026-12-05 00:22:19 lan-k20a3-before-gateway64-lookups: exit 0, host drops 0, host CPU 83%, load 7.45 2.79 2.62, swap 914 MiB
+=== 2026-12-05 00:22:19 lan-k20a3-before-cgroups-end: python3 -I experiments/2026-12-04-lookup-bounds/node_checks.py cgroups
+=== 2026-12-05 00:22:20 lan-k20a3-before-cgroups-end: exit 0, host drops 0, host CPU 9%, load 7.02 2.78 2.62, swap 914 MiB
+=== 2026-12-05 00:22:20 lan-k20a3-before-logs: python3 -I experiments/2026-12-04-lookup-bounds/node_checks.py logs
+=== 2026-12-05 00:22:23 lan-k20a3-before-logs: exit 0, host drops 0, host CPU 10%, load 7.02 2.78 2.62, swap 914 MiB
+=== 2026-12-05 00:22:23 lan-k20a3-before-down: testbed/testbed.py down
+=== 2026-12-05 00:22:31 lan-k20a3-before-down: exit 0, host drops 0, host CPU 37%, load 21.16 6.05 3.69, swap 914 MiB
+Mem:           15398        3026        2759          11        9953       12372
+Swap:          39098         914       38184
+=== 2026-12-05 00:22:31 lan-k20a3-now-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile lan --loss 0 --image auth-kademlia-testbed:lookups-now-stream --no-build
+=== 2026-12-05 00:22:53 lan-k20a3-now-up: exit 0, host drops 0, host CPU 24%, load 15.68 5.77 3.65, swap 914 MiB
+=== 2026-12-05 00:22:53 lan-k20a3-now-settle: sleep 30
+=== 2026-12-05 00:23:11 stopped by hand: node-10 discarded fragments (reassembly map is full) and 15/100 gateway reads failed at 64 at once on lan-k20a3-before; the network lan-k20a3-now is left up

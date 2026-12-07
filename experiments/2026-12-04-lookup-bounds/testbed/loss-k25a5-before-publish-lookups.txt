@@ -1,0 +1,12 @@
+lookups on 127 nodes, profile wan-eu, k=25, alpha=5
+  nodes: 100 lookups, ends {'nodes': 100}, cut short 0
+    requests: median 25.0, p95 25, p99 25, max 25
+    duration: median 30.0 ms, p95 78.4 ms, p99 122.7 ms, max 124.5 ms
+  value: 10121 lookups, ends {'found': 10121}, cut short 0
+    requests: median 5, p95 5, p99 5, max 10
+    duration: median 14.6 ms, p95 17.8 ms, p99 19.5 ms, max 146.5 ms
+  value_with_deadline: 2479 lookups, ends {'not_found': 2479}, cut short 0
+    requests: median 25, p95 25, p99 26, max 33
+    duration: median 18.5 ms, p95 83.8 ms, p99 515.6 ms, max 535.8 ms
+  most requests waiting at one time, per node: median 25, p99 25, max 25 (node-1)
+  details: testbed/.generated/lookups-wan-eu-20261207-145420.json
