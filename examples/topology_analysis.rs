@@ -18,7 +18,6 @@
 //! Run:
 //!   cargo run --release --example topology_analysis                # k=20 alpha=3
 //!   cargo run --release --example topology_analysis -- 3 3         # k=3  alpha=3
-//!   cargo run --release --example topology_analysis -- 5 2         # k=5  alpha=2
 //!   cargo run --release --example topology_analysis -- 3 3 --verbose
 //!   RUST_LOG=info cargo run --release --example topology_analysis -- 3
 
@@ -30,7 +29,7 @@ use std::time::{Duration, Instant};
 use auth_kademlia_rs::auth_handler::did::{key_of_did, DID_PREFIX, PLACEHOLDER};
 use auth_kademlia_rs::auth_handler::owner::OwnerTree;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{Server, MIN_ALPHA};
 use auth_kademlia_rs::node::Node;
 use auth_kademlia_rs::storage::IStorage;
 use auth_kademlia_rs::utils::ID_LEN;
@@ -767,8 +766,8 @@ async fn run() {
         .and_then(|value| value.parse().ok())
         .unwrap_or(3);
 
-    if ksize == 0 || alpha == 0 {
-        eprintln!("k and alpha must both be greater than zero");
+    if ksize == 0 || alpha < MIN_ALPHA {
+        eprintln!("k must be greater than zero and alpha at least {MIN_ALPHA}");
         std::process::exit(2);
     }
 

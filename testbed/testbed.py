@@ -287,8 +287,8 @@ def cmd_up(args):
         fail("need at least one node, and 1 <= seeds <= nodes")
     if args.nodes > 1000:
         fail("at most 1000 nodes")
-    if args.k < 1 or args.alpha < 1:
-        fail("k and alpha must be at least 1")
+    if args.k < 1 or args.alpha < 3:
+        fail("k must be at least 1 and alpha at least 3: a node with a lower alpha does not start")
     if not args.no_build:
         if args.image != IMAGE:
             fail(f"--image {args.image} is not built by up: pass --no-build, or build it with `build --tag`")

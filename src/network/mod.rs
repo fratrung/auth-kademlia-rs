@@ -31,6 +31,12 @@ use crate::signature_cache::SignatureCache;
 use crate::storage::{ForgetfulStorage, DEFAULT_TTL};
 use crate::utils::{digest, digest_bytes, ID_LEN, STATUS_LIST_KEY};
 
+/// The smallest `alpha` a node listens with. A lookup asks an id at no more
+/// than `alpha` addresses besides the one its routing table holds, and the
+/// Status List quorum is a strict majority of `alpha`: with 1, one answer
+/// decides both. 3 is Kademlia's value and the smallest one measured.
+pub const MIN_ALPHA: usize = 3;
+
 pub struct Server {
     pub ksize: usize,
     pub alpha: usize,
@@ -105,11 +111,20 @@ impl Server {
     /// `AlreadyExists` while the server listens, before anything is bound:
     /// `stop` it first. A second protocol in its place left the first one's
     /// tasks running with their socket, beyond the reach of `stop` and drop.
+    ///
+    /// `InvalidInput` when `alpha` is below `MIN_ALPHA`, also before anything
+    /// is bound.
     pub async fn listen(&mut self, port: u16, interface: &str) -> tokio::io::Result<()> {
         if self.protocol.is_some() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
                 "already listening: stop the server first",
+            ));
+        }
+        if self.alpha < MIN_ALPHA {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("alpha is {}, at least {} is needed", self.alpha, MIN_ALPHA),
             ));
         }
         let addr = format!("{}:{}", interface, port);
@@ -477,6 +492,34 @@ mod tests {
 
             node.stop().await;
             assert!(std::net::UdpSocket::bind("127.0.0.1:16072").is_ok());
+        });
+    }
+
+    /// A node with `alpha` below 3 does not start, and binds nothing; with 3
+    /// it listens.
+    #[test]
+    fn listen_refuses_an_alpha_below_three() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let handler = Arc::new(DIDSignatureVerifierHandler::new(Path::new("unused")));
+            for alpha in 0..MIN_ALPHA {
+                let mut node = Server::new(handler.clone(), 20, alpha, None, None, false);
+                let refused = node.listen(16092, "127.0.0.1").await;
+                assert_eq!(
+                    refused.err().map(|error| error.kind()),
+                    Some(std::io::ErrorKind::InvalidInput),
+                    "alpha {alpha}"
+                );
+                assert!(node.protocol.is_none());
+                assert!(std::net::UdpSocket::bind("127.0.0.1:16092").is_ok());
+            }
+
+            let mut node = Server::new(handler, 20, MIN_ALPHA, None, None, false);
+            node.listen(16092, "127.0.0.1").await.expect("listen");
+            node.stop().await;
         });
     }
 }

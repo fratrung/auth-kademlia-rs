@@ -45,7 +45,8 @@ async def start(port: int, seeds: list[tuple[str, int]]) -> authkademlia_py.Serv
 ```
 
 - Use the same `ksize` and `alpha` on every node of a network: replica sets
-  and the Status List quorum derive from them.
+  and the Status List quorum derive from them. `alpha` is at least 3: with
+  less, `listen` raises `RuntimeError`.
 - `listen` once per node: while it listens, another `listen` raises
   `RuntimeError`. To move it to another port, `await node.stop()` first.
 - `sig_cache=True` keeps the results of signature verifications for an hour;

@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 468 tests
-cargo test --features counters       # 473: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 477: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 469 tests
+cargo test --features counters       # 474: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 478: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -347,7 +347,8 @@ All RPCs are serialised with `bincode` and framed with a
   owner aborts when it returns or is dropped. `Server::stop` sends `Leave`
   without waiting, cancels the tasks and returns once the socket is
   released; `listen` on a server that already listens is refused
-  (`AlreadyExists`) before it binds. Dropping a `Server` cancels the tasks
+  (`AlreadyExists`) before it binds, and so is an `alpha` below
+  `MIN_ALPHA`, 3 (`InvalidInput`). Dropping a `Server` cancels the tasks
   without `Leave`.
 - **Unresponsive contacts** (Kademlia §4.1, unlike Python): a timeout calls
   `record_failure`, it does not remove the contact. A failure sets a
@@ -621,7 +622,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 342 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 343 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.
@@ -674,8 +675,9 @@ ranges are respected.
 | 16079–16082 | a node that synchronizes once per listen (`tests/sync_tests.rs`, feature `counters`), on 127.0.0.1 to 127.0.0.3 |
 | 16083–16084 | a publication whose lookup was cut short (`src/network/publish.rs`) |
 | 16085–16091 | a gateway reading 64 DIDs eight at a time from six holders (`tests/quorum_tests.rs`) |
+| 16092 | `listen` refused with an `alpha` below 3 (`src/network/mod.rs`) |
 
-When adding a new integration test use ports **16092+** and document them here (15900 is reserved below).
+When adding a new integration test use ports **16093+** and document them here (15900 is reserved below).
 
 | 15900 | resilience test: Node A victim (host-exposed UDP, Docker only) |
 

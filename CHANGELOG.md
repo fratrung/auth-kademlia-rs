@@ -47,11 +47,16 @@ application.
     `SpiderCrawl::find_round` and `find_round_limited` return their answers
     by node; `SpiderProtocol::failing_among` is replaced by `held_among`,
     which gives the reported nodes the routing table holds at that address,
-    each `Held::Live` or `Held::Failing`.
+    each `Held::Live` or `Held::Failing`;
+  - `Server::listen` refuses an `alpha` below `MIN_ALPHA` (3) with
+    `InvalidInput`, before it binds. With 1, a lookup asked an id at one
+    address besides the one its routing table holds, and one answer was
+    the Status List quorum.
 - **Python API:** `Server.update` is removed: `set` publishes every position,
   and `update_status_list(value)` replaces the Status List. The `set_detailed`
   report adds `stale_rejections` and `unproven_refusals`, and the reason
-  `newer_version`. Keys are DIDs. `Ed25519KeyManager` is removed.
+  `newer_version`. Keys are DIDs. `Ed25519KeyManager` is removed. `listen`
+  raises `RuntimeError` with an `alpha` below 3.
 - **Reassembly:** `fragmentation::Reassembly` and `REASSEMBLY_BUDGET`
   replace `ReassemblyEntry`, `MAX_REASSEMBLY_ENTRIES`,
   `MAX_REASSEMBLY_ENTRIES_PER_PEER` and `REASSEMBLY_GC_INTERVAL`.

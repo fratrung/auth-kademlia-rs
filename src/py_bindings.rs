@@ -150,7 +150,9 @@ impl PyServer {
     ///
     /// Args:
     ///     ksize (int):        Kademlia k parameter (bucket size). Default: 20.
-    ///     alpha (int):        Concurrency factor for iterative lookups. Default: 3.
+    ///     alpha (int):        Concurrency factor for iterative lookups, at
+    ///                         least 3: below, ``listen`` raises
+    ///                         ``RuntimeError``. Default: 3.
     ///     issuer_path (str):  Path to the issuer node's raw ML-DSA-65 public key
     ///                         file.  Required only for status-list key
     ///                         verification; pass ``None`` to skip issuer checks
