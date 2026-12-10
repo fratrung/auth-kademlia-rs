@@ -10,7 +10,7 @@
 //!   via `spawn_blocking`, mirroring the exact branching in `verify_for_key`:
 //!
 //!   - Cold: SHA-256 key computed, cache miss → full ML-DSA-65 via spawn_blocking
-//!           → result inserted into SignatureCache.
+//!     → result inserted into SignatureCache.
 //!   - Warm: SHA-256 key computed, cache hit → result returned directly, no spawn_blocking.
 //!   - Uncached: always pays full ML-DSA-65, no cache involved.
 //!
@@ -182,7 +182,7 @@ async fn run_set_workload(nodes: &[Arc<Server>], num_ops: usize, concurrency: us
                 fail.fetch_add(1, Ordering::Relaxed);
             }
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if n % ((num_ops / 10).max(1)) == 0 || n == num_ops {
+            if n.is_multiple_of((num_ops / 10).max(1)) || n == num_ops {
                 print!("\r    {n}/{num_ops}");
                 use std::io::Write;
                 let _ = std::io::stdout().flush();

@@ -578,7 +578,12 @@ mod tests {
         accept(&mut reassembly, peer(9700), &oldest[0], now);
         let mut frag_id = 1;
         while reassembly.held() + FRAG_CHUNK_SIZE + FRAGMENT_ALLOWANCE <= REASSEMBLY_BUDGET {
-            accept(&mut reassembly, peer(9001), &datagram(frag_id, 1, 2, 1), now);
+            accept(
+                &mut reassembly,
+                peer(9001),
+                &datagram(frag_id, 1, 2, 1),
+                now,
+            );
             frag_id += 1;
         }
         assert_eq!(accept(&mut reassembly, peer(9700), &oldest[1], now), None);
@@ -604,10 +609,20 @@ mod tests {
 
         let mut frag_id = 3;
         while reassembly.held() + opening_cost(1) <= REASSEMBLY_BUDGET {
-            accept(&mut reassembly, peer(9001), &datagram(frag_id, 1, 2, 1), start);
+            accept(
+                &mut reassembly,
+                peer(9001),
+                &datagram(frag_id, 1, 2, 1),
+                start,
+            );
             frag_id += 1;
         }
-        accept(&mut reassembly, peer(9001), &datagram(frag_id, 1, 2, 1), start);
+        accept(
+            &mut reassembly,
+            peer(9001),
+            &datagram(frag_id, 1, 2, 1),
+            start,
+        );
         assert_eq!(reassembly.held(), reassembly.len() * opening_cost(1));
 
         let later = start + REASSEMBLY_TTL;
@@ -627,7 +642,12 @@ mod tests {
         let just_before = start + REASSEMBLY_TTL - Duration::from_millis(1);
         accept(&mut reassembly, peer(9701), &other[0], just_before);
         assert!(reassembly.holds(peer(9700), 1));
-        accept(&mut reassembly, peer(9701), &other[1], start + REASSEMBLY_TTL);
+        accept(
+            &mut reassembly,
+            peer(9701),
+            &other[1],
+            start + REASSEMBLY_TTL,
+        );
         assert!(!reassembly.holds(peer(9700), 1));
         assert!(reassembly.holds(peer(9701), 2));
     }

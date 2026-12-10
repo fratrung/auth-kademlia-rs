@@ -625,7 +625,10 @@ fn a_gateway_reading_64_dids_eight_at_a_time_finds_every_record() {
             .zip(&found)
             .filter(|(chain, found)| found.as_deref() != Some(chain.version(0).as_slice()))
             .count();
-        assert_eq!(missing, 0, "{missing} of 64 reads did not find their record");
+        assert_eq!(
+            missing, 0,
+            "{missing} of 64 reads did not find their record"
+        );
     });
 }
 

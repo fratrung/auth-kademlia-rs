@@ -94,6 +94,9 @@ fn b64url(data: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(data)
 }
 
+/// Records to send, each with its DID.
+type Pool = Vec<(String, Vec<u8>)>;
+
 /// Position 0 of a new DID, self-signed with ML-DSA-65 under a fresh
 /// rotation-key tree (wire format: alg ‖ sig ‖ doc): the DID and the record.
 fn make_record() -> (String, Vec<u8>) {
@@ -321,20 +324,19 @@ async fn run() {
     // ML-DSA keypair generation is CPU-intensive; done once before the test phases.
     print!("[attacker] Generating {pool_size} valid + {inv_size} invalid records... ");
     let t = Instant::now();
-    let (valid_pool, invalid_pool): (Vec<(String, Vec<u8>)>, Vec<(String, Vec<u8>)>) =
-        tokio::task::spawn_blocking(move || {
-            let valid: Vec<_> = (0..pool_size).map(|_| make_record()).collect();
-            let invalid: Vec<_> = (0..inv_size)
-                .map(|_| {
-                    let (key, mut rec) = make_record();
-                    rec[500] ^= 0xFF;
-                    (key, rec)
-                })
-                .collect();
-            (valid, invalid)
-        })
-        .await
-        .unwrap();
+    let (valid_pool, invalid_pool): (Pool, Pool) = tokio::task::spawn_blocking(move || {
+        let valid: Vec<_> = (0..pool_size).map(|_| make_record()).collect();
+        let invalid: Vec<_> = (0..inv_size)
+            .map(|_| {
+                let (key, mut rec) = make_record();
+                rec[500] ^= 0xFF;
+                (key, rec)
+            })
+            .collect();
+        (valid, invalid)
+    })
+    .await
+    .unwrap();
     println!("done ({:.1}s)\n", t.elapsed().as_secs_f64());
 
     println!(

@@ -480,7 +480,7 @@ mod tests {
 
     use crate::auth_handler::tree::MAX_RECORD_LEN;
     use crate::fragmentation::{
-        FRAG_CHUNK_SIZE, FRAGMENT_ALLOWANCE, MESSAGE_ALLOWANCE, REASSEMBLY_BUDGET,
+        FRAGMENT_ALLOWANCE, FRAG_CHUNK_SIZE, MESSAGE_ALLOWANCE, REASSEMBLY_BUDGET,
     };
     use crate::protocol::messages::{ExpectedResponse, Frame, RpcMessage, StoreStatus};
     use crate::protocol::test_support::*;
@@ -1031,7 +1031,9 @@ mod tests {
         for forged in [false, true] {
             let victim = test_protocol(Arc::new(TestHandler::new(true, true)), false).await;
             serve(&victim);
-            victim.handle_datagram(opening(0, 0), attacker(forged, 0)).await;
+            victim
+                .handle_datagram(opening(0, 0), attacker(forged, 0))
+                .await;
             assert!(victim.reassembly.lock().await.is_empty());
 
             let fill = (REASSEMBLY_BUDGET / (1 + FRAGMENT_ALLOWANCE + MESSAGE_ALLOWANCE)) as u32;
