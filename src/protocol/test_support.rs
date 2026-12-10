@@ -1,6 +1,7 @@
 //! Helpers shared by the tests of the protocol modules: a verification handler
-//! with fixed answers, protocols on loopback sockets, and raw peers that read
-//! and send frames.
+//! with fixed answers, protocols on loopback sockets, raw peers that read and
+//! send frames, and a replica whose answer to a STORE was lost, which the
+//! tests of the publication use too.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -14,7 +15,7 @@ use tokio::time::timeout;
 use crate::auth_handler::{AuthHandlerError, SignatureVerifierHandler};
 use crate::fragmentation::{encode_fragments, parse_fragment};
 use crate::node::Node;
-use crate::protocol::messages::{Frame, RpcMessage};
+use crate::protocol::messages::{record_hash, Frame, RpcMessage, StoreStatus};
 use crate::protocol::transport::RPC_TIMEOUT;
 use crate::signature_cache::SignatureCache;
 use crate::storage::ForgetfulStorage;
@@ -259,4 +260,77 @@ pub(super) async fn send_raw(
     for datagram in encode_fragments(msg_id, &bincode::serialize(&frame).unwrap()) {
         socket.send_to(&datagram, to).await.unwrap();
     }
+}
+
+/// A replica that holds `record`, at position `seq`, but whose answer to the
+/// first STORE it was sent was lost. It sends a receipt for that STORE and
+/// for each of its copies, as an empty replica does while it checks the
+/// network, and never the answer. Any later request finds `record` held.
+/// Returns its contact, the number of requests it was sent after the first
+/// STORE and its copies, and the task that serves it.
+pub(crate) async fn replica_that_lost_its_answer(
+    id: [u8; ID_LEN],
+    record: Vec<u8>,
+    seq: u64,
+) -> (Node, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    let (socket, contact) = raw_peer(id).await;
+    let asked_after = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&asked_after);
+    let task = tokio::spawn(async move {
+        let mut first_store = None;
+        // Copies keep the fragment id, so a message leaves the map once whole.
+        let mut parts: HashMap<(SocketAddr, u32), Vec<Option<Vec<u8>>>> = HashMap::new();
+        let mut buffer = vec![0u8; 65_536];
+        loop {
+            let Ok((len, from)) = socket.recv_from(&mut buffer).await else {
+                return;
+            };
+            let Some((header, chunk)) = parse_fragment(&buffer[..len]) else {
+                continue;
+            };
+            let slots = parts
+                .entry((from, header.frag_id))
+                .or_insert_with(|| vec![None; usize::from(header.total)]);
+            slots[usize::from(header.index)] = Some(chunk.to_vec());
+            if !slots.iter().all(Option::is_some) {
+                continue;
+            }
+            let Some(slots) = parts.remove(&(from, header.frag_id)) else {
+                continue;
+            };
+            let bytes: Vec<u8> = slots.into_iter().flatten().flatten().collect();
+            let Ok(frame) = bincode::deserialize::<Frame>(&bytes) else {
+                continue;
+            };
+            if !frame.is_request {
+                continue;
+            }
+            let is_store = matches!(frame.message, RpcMessage::Store { .. });
+            if is_store && first_store.is_none() {
+                first_store = Some(frame.msg_id);
+            }
+            if is_store && first_store == Some(frame.msg_id) {
+                send_raw(&socket, from, frame.msg_id, false, RpcMessage::Received).await;
+                continue;
+            }
+            count.fetch_add(1, Ordering::SeqCst);
+            let answer = match frame.message {
+                RpcMessage::Store { value, .. } if value == record => RpcMessage::StoreResult {
+                    status: StoreStatus::AlreadyStored,
+                },
+                RpcMessage::FindHash { .. } => RpcMessage::FindHashHit {
+                    seq,
+                    hash: record_hash(&record),
+                },
+                RpcMessage::FindValue { .. } => RpcMessage::FindValueHit {
+                    value: record.clone(),
+                },
+                RpcMessage::FindNode { .. } => RpcMessage::FindNodeResult { nodes: vec![] },
+                RpcMessage::Ping { .. } => RpcMessage::Pong { sender_id: id },
+                _ => continue,
+            };
+            send_raw(&socket, from, frame.msg_id, false, answer).await;
+        }
+    });
+    (contact, asked_after, task)
 }

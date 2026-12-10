@@ -23,7 +23,7 @@ mod republish;
 mod store_check;
 mod sync;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 mod transport;
 mod welcome;
 

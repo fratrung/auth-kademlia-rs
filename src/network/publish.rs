@@ -173,8 +173,9 @@ impl Server {
     /// exact replica outcome.
     ///
     /// Re-publishing byte-identical data is idempotent and can complete a
-    /// previously degraded publication. A replica that holds a lower position
-    /// takes this one directly. The publication is rejected once a replica
+    /// previously degraded publication. A replica that sent a receipt but no
+    /// answer is sent the record once more. A replica that holds a lower
+    /// position takes this one directly. The publication is rejected once a replica
     /// shows a higher position, or another record at this position.
     pub async fn set_detailed(&self, key: &str, value: Vec<u8>) -> SetOutcome {
         let Some(dkey) = dht_key(key) else {
@@ -356,7 +357,22 @@ impl Server {
         let stores = remote_nodes.iter().map(|node| {
             let protocol = Arc::clone(proto);
             let value = value.clone();
-            async move { protocol.call_store_rpc(node, dkey, value).await }
+            async move {
+                let (status, received) = protocol
+                    .call_store_rpc_noting_receipt(node, dkey, value.clone())
+                    .await;
+                if status.is_some() || !received {
+                    return status;
+                }
+                // The replica got the record, but its one answer was lost or
+                // came after the copies ran out, as when its network check
+                // waits for dead nodes. That check ends before the call, so
+                // the replica most likely holds the record by now: sent once
+                // more, the same bytes are `AlreadyStored` in a round trip.
+                // Once only: a replica that answers neither time is not
+                // reached.
+                protocol.call_store_rpc(node, dkey, value).await
+            }
         });
         let statuses = futures::future::join_all(stores).await;
         let refusing: Vec<&Node> = remote_nodes
@@ -410,11 +426,19 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+
     use crate::auth_handler::rules::Conflict;
     use crate::auth_handler::test_tree::TreeOwner;
     use crate::auth_handler::DIDSignatureVerifierHandler;
+    use crate::protocol::test_support::replica_that_lost_its_answer;
 
     use super::*;
+
+    /// A STORE's timeout, 2.5 s, plus a margin: a publication that asked a
+    /// replica once more after it would have waited one more timeout.
+    const ONE_STORE_TIMEOUT: Duration = Duration::from_millis(3500);
 
     fn reason(outcome: SetOutcome) -> Option<SetRejection> {
         match outcome {
@@ -575,5 +599,81 @@ mod tests {
         }
         publisher.stop().await;
         replica.stop().await;
+    }
+
+    /// An empty replica sends a receipt at once, then waits for dead nodes
+    /// in its network check, longer than the publisher's copies last. If
+    /// its one answer is then lost, the replica holds the record all the
+    /// same: the publisher asks it once more and the publication is
+    /// complete. Port 16093.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_replica_whose_answer_was_lost_after_its_receipt_counts() {
+        let owner = TreeOwner::new(1);
+        let record = owner.record(0, None);
+        let handler = Arc::new(DIDSignatureVerifierHandler::new("unused"));
+        let mut publisher = Server::new(handler, 20, 3, Some([1; ID_LEN]), None, false);
+        publisher.listen(16093, "127.0.0.1").await.unwrap();
+        let (replica, asked_after, serving) =
+            replica_that_lost_its_answer([2; ID_LEN], record.clone(), 0).await;
+        let lookup = LookupNodes {
+            nodes: vec![replica],
+            unresponsive: 0,
+            cut_short: false,
+        };
+
+        let started = Instant::now();
+        let outcome = publisher
+            .set_digest_detailed(&owner.did, owner.key, record, lookup)
+            .await;
+        let took = started.elapsed();
+        serving.abort();
+        publisher.stop().await;
+        match outcome {
+            SetOutcome::Complete(report) => {
+                assert_eq!(report.acknowledged_replicas(), 2);
+                assert_eq!(report.expected_replicas, 2);
+            }
+            outcome => panic!("after {took:?}: {outcome:?}"),
+        }
+        assert_eq!(asked_after.load(Ordering::SeqCst), 1);
+        assert!(took < ONE_STORE_TIMEOUT, "{took:?}");
+    }
+
+    /// A replica that sends nothing, not even a receipt, is gone or never
+    /// got the record: it is not asked again, and the publication is
+    /// degraded once its STORE times out. Port 16094.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_replica_that_sent_nothing_is_not_asked_again() {
+        let owner = TreeOwner::new(1);
+        let record = owner.record(0, None);
+        let handler = Arc::new(DIDSignatureVerifierHandler::new("unused"));
+        let mut publisher = Server::new(handler, 20, 3, Some([1; ID_LEN]), None, false);
+        publisher.listen(16094, "127.0.0.1").await.unwrap();
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let lookup = LookupNodes {
+            nodes: vec![Node::new(
+                [2; ID_LEN],
+                Some("127.0.0.1".to_string()),
+                Some(silent.local_addr().unwrap().port()),
+            )],
+            unresponsive: 0,
+            cut_short: false,
+        };
+
+        let started = Instant::now();
+        let outcome = publisher
+            .set_digest_detailed(&owner.did, owner.key, record, lookup)
+            .await;
+        let took = started.elapsed();
+        publisher.stop().await;
+        match outcome {
+            SetOutcome::Degraded(report) => {
+                assert_eq!(report.acknowledged_replicas(), 1);
+                assert_eq!(report.expected_replicas, 2);
+                assert_eq!(report.unavailable_nodes, 1);
+            }
+            outcome => panic!("after {took:?}: {outcome:?}"),
+        }
+        assert!(took < ONE_STORE_TIMEOUT, "{took:?}");
     }
 }

@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 469 tests
-cargo test --features counters       # 474: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 478: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 471 tests
+cargo test --features counters       # 476: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 480: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -98,7 +98,7 @@ says where to look.
 | `src/protocol/contacts.rs` | Failing and returning contacts, their pings, refresh ids |
 | `src/protocol/welcome.rs` | Nodes met through a message: inline insert, replication queue |
 | `src/protocol/sync.rs` | The synchronization at start (ADR 0007): `rpc_list_keys`, `spread`, `start_synchronization`, `synchronize`, `write_pulled` |
-| `src/protocol/test_support.rs` | Helpers shared by the protocol tests |
+| `src/protocol/test_support.rs` | Helpers shared by the protocol tests, and a replica that lost its answer to a STORE, which the publication's tests use too |
 | `src/network/mod.rs` | Public `Server` API: the struct, `new`, `listen`, `stop`, `bootstrap`; each other file of `network/` holds one operation |
 | `src/network/publish.rs` | SET (`set`, `set_detailed`): a node lookup, the STOREs, the refusals checked against the record (`prove`), the report (`SetReport`, `SetOutcome`) |
 | `src/network/read.rs` | GET |
@@ -259,6 +259,15 @@ All RPCs are serialised with `bincode` and framed with a
   request under the same msg_id is not a copy. Before receipts, at 0.5% loss
   (30 nodes, `k` = 5), the check of empty replicas left 15/40 publications
   degraded, against 7/40 without it.
+- **A receipt and no answer** (`call_store_rpc_noting_receipt`): a
+  publication sends the record once more, as a new request, to a replica
+  that sent a receipt but no answer. With dead nodes in its table an empty
+  replica's check outlasts the copies and its one answer comes at about
+  2.05 s; lost, it left the publication `Degraded` with the copy in place
+  (`a_replica_whose_answer_was_lost_after_its_receipt_counts`). The same
+  bytes are then `AlreadyStored` in a round trip. Once only, and never to a
+  replica that sent nothing (`a_replica_that_sent_nothing_is_not_asked_again`).
+  The republication does not ask again: nothing reads its count.
 - RPC handlers take `self: &Arc<Self>`, so they can spawn without cloning the
   struct.
 - **Futurelock** (Oxide RFD 609; `DESIGN.md`, section 12): the router is a
@@ -622,7 +631,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 343 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 345 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.
@@ -676,8 +685,9 @@ ranges are respected.
 | 16083–16084 | a publication whose lookup was cut short (`src/network/publish.rs`) |
 | 16085–16091 | a gateway reading 64 DIDs eight at a time from six holders (`tests/quorum_tests.rs`) |
 | 16092 | `listen` refused with an `alpha` below 3 (`src/network/mod.rs`) |
+| 16093–16094 | a replica whose answer was lost after its receipt, and one that sent nothing (`src/network/publish.rs`) |
 
-When adding a new integration test use ports **16093+** and document them here (15900 is reserved below).
+When adding a new integration test use ports **16095+** and document them here (15900 is reserved below).
 
 | 15900 | resilience test: Node A victim (host-exposed UDP, Docker only) |
 

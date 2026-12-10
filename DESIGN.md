@@ -272,6 +272,17 @@ classic scheme of remote procedure calls over datagrams (Birrell and Nelson,
 1984): retransmission, acknowledgement of long calls, suppression of
 duplicates.
 
+When the check waits for dead nodes, up to its limit of 2 s, every copy
+arrives during it and the replica's one answer comes after them, at about
+2.05 s. If that answer is lost, nothing asks for it again. A publication
+therefore sends the record once more, as a new request, to a replica that
+sent a receipt and no answer by the end of the 2.5 s: the check is over by
+then, and the replica answers "already stored" in a round trip. A replica
+that sent nothing is not asked again, so a dead node costs no more wait. On
+the testbed, with 27 of 127 nodes killed and 0.5% loss, 16 of 400
+publications were degraded, at least 13 of them by such a lost answer with
+every copy in place (`EXPERIMENTS.md`, K1).
+
 ![Sequence diagram of a request carrying a record: fragments, an immediate receipt, a lost answer, the resend under the same id, and the answer accepted only for the pending id](docs/design/transport.png)
 
 *Source: [`docs/design/transport.mmd`](docs/design/transport.mmd).*

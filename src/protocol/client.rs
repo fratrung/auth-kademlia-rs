@@ -118,9 +118,24 @@ impl KademliaProtocol {
         key: [u8; ID_LEN],
         value: Vec<u8>,
     ) -> Option<StoreStatus> {
-        let sock_addr = peer.socket_addr()?;
-        match self
-            .call(
+        self.call_store_rpc_noting_receipt(peer, key, value).await.0
+    }
+
+    /// `call_store_rpc`, and whether `peer` sent a receipt. No answer after
+    /// a receipt is a replica that got the record: its answer was lost, or
+    /// came after the copies ran out, as when its network check waits for
+    /// dead nodes.
+    pub(crate) async fn call_store_rpc_noting_receipt(
+        &self,
+        peer: &Node,
+        key: [u8; ID_LEN],
+        value: Vec<u8>,
+    ) -> (Option<StoreStatus>, bool) {
+        let Some(sock_addr) = peer.socket_addr() else {
+            return (None, false);
+        };
+        let (answer, received) = self
+            .call_noting_receipt(
                 sock_addr,
                 RpcMessage::Store {
                     sender_id: self.source_node.id,
@@ -128,16 +143,16 @@ impl KademliaProtocol {
                     value,
                 },
             )
-            .await
-        {
+            .await;
+        match answer {
             Some(RpcMessage::StoreResult { status }) => {
                 self.note_alive(peer).await;
-                Some(status)
+                (Some(status), received)
             }
             _ => {
                 log::warn!("no response from {}", peer);
                 self.note_failure(peer).await;
-                None
+                (None, received)
             }
         }
     }

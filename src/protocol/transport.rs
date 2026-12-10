@@ -193,6 +193,16 @@ impl KademliaProtocol {
     /// at most `RPC_TIMEOUT`, and only asks again for an answer that may have
     /// been lost.
     pub(super) async fn call(&self, addr: SocketAddr, message: RpcMessage) -> Option<RpcMessage> {
+        self.call_noting_receipt(addr, message).await.0
+    }
+
+    /// `call`, and whether the peer sent a receipt: then the request reached
+    /// it, and no answer means one lost, or sent after the copies ran out.
+    pub(super) async fn call_noting_receipt(
+        &self,
+        addr: SocketAddr,
+        message: RpcMessage,
+    ) -> (Option<RpcMessage>, bool) {
         let (reply, mut answer) = oneshot::channel();
         let received = Arc::new(Notify::new());
         let expected = ExpectedResponse::for_request(&message);
@@ -226,12 +236,14 @@ impl KademliaProtocol {
         // handled, so it does not measure the round trip; its receipt does.
         let answer_measures = carried_record(&frame.message).is_none();
         let kind = rpc_message_name(&frame.message);
-        let datagrams = self.encode_frame(addr, &frame)?;
+        let Some(datagrams) = self.encode_frame(addr, &frame) else {
+            return (None, false);
+        };
 
         let first_sent = tokio::time::Instant::now();
         let deadline = first_sent + RPC_TIMEOUT;
         if !self.send_datagrams(addr, kind, &datagrams).await {
-            return None;
+            return (None, false);
         }
         let measured = self.round_trips.is_measured(addr);
         let mut wait = self.round_trips.resend_after(addr);
@@ -243,13 +255,13 @@ impl KademliaProtocol {
                 result = &mut answer => {
                     let Ok(response) = result else {
                         log::debug!("Response channel closed for msg_id={}", msg_id);
-                        return None;
+                        return (None, receipts > 0);
                     };
                     // Karn's algorithm: after a copy, the answer may be to either.
                     if answer_measures && resends == 0 {
                         self.round_trips.record(addr, first_sent.elapsed());
                     }
-                    return Some(response);
+                    return (Some(response), receipts > 0);
                 }
                 _ = received.notified() => {
                     receipts += 1;
@@ -272,7 +284,7 @@ impl KademliaProtocol {
                 _ = tokio::time::sleep_until(next_send.min(deadline)) => {
                     if tokio::time::Instant::now() >= deadline {
                         log::debug!("RPC timeout for msg_id={}", msg_id);
-                        return None;
+                        return (None, receipts > 0);
                     }
                     if resends == MAX_RESENDS {
                         next_send = deadline;
@@ -289,7 +301,7 @@ impl KademliaProtocol {
                     );
                     self.counters.resent(measured);
                     if !self.send_datagrams(addr, kind, &datagrams).await {
-                        return None;
+                        return (None, receipts > 0);
                     }
                     wait *= 2;
                     next_send = tokio::time::Instant::now() + wait;
