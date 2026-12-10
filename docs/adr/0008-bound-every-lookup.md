@@ -1,13 +1,13 @@
 # 0008. Lookups without rounds, within a bound of time and requests
 
-Status: Proposed, 2026-11-29. Points 1 to 3 of the Decision record a change
-already made (commit `10122ef`, 2026-11-28). Points 4 and 5, decided on
-2026-12-02, correct two effects of that change and are implemented (commit
-`c3976b2`, 2026-12-04). Point 6, decided and implemented on 2026-12-04,
-closes a third way to keep a node out of a lookup. The measurements of Open
-point A were taken from 2026-12-04 to 2026-12-07. The status becomes
-Accepted once the degraded publications they show, with nodes gone, are
-explained.
+Status: Accepted, 2026-12-10 (proposed 2026-11-29). Points 1 to 3 of the
+Decision record a change already made (commit `10122ef`, 2026-11-28).
+Points 4 and 5, decided on 2026-12-02, correct two effects of that change
+and are implemented (commit `c3976b2`, 2026-12-04). Point 6, decided and
+implemented on 2026-12-04, closes a third way to keep a node out of a
+lookup. The measurements of Open point A were taken from 2026-12-04 to
+2026-12-07, and the degraded publications they show, with nodes gone, are
+explained there.
 
 ## Context
 
@@ -388,7 +388,7 @@ in place of `failing_among`).
 
 ## Open points
 
-These are to be decided before the status becomes Accepted.
+These were settled before the status became Accepted.
 
 **A. The numbers.** The simulation of point 7 is to be run again and kept
 in `experiments/` with its script, as the other campaigns are. Points 4 to
@@ -444,10 +444,36 @@ container limited to 0.5 CPU.
   - The measurements do not call for a limit on the requests a node
     keeps waiting.
 
-Two things remain open:
-- why one replica of a degraded publication did not confirm;
-- the 0.5 CPU limit per container, on a desktop host, stands in for a
-  device of the target class, which was not measured.
+**Settled, 2026-12-10.**
+- **A degraded publication with nodes gone lost a confirmation, not a
+  copy.** A replica that holds nothing checks the network before it
+  stores, and waits up to 2 s for the dead nodes in its table. It sends
+  the publisher a receipt at once, so the publisher's two resends, within
+  the first half second, get only receipts. At about 2.05 s the replica
+  stores the record and answers once, in one datagram. Under 0.5% loss
+  that answer is sometimes lost: the publisher has no resend left, its
+  STORE times out 2.5 s after it was sent, and it counts the replica as
+  not reached.
+  - All 17 degraded publications without rounds ended 2.53 to 2.59 s
+    after they started, or 5.0 s when their lookup had also waited for a
+    dead node: one timeout of a STORE after the lookup.
+  - In 14 of them the nodes that held the record were as many as the
+    replicas due, not as many as had confirmed. In the other 3 the data
+    cannot tell, since the publisher may have been one of the replicas,
+    and its own copy is not counted.
+  - With rounds, 14 of 18 were the same. The other 4 missed three to
+    five replicas, after a lookup cut short at 10 s; without rounds no
+    lookup was cut short.
+  - Without nodes gone the check takes milliseconds, and a resend finds
+    the record stored (`AlreadyStored`). Under loss alone, with no node
+    gone, it happened once.
+
+  The cause is in how the publisher waits for a STORE's answer, not in
+  the lookups.
+- **Devices of the target class** are measured with the embedded node,
+  once the open parts of the design are settled and the known bugs
+  fixed. The 0.5 CPU limit per container, on a desktop host, stood in
+  for them here. On the testbed no honest lookup came near the bounds.
 
 ## Alternatives rejected
 

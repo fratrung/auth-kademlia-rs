@@ -1194,8 +1194,21 @@ publications no node kept more than 27 waiting at `k` = 20, nor more than
   `crash` and `cpu` networks there were 16 of 400 without rounds and 18
   with rounds. Without rounds each of them missed one replica (once two),
   while with rounds some missed four. The `cpu` network at `k` = 20 had 7
-  against 3. Why one replica did not confirm is being examined. Every
-  read still found the record.
+  against 3. Every read still found the record.
+- **The replica that did not confirm held the record: its answer was
+  lost.** An empty replica sends a receipt, then waits up to 2 s for
+  dead nodes in its check, while the publisher's two resends get only
+  receipts within the first half second. Its one answer, at about
+  2.05 s, was then sometimes lost to the 0.5% loss, and the STORE timed
+  out.
+  - All 17 degraded publications without rounds ended 2.53 to 2.59 s
+    after they started, or about 5.0 s when their lookup had also waited
+    for a dead node.
+  - In 14 of them as many nodes held the record as replicas were due. In
+    the other 3 the data cannot tell, since the publisher may have been
+    a replica and its own copy is not counted.
+  - With rounds 14 of 18 were the same. The other 4, at 12.5 s, missed
+    three to five replicas after a lookup cut short.
 - **No limit on the requests a node keeps waiting is needed.** A gateway
   reading 64 DIDs at once kept at most 245 waiting and found every
   record. Its UDP receive buffer overflowed in both versions (`DESIGN.md`,
@@ -1282,8 +1295,10 @@ Measured costs and limits:
 - **Publications with nodes gone** (K1): about 2.05 s even when
   complete, since the empty replicas' check waits its 2 s for dead
   nodes, and up to 7.7 s when dead nodes are among the `k` closest. 16
-  of 400 were `degraded`, each missing one replica (once two). Why is
-  being examined.
+  of 400 were `degraded`, each missing one replica (once two). That
+  replica held the record in 13 of them, and the data cannot tell in the
+  other 3: its answer, sent once after an empty replica's check of 2 s,
+  was lost.
 - **A gateway reading 64 DIDs at once** (K1) overflows its UDP receive
   buffer, in both versions. Resends recover every answer: every read
   found its DID, the slowest in 24 ms, and in 415 ms with containers
