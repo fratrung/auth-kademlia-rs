@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# When run_experiments.sh stops on UDP receive-buffer drops: on any node in
+# every step but the gateway's reads, and in those on any node but the
+# gateway. Each case runs one step of the script, a command that does
+# nothing, against counters a stub of node_checks.py hands out; Docker is
+# not needed.
+#
+#   experiments/2026-12-04-lookup-bounds/test_run_experiments.sh
+set -u
+SCRIPT="$(dirname "$0")/run_experiments.sh"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+OUT=$WORK/out
+# shellcheck source=run_experiments.sh
+source "$SCRIPT"
+
+# The stub hands out udp-0.json before the step and udp-1.json after it.
+HERE=$WORK
+cat >"$HERE/node_checks.py" <<'EOF'
+import pathlib
+
+here = pathlib.Path(__file__).parent
+calls = here / "calls"
+n = int(calls.read_text()) if calls.exists() else 0
+calls.write_text(str(n + 1))
+print((here / f"udp-{n}.json").read_text())
+EOF
+# The host's drops are not what these cases test.
+drops() { echo 0; }
+
+counters() {
+    python3 -I -c '
+import json
+import sys
+
+print(json.dumps({f"tb-{node}": {"RcvbufErrors": int(n), "InErrors": 0}
+                  for node, n in (pair.split("=") for pair in sys.argv[1:])}))
+' "$@"
+}
+
+failures=0
+# check <case> <step> <expected: goes on|stops> <counters before> <counters after>
+check() {
+    local case=$1 name=$2 expected=$3 got
+    counters $4 >"$HERE/udp-0.json"
+    counters $5 >"$HERE/udp-1.json"
+    rm -f "$HERE/calls"
+    if (step "$name" true) >/dev/null 2>&1; then got="goes on"; else got="stops"; fi
+    if [ "$got" = "$expected" ]; then
+        echo "ok: $case"
+    else
+        echo "FAILED: $case: the run $got, it should have: $expected"
+        failures=$((failures + 1))
+    fi
+}
+
+check "the gateway's own drops in its reads" lan-k20a3-now-gateway64 "goes on" \
+    "node-4=0 node-10=100" "node-4=0 node-10=274"
+check "another node's drops in the gateway's reads" lan-k20a3-now-gateway16 stops \
+    "node-4=0 node-10=0" "node-4=1 node-10=0"
+check "the gateway's and another node's drops in its reads" lan-k20a3-now-gateway64 stops \
+    "node-4=0 node-10=0" "node-4=1 node-10=50"
+check "the gateway's drops outside its reads" lan-k20a3-now-publish stops \
+    "node-4=0 node-10=0" "node-4=0 node-10=1"
+check "no drops" lan-k20a3-now-publish "goes on" \
+    "node-4=7 node-10=7" "node-4=7 node-10=7"
+check "a counter reset does not cancel the gateway's drops nor stop the run" lan-k20a3-now-gateway16 "goes on" \
+    "node-4=9 node-10=0" "node-4=0 node-10=3"
+check "a node present only after the step does not count" lan-k20a3-now-publish "goes on" \
+    "node-4=0" "node-4=0 node-11=40"
+
+grep -q "dropped 1 datagrams outside tb-node-10 during lan-k20a3-now-gateway16" "$OUT/runner.log" \
+    && echo "ok: the stop names the drops outside the gateway" \
+    || { echo "FAILED: the stop does not name the drops outside the gateway"; failures=$((failures + 1)); }
+
+[ "$failures" -eq 0 ] && echo "all cases passed" || { echo "$failures failed"; exit 1; }

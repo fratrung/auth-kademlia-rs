@@ -89,7 +89,11 @@ each gateway part. It is taken after each one.
 - All 316 steps exited 0.
 - The host dropped no datagram.
 - No node's UDP receive buffer overflowed, except node-10's in the
-  gateway's reads.
+  gateway's reads: in 28 of their 40 parts, 6 to 1 373 datagrams.
+- The script went on after a drop at any node in the gateway's reads;
+  the campaign's data was taken so. It now goes on only after node-10's
+  own drops there (`test_run_experiments.sh`). Here no other node
+  dropped, so the run would have been the same.
 - No node logged an error or a panic.
 - The swap stayed at 932 to 935 MiB.
 - The host had the limits of `testbed/README.md` (neighbour table 4096,
@@ -175,8 +179,12 @@ header says what each table holds.
   mostly the lookup.
 - **node-10's socket drops.** The gateway's reads overflowed node-10's UDP
   receive buffer in both versions. This is the limit in `DESIGN.md`,
-  section 13. Resends recovered every answer. The number of drops changes
-  from run to run, and 16 at once was not always below 64.
+  section 13. Every read still found its DID, but resends do not explain
+  it: in 8 of the 28 parts with drops node-10 sent no resend. A read asks
+  `alpha` nodes at once and ends with the first valid record, so it may
+  not have needed the answers lost; the data does not say which were
+  lost. The number of drops changes from run to run, and 16 at once was
+  not always below 64.
 - **The `cpu` condition.** The 0.5 CPU limit stopped the containers in
   0.1% of their CPU periods: it bit only in bursts, such as the
   gateway's 64 reads. A device of the target class was not measured.
@@ -196,8 +204,9 @@ Two checks followed, on `lan` and `cpu` at `k20a3`, and their data is not
 kept: the campaign repeats them.
 - On 2026-12-06, with the reassembly bound by bytes, the script stopped on
   the first UDP receive-buffer drop, and node-10's 64 reads overflowed its
-  socket. Since then it logs such drops in the gateway's reads and goes
-  on.
+  socket. It then logged such drops in the gateway's reads, at any node,
+  and went on, as in the campaign. It now goes on only after node-10's
+  own.
 - On 2026-12-07, with the campaign's images, before the campaign.
 
 The first trials, of 2026-12-04, are not kept either.
@@ -235,4 +244,11 @@ set:
 ```bash
 OUT=<output dir> experiments/2026-12-04-lookup-bounds/run_experiments.sh   # or some of: lan wan loss crash cpu
 python3 experiments/2026-12-04-lookup-bounds/summarize_testbed.py <output dir>
+```
+
+When the script stops on UDP receive-buffer drops can be checked without
+Docker:
+
+```bash
+experiments/2026-12-04-lookup-bounds/test_run_experiments.sh
 ```

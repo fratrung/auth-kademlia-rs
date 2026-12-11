@@ -855,12 +855,15 @@ any list the issuer signed, an older one included.
   default (`net.core.rmem_default`, 212992 bytes on the test machine), and
   UDP has no flow control: answers that arrive faster than the node reads
   them are dropped by the kernel before reassembly sees them [RFC 8085,
-  §5], and resends ask for them again. On the testbed, 127 nodes on one
-  machine, a gateway reading 64 records at once dropped up to about 1 400
-  datagrams; every read still found its record, the slowest in 24 ms, or
-  in 415 ms with every container limited to 0.5 CPU (`EXPERIMENTS.md`,
-  K1). In the integration test, every node in one process on loopback,
-  the same 64 reads lost thousands of datagrams and some came back empty.
+  §5]. A read asks `alpha` nodes at once and ends with the first valid
+  record, so it may not need a lost answer; if it does, a resend asks for
+  it again. On the testbed, 127 nodes on one machine, a gateway reading
+  64 records at once dropped up to about 1 400 datagrams. Every read
+  still found its record, also where the gateway sent no resend; the
+  slowest took 24 ms, or 415 ms with every container limited to 0.5 CPU
+  (`EXPERIMENTS.md`, K1). In the integration test, every node in one
+  process on loopback, the same 64 reads lost thousands of datagrams and
+  some came back empty.
   This is the incast of synchronized reads [Phanishayee 2008], where a
   larger buffer only moves the threshold: an application that reads many
   DIDs keeps a few reads in flight (the gateway test keeps eight),

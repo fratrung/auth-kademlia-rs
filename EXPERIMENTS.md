@@ -1076,7 +1076,10 @@ every detail, holds two parts.
   node-10 reads the 100 DIDs as a gateway, 16 at once, then 64 at once.
   Each node logs every lookup it ends (`bcbb832`). The run took one hour
   on 2026-12-07. All 316 steps exited 0, the host dropped no datagram, and
-  no node logged an error or a panic.
+  no node logged an error or a panic. No node's UDP receive buffer
+  overflowed but node-10's, in its reads as a gateway; the script then
+  went on after a drop at any node in those reads, and now only after
+  node-10's own.
 
 **Results: the simulation.** `sim-summary.md` holds every case. The most
 requests one lookup sent, in any case of either version:
@@ -1212,7 +1215,10 @@ publications no node kept more than 27 waiting at `k` = 20, nor more than
 - **No limit on the requests a node keeps waiting is needed.** A gateway
   reading 64 DIDs at once kept at most 245 waiting and found every
   record. Its UDP receive buffer overflowed in both versions (`DESIGN.md`,
-  section 13), and resends recovered every answer.
+  section 13), in 28 of the 40 parts of 16 or 64 reads. Resends do not
+  explain why every read still found its DID: in 8 of those parts
+  node-10 sent none. A read asks `alpha` nodes at once and ends with the
+  first valid record, so it may not have needed the answers lost.
 - **How far these numbers hold.**
   - The gateway's total time includes starting 100 processes in its
     container.
@@ -1300,9 +1306,9 @@ Measured costs and limits:
   other 3: its answer, sent once after an empty replica's check of 2 s,
   was lost.
 - **A gateway reading 64 DIDs at once** (K1) overflows its UDP receive
-  buffer, in both versions. Resends recover every answer: every read
-  found its DID, the slowest in 24 ms, and in 415 ms with containers
-  limited to 0.5 CPU (`DESIGN.md`, section 13).
+  buffer, in both versions. Every read still found its DID, also where
+  the gateway sent no resend; the slowest took 24 ms, and 415 ms with
+  containers limited to 0.5 CPU (`DESIGN.md`, section 13).
 - **Memory and writes** (R1): a whole node takes about 6.2 MiB with no
   record and 8 MiB with the records of DIDs only; a replica of 20 records on
   disk writes 4 KiB a day, against 3.75 MiB before `f183e76`; a round of

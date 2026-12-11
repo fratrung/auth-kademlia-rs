@@ -34,9 +34,10 @@
 # The run stops, leaving the network up, on host or UDP receive-buffer
 # drops, a failed step, a gateway read that does not find its DID, an
 # error or panic in a node's log, or swap growth of more than 1 GiB since
-# the start. In the gateway's reads, UDP receive-buffer drops are logged
-# and do not stop the run: 64 reads at once overflow the gateway's socket
-# on one machine, and resends recover the answers (DESIGN.md, section 13).
+# the start. In the gateway's reads, the gateway's own UDP receive-buffer
+# drops are logged and do not stop the run: 16 or 64 reads at once can
+# overflow its socket on one machine, the limit of DESIGN.md, section 13,
+# which these reads measure. A drop at any other node still stops it.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 HERE=experiments/2026-12-04-lookup-bounds
@@ -54,22 +55,27 @@ KILL_WAIT=${KILL_WAIT:-10}
 CONDITIONS=${*:-lan wan loss crash cpu}
 # The CRASHED nodes that crash: neither a seed (node-1 to node-3), which is
 # also the owner, nor the gateway (node-10). Drawn once with a fixed seed.
+GATEWAY=node-10
 KILLED=$(python3 -I -c "
 import random
-nodes = [f'node-{i}' for i in range(4, $NODES + 1) if i != 10]
+nodes = [f'node-{i}' for i in range(4, $NODES + 1) if f'node-{i}' != '$GATEWAY']
 print(' '.join(sorted(random.Random(20261204).sample(nodes, $CRASHED), key=lambda n: int(n[5:]))))")
 
 drops() {
     python3 -I -c "print(sum(int(line.split()[1], 16) for line in open('/proc/net/softnet_stat')))"
 }
 
-# Sum the increases only. A counter reset must not cancel another node's drops.
+# udp_drops <before> <after> [allowed container]: the increase of
+# RcvbufErrors over the nodes present in both, the node with the most and
+# its increase, and the increase over every node but the allowed one. Sum
+# the increases only: a counter reset must not cancel another node's drops.
 udp_drops() {
     python3 -I -c '
 import json
 import sys
 
-before, after = map(json.loads, sys.argv[1:])
+before, after = map(json.loads, sys.argv[1:3])
+allowed = sys.argv[3]
 increases = {
     node: max(0, after[node]["RcvbufErrors"] - before[node]["RcvbufErrors"])
     for node in sorted(before.keys() & after.keys())
@@ -77,8 +83,9 @@ increases = {
 if increases:
     worst = max(increases, key=increases.get)
     peak = increases[worst]
-    print(sum(increases.values()), worst if peak else "-", peak)
-' "$1" "$2"
+    others = sum(n for node, n in increases.items() if node != allowed)
+    print(sum(increases.values()), worst if peak else "-", peak, others)
+' "$1" "$2" "${3:-}"
 }
 
 # The reads of a gateway measurement that did not find their DID; fails
@@ -114,7 +121,9 @@ step() {
     local name=$1
     shift
     local before after rc details ticks0 ticks1 busy swap
-    local udp_before udp_after udp_delta udp_total=0 udp_node udp_peak udp_log=
+    local udp_before udp_after udp_delta udp_total=0 udp_node udp_peak udp_others=0 udp_log= allowed=
+    # The gateway's reads overflow its own socket: that is what they measure.
+    [[ $name =~ -gateway[0-9]+$ ]] && allowed=tb-$GATEWAY
     udp_before=$(python3 -I "$HERE/node_checks.py" udp) || stop_run "cannot read UDP counters before $name"
     before=$(drops)
     ticks0=$(cpu_ticks)
@@ -125,9 +134,10 @@ step() {
     ticks1=$(cpu_ticks)
     udp_after=$(python3 -I "$HERE/node_checks.py" udp) || stop_run "cannot read UDP counters after $name"
     if [ "$udp_before" != '{}' ] && [ "$udp_after" != '{}' ]; then
-        udp_delta=$(udp_drops "$udp_before" "$udp_after") || stop_run "cannot compare UDP counters for $name"
+        udp_delta=$(udp_drops "$udp_before" "$udp_after" "$allowed") \
+            || stop_run "cannot compare UDP counters for $name"
         if [ -n "$udp_delta" ]; then
-            read -r udp_total udp_node udp_peak <<< "$udp_delta"
+            read -r udp_total udp_node udp_peak udp_others <<< "$udp_delta"
             udp_log=", UDP RcvbufErrors +$udp_total (max $udp_node +$udp_peak)"
         fi
     fi
@@ -140,7 +150,8 @@ step() {
         "load $(cut -d' ' -f1-3 /proc/loadavg), swap ${swap} MiB" | tee -a "$LOG"
     [ "$rc" -eq 0 ] || stop_run "$name exited with $rc"
     [ $((after - before)) -eq 0 ] || stop_run "the host dropped $((after - before)) datagrams during $name"
-    [[ $name =~ -gateway[0-9]+$ ]] || [ "$udp_total" -eq 0 ] || stop_run "UDP receive buffers dropped $udp_total datagrams during $name (max $udp_node +$udp_peak)"
+    [ "$udp_others" -eq 0 ] || stop_run "UDP receive buffers dropped $udp_others datagrams${allowed:+ outside $allowed}" \
+        "during $name (max $udp_node +$udp_peak)"
     [ $((swap - SWAP_START)) -le 1024 ] || stop_run "the swap grew by $((swap - SWAP_START)) MiB"
 }
 
@@ -183,7 +194,7 @@ network() {
     step "$p-publish-lookups" testbed/measure.py lookups
     for parallel in 16 64; do
         step "$p-gateway$parallel-discard" testbed/measure.py lookups --discard
-        step "$p-gateway$parallel" testbed/measure.py gateway "$OUT/$p-publish.json" --node node-10 \
+        step "$p-gateway$parallel" testbed/measure.py gateway "$OUT/$p-publish.json" --node "$GATEWAY" \
             --parallel "$parallel" --counters
         missed=$(gateway_missed "$OUT/$p-gateway$parallel.json") || stop_run "cannot read the reads of $p-gateway$parallel"
         [ "$missed" -eq 0 ] || stop_run "$missed reads of the gateway did not find their DID during $p-gateway$parallel"
@@ -193,6 +204,9 @@ network() {
     step "$p-logs" python3 -I "$HERE/node_checks.py" logs
     step "$p-down" testbed/testbed.py down
 }
+
+# test_run_experiments.sh sources the functions above and stops here.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
 echo "=== $(date '+%F %T') start ($CONDITIONS), $IMAGE_BEFORE against $IMAGE_NOW," \
     "$ROUNDS publications, swap ${SWAP_START} MiB" | tee -a "$LOG"

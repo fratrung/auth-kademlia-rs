@@ -439,8 +439,9 @@ container limited to 0.5 CPU.
     (115 with rounds).
   - A gateway reading 64 DIDs at once kept at most 245 waiting (255 with
     rounds) and found every record. Its socket receive buffer
-    overflowed in both versions, and resends recovered the answers
-    (`DESIGN.md`, section 13).
+    overflowed in both versions (`DESIGN.md`, section 13), in 28 of the
+    40 parts of 16 or 64 reads. Every read still found its record, in 8
+    of those parts without any resend.
   - The measurements do not call for a limit on the requests a node
     keeps waiting.
 
