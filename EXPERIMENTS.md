@@ -1239,8 +1239,9 @@ publications no node kept more than 27 waiting at `k` = 20, nor more than
 - **How far these numbers hold.**
   - The gateway's total time includes starting 100 processes in its
     container.
-  - Its signature checks were most likely in the signature cache, since
-    node-10 had read each DID once before.
+  - The signature cache was off, as in every campaign: each read, from
+    a local copy too, includes the full ML-DSA-65 verification of the
+    record.
   - Which replicas node-1 chose, and which answered, is not in the data:
     a publication's report gives counts only.
   - The `cpu` condition limits containers on a desktop host, and stopped

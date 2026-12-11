@@ -118,6 +118,12 @@ before its seeds keeps retrying them, as the library does on its own (P1).
 `up` returns when every node has at least one live contact, and stops at once
 if a container exits.
 
+**Signature cache.** Every node runs with the signature cache off, its
+default (`SIG_CACHE` is not set): measured times include the full ML-DSA-65
+verification of every record a node reads or stores. Keep it off in
+campaigns; the cache is an optimization, measured in an experiment of its
+own.
+
 **Identity.** A node's id is derived from its name, and storage lives in
 memory. A node stopped or killed and started again comes back with the same id
 and no records, as after a crash. With `--data-dir` it comes back with the

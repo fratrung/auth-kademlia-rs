@@ -173,10 +173,11 @@ header says what each table holds.
     most 23 ms);
   - the slowest read of each batch, which is why 16 at once took longer
     than 64 in WAN.
-- **The gateway's signature checks.** node-10 had already read each DID once
-  in the publications. Its signature check was most likely still in the
-  signature cache (1 hour, 4096 entries), so the gateway's read times are
-  mostly the lookup.
+- **The gateway's signature checks.** The signature cache was off: the
+  testbed node turns it on only with `SIG_CACHE=1`, which neither the
+  generated Compose file nor the images set. Each read, from a local copy
+  too, includes the full ML-DSA-65 verification of the record. The cache
+  is an optimization, measured apart.
 - **Copies.** A publication's file keeps the replicas that stored the
   record, not those that already held it, and node-1 did not look in its
   own storage. `testbed-summary.md`, section 4, also computes the
