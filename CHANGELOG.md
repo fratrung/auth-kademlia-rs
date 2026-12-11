@@ -337,6 +337,17 @@ application.
   was written again because its directory had not been flushed kept the
   short expiry on disk as well. A record written while the clock was ahead
   now keeps that later expiry.
+- A replica restarted with a storage budget below what its data directory
+  holds no longer forgets the records left out. A live DID record beyond
+  the budget stays in its file and is held as the marker of its position,
+  so a lower position is stale; its renewal is kept, its own bytes take it
+  back once they fit, and a restart with a budget that holds it serves it
+  again. Left out of memory with nothing in its place, its key was empty: a
+  lower position that no neighbour contradicted was stored over its file,
+  and the record was lost for good. The directory is read one file at a
+  time: opening it took the memory of every file, whatever the budget. A
+  budget that cannot hold even the positions refuses to open
+  (`InvalidInput`, `RuntimeError` from `Server(data_dir=...)` in Python).
 - `MlDsaKeyManager.store_private_key` writes the private key readable by its
   owner only (`0600`), through a new file renamed over the old one: it was
   created with the permissions of the umask, usually readable by every user

@@ -747,9 +747,10 @@ any list the issuer signed, an older one included.
   decided from their own copy of it, both acknowledged a record for one
   key, and only the file written last survived.
   A renewal of the same bytes only moves the expiry, and never earlier, so
-  the record file is not written again: once a day the expiries that renewals moved later are
-  written all in one file, each with the SHA-256 of the record it renews, so
-  that it never extends a record written after it. A node that stops writes
+  the record file is not written again: once a day the expiries that
+  renewals moved later are written all in one file, each with the SHA-256
+  of the record it renews, so that it never extends a record written after
+  it. A node that stops writes
   them once it no longer answers STOREs, and one write of that file runs at
   a time. A power cut loses at most
   a day of TTL, which the next renewal gives back. Writing the expiry in each
@@ -767,6 +768,18 @@ any list the issuer signed, an older one included.
   and return it from a repair. Without a data directory a replica restarts
   empty, and takes its records back from its neighbours (synchronization,
   above).
+  A replica opens its directory one file at a time, within its storage
+  budget: opening holds what the budget keeps, the names of the files and
+  the file of renewals, and one record at a time, where it read every file
+  first. When the budget was lowered below what the directory holds, a
+  live DID record beyond it stays in its file and is held as the marker of
+  its position: a lower position is stale, the record is not served, listed
+  nor sent, and its renewal is kept. Its own bytes take it back once they
+  fit, a higher position replaces it, and a restart with a budget that
+  holds it serves it again. Left out of memory with nothing in its place,
+  its key was empty: a lower position that no neighbour contradicted was
+  written over its file, and the record was lost. A budget that cannot hold
+  even the positions does not open.
 
 ## 12. Concurrency and resource bounds
 
@@ -780,7 +793,8 @@ any list the issuer signed, an older one included.
   datagrams. Each check fetches at most `k − 1` records.
 - Storage holds at most 512 MiB by default and never evicts a live record to
   make room: a full node answers `CapacityExceeded`. A marker costs its key
-  and 16 bytes.
+  and 16 bytes, a record held on disk beyond the budget (section 11,
+  Restarts) its key and 56 bytes.
 - With a data directory, a write of a new or changed record waits for the
   device under the lock of its entry, so that memory and disk never
   disagree. Such writes are rare, a first copy or a rotation; renewals,

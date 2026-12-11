@@ -10,6 +10,11 @@
 //! for its key is remembered for one more TTL (`marker`). Expiry is lazy:
 //! reads check it, and `prune_expired` reclaims what expired.
 //!
+//! A store opens its directory one file at a time, within its budget. A
+//! live DID record that does not fit stays in its file and is held as the
+//! marker of its position (`Slot::OnDisk`), so that a budget lowered below
+//! what the directory holds never lets a lower position replace it.
+//!
 //! Times are milliseconds since the Unix epoch, so that a record keeps the
 //! rest of its TTL across a restart.
 
@@ -40,6 +45,10 @@ pub const DEFAULT_FLUSH_INTERVAL: Duration = Duration::from_secs(24 * 3600);
 /// What a marker costs in the storage budget besides its key: its position
 /// and its deadline.
 const MARKER_BYTES: usize = 16;
+
+/// What a record held on disk costs in the storage budget besides its key:
+/// its position, the SHA-256 of its bytes and its two times.
+const ON_DISK_BYTES: usize = 8 + ID_LEN + 8 + 8;
 
 /// Result of an atomic storage write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,6 +142,33 @@ enum Slot {
     /// The highest position accepted for the key, remembered until `until`
     /// after its record expired.
     Marker { seq: u64, until: u64 },
+    /// A live DID record that did not fit in the budget when the store
+    /// opened, left in its file: its position `seq`, the SHA-256 of its
+    /// bytes, and its times as for `Record`. It is held as the marker of
+    /// its position: a lower position is stale, and the record is not
+    /// served, listed nor sent. Its renewal stays in the file of renewals;
+    /// once it expires it is a marker. Its own bytes, sent again, take it
+    /// back into memory once they fit (`take_back`); a higher position
+    /// replaces it. Left out of memory with nothing in its place, its key
+    /// was empty, and a lower position overwrote its file.
+    OnDisk {
+        seq: u64,
+        digest: [u8; ID_LEN],
+        renewed_at: u64,
+        written_at: u64,
+    },
+}
+
+/// What `open` did with the entries its budget could not hold.
+#[derive(Default)]
+struct Loading {
+    /// The keys of the records loaded whole, the last loaded the first to
+    /// give its room to a position.
+    whole: Vec<Vec<u8>>,
+    /// Records held as their positions, their bytes left on disk.
+    on_disk: usize,
+    /// Records of no position, left on disk unread.
+    left: usize,
 }
 
 /// What a slot becomes at a given time.
@@ -194,7 +230,13 @@ impl ForgetfulStorage {
     /// A store that also keeps every entry in a file under `dir`, created if
     /// missing, and starts with what it finds there: live records, and the
     /// markers of expired ones. An entry whose record and marker have both
-    /// expired is removed, and an entry beyond the budget is left on disk.
+    /// expired is removed. The files are read one at a time, within the
+    /// budget: a live DID record beyond it stays in its file and is held as
+    /// the marker of its position, until a restart with a budget that holds
+    /// it, or its own bytes again once they fit; a record of no position
+    /// beyond it is left in its file. When the budget cannot hold even the
+    /// positions, the store does not open (`InvalidInput`): raise the
+    /// budget.
     pub fn persistent(
         dir: impl Into<PathBuf>,
         ttl: i64,
@@ -212,46 +254,134 @@ impl ForgetfulStorage {
         let durable = DurableDir::open(dir)?;
         let mut store = Self::in_memory(ttl, max_storage_bytes, clock);
         let now = store.now();
-        for (key, stored) in durable.load()? {
-            let mut slot = match stored {
-                Stored::Record {
-                    value,
-                    expires,
-                    renewed,
-                } => {
-                    let written_at = store.renewed_at_of(expires, now);
-                    Slot::Record {
-                        value,
-                        renewed_at: renewed
-                            .map_or(written_at, |later| store.renewed_at_of(later, now)),
-                        written_at,
-                        unconfirmed: false,
-                    }
-                }
-                Stored::Marker { seq, until } => Slot::Marker { seq, until },
-            };
-            match store.settle(&key, &slot, now) {
-                Settled::Live => {}
-                Settled::Marker { seq, until } => {
-                    slot = Slot::Marker { seq, until };
-                    report(&key, durable.write_marker(&key, seq, until));
-                }
-                Settled::Gone => {
-                    report(&key, durable.remove(&key));
-                    continue;
-                }
-            }
-            if !store.reserve_bytes(charge(&key, &slot)) {
-                log::warn!(
-                    "storage: {} beyond the budget, left on disk",
-                    hex::encode(&key)
-                );
-                continue;
-            }
-            store.data.insert(key, slot);
+        let mut loading = Loading::default();
+        durable
+            .load_each(|key, stored| store.load_entry(&durable, &mut loading, key, stored, now))?;
+        if loading.on_disk > 0 {
+            log::warn!(
+                "storage: {} records beyond the budget of {max_storage_bytes} bytes, held as \
+                 their positions and not served, their files left as they are: raise the budget \
+                 to serve them",
+                loading.on_disk
+            );
+        }
+        if loading.left > 0 {
+            log::warn!(
+                "storage: {} records of no position beyond the budget, left on disk",
+                loading.left
+            );
         }
         store.durable = Some(durable);
         Ok(store)
+    }
+
+    /// Take `stored`, what the file of `key` holds, into a store that is
+    /// opening, within the budget. A live DID record that does not fit is
+    /// held as its position (`Slot::OnDisk`), and so is a record loaded
+    /// whole earlier, the last first, when a position needs its room; a
+    /// record of no position that does not fit is left on disk. An error
+    /// when even the positions do not fit.
+    fn load_entry(
+        &self,
+        durable: &DurableDir,
+        loading: &mut Loading,
+        key: Vec<u8>,
+        stored: Stored,
+        now: u64,
+    ) -> io::Result<()> {
+        let mut slot = match stored {
+            Stored::Record {
+                value,
+                expires,
+                renewed,
+            } => {
+                let written_at = self.renewed_at_of(expires, now);
+                Slot::Record {
+                    value,
+                    renewed_at: renewed.map_or(written_at, |later| self.renewed_at_of(later, now)),
+                    written_at,
+                    unconfirmed: false,
+                }
+            }
+            Stored::Marker { seq, until } => Slot::Marker { seq, until },
+        };
+        match self.settle(&key, &slot, now) {
+            Settled::Live => {}
+            Settled::Marker { seq, until } => {
+                slot = Slot::Marker { seq, until };
+                report(&key, durable.write_marker(&key, seq, until));
+            }
+            Settled::Gone => {
+                report(&key, durable.remove(&key));
+                return Ok(());
+            }
+        }
+        if self.reserve_bytes(charge(&key, &slot)) {
+            if matches!(slot, Slot::Record { .. }) {
+                loading.whole.push(key.clone());
+            }
+            self.data.insert(key, slot);
+            return Ok(());
+        }
+        if let Slot::Record { .. } = slot {
+            match self.held_on_disk(&key, &slot) {
+                Some(on_disk) => {
+                    slot = on_disk;
+                    loading.on_disk += 1;
+                }
+                None => {
+                    loading.left += 1;
+                    return Ok(());
+                }
+            }
+        }
+        while !self.reserve_bytes(charge(&key, &slot)) {
+            let Some(whole) = loading.whole.pop() else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "a storage budget of {} bytes cannot hold the positions of the records \
+                         in the data directory: raise it",
+                        self.max_storage_bytes
+                    ),
+                ));
+            };
+            match self.data.remove(&whole) {
+                Some((whole, loaded)) => {
+                    self.release_bytes(charge(&whole, &loaded));
+                    match self.held_on_disk(&whole, &loaded) {
+                        Some(on_disk) if self.reserve_bytes(charge(&whole, &on_disk)) => {
+                            self.data.insert(whole, on_disk);
+                            loading.on_disk += 1;
+                        }
+                        _ => loading.left += 1,
+                    }
+                }
+                None => continue,
+            }
+        }
+        self.data.insert(key, slot);
+        Ok(())
+    }
+
+    /// `slot`, a record of `key`, as the position it holds with its bytes
+    /// left on disk; `None` for a record of no position.
+    fn held_on_disk(&self, key: &[u8], slot: &Slot) -> Option<Slot> {
+        let Slot::Record {
+            value,
+            renewed_at,
+            written_at,
+            ..
+        } = slot
+        else {
+            return None;
+        };
+        Some(Slot::OnDisk {
+            seq: position_of(key, value)?,
+            digest: digest_bytes(value),
+            renewed_at: *renewed_at,
+            written_at: *written_at,
+        })
     }
 
     /// The interval at which `flush_renewals` should run.
@@ -306,8 +436,10 @@ impl ForgetfulStorage {
     }
 
     /// The highest position accepted for `key` whose record has expired,
-    /// while it is remembered: one more TTL after the record's expiry.
-    /// `None` while the record is live, as `get` returns it.
+    /// while it is remembered: one more TTL after the record's expiry. Also
+    /// the position of a live record held on disk, beyond the budget, which
+    /// `get` does not return. `None` while the record is live in memory, as
+    /// `get` returns it.
     pub fn marker(&self, key: &[u8]) -> Option<u64> {
         let slot = self.data.get(key)?;
         self.marker_of(key, &slot, self.now())
@@ -329,7 +461,7 @@ impl ForgetfulStorage {
     fn marker_of(&self, key: &[u8], slot: &Slot, now: u64) -> Option<u64> {
         match (self.settle(key, slot, now), slot) {
             (Settled::Marker { seq, .. }, _) => Some(seq),
-            (Settled::Live, Slot::Marker { seq, .. }) => Some(*seq),
+            (Settled::Live, Slot::Marker { seq, .. } | Slot::OnDisk { seq, .. }) => Some(*seq),
             _ => None,
         }
     }
@@ -372,20 +504,30 @@ impl ForgetfulStorage {
     }
 
     /// The renewals of the records renewed since their files were written,
-    /// built straight into the bytes of the file of renewals.
+    /// built straight into the bytes of the file of renewals. A record held
+    /// on disk keeps the renewal it was loaded with: the file is written
+    /// whole each time, and a record left out of it lost its renewal.
     fn renewals(&self) -> io::Result<Renewals> {
         let mut renewals = Renewals::with_capacity(self.data.len());
         for entry in self.data.iter() {
-            if let Slot::Record {
-                value,
-                renewed_at,
-                written_at,
-                ..
-            } = entry.value()
-            {
-                if renewed_at > written_at {
+            match entry.value() {
+                Slot::Record {
+                    value,
+                    renewed_at,
+                    written_at,
+                    ..
+                } if renewed_at > written_at => {
                     renewals.push(entry.key(), &digest_bytes(value), self.expires(*renewed_at))?;
                 }
+                Slot::OnDisk {
+                    digest,
+                    renewed_at,
+                    written_at,
+                    ..
+                } if renewed_at > written_at => {
+                    renewals.push(entry.key(), digest, self.expires(*renewed_at))?;
+                }
+                _ => {}
             }
         }
         Ok(renewals)
@@ -482,6 +624,19 @@ impl ForgetfulStorage {
                     _ => Settled::Gone,
                 }
             }
+            Slot::OnDisk {
+                seq, renewed_at, ..
+            } => {
+                let expires = self.expires(*renewed_at);
+                let until = self.expires(expires);
+                if now < expires {
+                    Settled::Live
+                } else if now < until {
+                    Settled::Marker { seq: *seq, until }
+                } else {
+                    Settled::Gone
+                }
+            }
             Slot::Marker { until, .. } if now < *until => Settled::Live,
             Slot::Marker { .. } => Settled::Gone,
         }
@@ -535,7 +690,8 @@ impl ForgetfulStorage {
     }
 
     /// Make `slot`, of `key`, the record `value` written at `now`: first on
-    /// disk, then in memory, within the budget.
+    /// disk, then in memory, within the budget. The bytes of a record held
+    /// on disk take it back instead (`take_back`).
     fn write_slot(
         &self,
         key: &[u8],
@@ -543,6 +699,11 @@ impl ForgetfulStorage {
         value: Vec<u8>,
         now: u64,
     ) -> StorageWriteStatus {
+        if let Slot::OnDisk { digest, .. } = slot {
+            if *digest == digest_bytes(&value) {
+                return self.take_back(key, slot, value, now);
+            }
+        }
         let (old, new) = (charge(key, slot), key.len() + value.len());
         if new > old && !self.reserve_bytes(new - old) {
             return StorageWriteStatus::CapacityExceeded;
@@ -560,6 +721,41 @@ impl ForgetfulStorage {
             unconfirmed: persisted == Persisted::NotFlushed,
         };
         persisted.status()
+    }
+
+    /// Take back into memory the record `slot` holds on disk, for `key`,
+    /// given its bytes `value` again, if they fit in the budget: its file
+    /// already holds them, so nothing is written, and it is renewed at
+    /// `now` as a record held in memory is (`renew`). `AlreadyStored`, as
+    /// the same bytes are.
+    fn take_back(
+        &self,
+        key: &[u8],
+        slot: &mut Slot,
+        value: Vec<u8>,
+        now: u64,
+    ) -> StorageWriteStatus {
+        let Slot::OnDisk {
+            renewed_at,
+            written_at,
+            ..
+        } = *slot
+        else {
+            return StorageWriteStatus::Conflict;
+        };
+        let (old, new) = (charge(key, slot), key.len() + value.len());
+        if new > old && !self.reserve_bytes(new - old) {
+            return StorageWriteStatus::CapacityExceeded;
+        }
+        self.release_bytes(old.saturating_sub(new));
+        *slot = Slot::Record {
+            value,
+            renewed_at,
+            written_at,
+            unconfirmed: false,
+        };
+        self.renew(slot, now);
+        StorageWriteStatus::AlreadyStored
     }
 
     fn reserve_bytes(&self, additional: usize) -> bool {
@@ -678,6 +874,7 @@ fn charge(key: &[u8], slot: &Slot) -> usize {
         + match slot {
             Slot::Record { value, .. } => value.len(),
             Slot::Marker { .. } => MARKER_BYTES,
+            Slot::OnDisk { .. } => ON_DISK_BYTES,
         }
 }
 
@@ -1431,5 +1628,195 @@ mod tests {
         assert_eq!(store.get(&owner.key), Some(v6));
         time.store(T0 + 11 * TTL_MS, Ordering::Relaxed);
         assert_eq!(store.record_or_marker(&owner.key), (None, Some(6)));
+    }
+
+    // ---- A budget below what the directory holds -------------------------
+
+    fn open_with(dir: &TestDir, clock: &Clock, budget: usize) -> ForgetfulStorage {
+        ForgetfulStorage::open(dir.path().to_path_buf(), TTL, budget, Arc::clone(clock)).unwrap()
+    }
+
+    fn file_of(dir: &TestDir, key: &[u8]) -> Vec<u8> {
+        std::fs::read(dir.path().join(format!("{}.rec", hex::encode(key)))).unwrap()
+    }
+
+    /// A record of no position, of `len` bytes, whose file sorts before the
+    /// file of any DID record: it is the first loaded.
+    const FIRST: [u8; 1] = [0];
+
+    /// R holds 6 on disk and restarts with a budget lowered below it that
+    /// would still hold position 0. R holds 6 as the marker of its position:
+    /// it serves, lists and sends nothing of it, and charges its position
+    /// alone. Its own bytes again find no room, and the file of 6 stays as
+    /// it is: restarted with the budget it had, R serves 6. Left out of
+    /// memory with nothing in its place, the key was empty, position 0 was
+    /// stored over the file of 6, and the second restart found 0.
+    #[test]
+    fn a_record_beyond_a_lowered_budget_is_held_as_its_position() {
+        let (_, clock) = clock();
+        let owner = TreeOwner::new(1);
+        let v0 = owner.record(0, None);
+        let v6 = owner.record(6, Some(b"5"));
+        assert!(v0.len() < v6.len());
+        let dir = TestDir::new();
+        reopen(&dir, &clock).set(owner.key.to_vec(), v6.clone());
+        let file = file_of(&dir, &owner.key);
+
+        let lowered = open_with(&dir, &clock, owner.key.len() + v0.len());
+        assert_eq!(lowered.record_or_marker(&owner.key), (None, Some(6)));
+        assert_eq!(lowered.marker(&owner.key), Some(6));
+        assert_eq!(lowered.get(&owner.key), None);
+        assert_eq!(lowered.live_count(), 0);
+        assert!(lowered.live_keys().is_empty());
+        assert!(lowered.iter_all().is_empty());
+        assert!(lowered.iter_older_than(0).is_empty());
+        assert_eq!(
+            lowered.current_storage_bytes(),
+            owner.key.len() + ON_DISK_BYTES
+        );
+        assert_eq!(
+            lowered.insert_if_absent(owner.key.to_vec(), v6.clone()),
+            StorageWriteStatus::CapacityExceeded
+        );
+        assert_eq!(lowered.record_or_marker(&owner.key), (None, Some(6)));
+        assert_eq!(file_of(&dir, &owner.key), file);
+        drop(lowered);
+
+        assert_eq!(reopen(&dir, &clock).get(&owner.key), Some(v6));
+    }
+
+    /// R holds 6 on disk, beyond its budget, behind a record loaded whole.
+    /// That record expires and makes room. 6's own bytes then take it back
+    /// into memory without writing its file, renewed as any record; a
+    /// higher position replaces it and its file instead.
+    #[test]
+    fn a_record_held_on_disk_is_taken_back_by_its_bytes_once_they_fit() {
+        let (time, clock) = clock();
+        let owner = TreeOwner::new(1);
+        let v6 = owner.record(6, Some(b"5"));
+        let v7 = owner.record(7, Some(&v6));
+        let filler = vec![7; v7.len()];
+        for incoming in [&v6, &v7] {
+            time.store(T0, Ordering::Relaxed);
+            let dir = TestDir::new();
+            let store = reopen(&dir, &clock);
+            store.set(FIRST.to_vec(), filler.clone());
+            time.store(T0 + TTL_MS / 2, Ordering::Relaxed);
+            store.set(owner.key.to_vec(), v6.clone());
+            drop(store);
+            let file = file_of(&dir, &owner.key);
+
+            let budget = FIRST.len() + filler.len() + owner.key.len() + ON_DISK_BYTES + 100;
+            let store = open_with(&dir, &clock, budget);
+            assert_eq!(store.get(&FIRST), Some(filler.clone()));
+            assert_eq!(store.record_or_marker(&owner.key), (None, Some(6)));
+            assert_eq!(
+                store.insert_if_absent(owner.key.to_vec(), incoming.clone()),
+                StorageWriteStatus::CapacityExceeded
+            );
+
+            time.store(T0 + TTL_MS, Ordering::Relaxed);
+            assert_eq!(store.prune_expired(), 1);
+            if incoming == &v6 {
+                assert_eq!(
+                    store.insert_if_absent(owner.key.to_vec(), v6.clone()),
+                    StorageWriteStatus::AlreadyStored
+                );
+                assert_eq!(file_of(&dir, &owner.key), file);
+                assert_eq!(store.flush_renewals(), 1);
+            } else {
+                assert_eq!(
+                    store.insert_if_absent(owner.key.to_vec(), v7.clone()),
+                    StorageWriteStatus::Stored
+                );
+            }
+            assert_eq!(store.get(&owner.key), Some(incoming.clone()));
+            assert_eq!(
+                store.current_storage_bytes(),
+                owner.key.len() + incoming.len()
+            );
+            drop(store);
+
+            time.store(T0 + 2 * TTL_MS - 1, Ordering::Relaxed);
+            assert_eq!(reopen(&dir, &clock).get(&owner.key), Some(incoming.clone()));
+        }
+    }
+
+    /// 6 was renewed, and its renewal flushed, before R restarted with a
+    /// budget that left 6 on disk. Another renewal makes R write the file of
+    /// renewals again: it keeps the renewal of 6, which outlives its first
+    /// expiry once the budget is back. Rewritten from memory alone, the file
+    /// lost it, and 6 was a marker by then.
+    #[test]
+    fn a_record_held_on_disk_keeps_its_renewal() {
+        let (time, clock) = clock();
+        let owner = TreeOwner::new(1);
+        let v6 = owner.record(6, Some(b"5"));
+        let filler = vec![7; v6.len()];
+        let dir = TestDir::new();
+        let store = reopen(&dir, &clock);
+        store.set(FIRST.to_vec(), filler.clone());
+        store.set(owner.key.to_vec(), v6.clone());
+        time.store(T0 + TTL_MS / 2, Ordering::Relaxed);
+        store.insert_if_absent(FIRST.to_vec(), filler.clone());
+        store.insert_if_absent(owner.key.to_vec(), v6.clone());
+        assert_eq!(store.flush_renewals(), 2);
+        drop(store);
+
+        time.store(T0 + TTL_MS / 2 + 1_000, Ordering::Relaxed);
+        let budget = FIRST.len() + filler.len() + owner.key.len() + ON_DISK_BYTES;
+        let store = open_with(&dir, &clock, budget);
+        assert_eq!(store.record_or_marker(&owner.key), (None, Some(6)));
+        time.store(T0 + TTL_MS / 2 + 2_000, Ordering::Relaxed);
+        store.insert_if_absent(FIRST.to_vec(), filler.clone());
+        assert_eq!(store.flush_renewals(), 2);
+        drop(store);
+
+        time.store(T0 + TTL_MS + 1_000, Ordering::Relaxed);
+        assert_eq!(reopen(&dir, &clock).get(&owner.key), Some(v6));
+    }
+
+    /// A record is loaded whole, filling the budget; the marker of another
+    /// DID comes next and does not fit. The record gives its room and is
+    /// held as its position: R forgets neither position. Positions alone
+    /// beyond the budget refuse the opening, and lose nothing.
+    #[test]
+    fn positions_take_the_room_of_records_loaded_whole() {
+        let (time, clock) = clock();
+        let mut owners = [TreeOwner::new(1), TreeOwner::new(2)];
+        owners.sort_by_key(|owner| hex::encode(owner.key));
+        let [whole, expired] = &owners;
+        let v6 = whole.record(6, Some(b"5"));
+        let v3 = expired.record(3, Some(b"2"));
+        let dir = TestDir::new();
+        let store = reopen(&dir, &clock);
+        store.set(expired.key.to_vec(), v3);
+        time.store(T0 + TTL_MS / 2, Ordering::Relaxed);
+        store.set(whole.key.to_vec(), v6.clone());
+        drop(store);
+
+        time.store(T0 + TTL_MS, Ordering::Relaxed);
+        let store = open_with(&dir, &clock, whole.key.len() + v6.len());
+        assert_eq!(store.record_or_marker(&whole.key), (None, Some(6)));
+        assert_eq!(store.record_or_marker(&expired.key), (None, Some(3)));
+        assert_eq!(
+            store.current_storage_bytes(),
+            whole.key.len() + ON_DISK_BYTES + expired.key.len() + MARKER_BYTES
+        );
+        drop(store);
+
+        let refused = ForgetfulStorage::open(
+            dir.path().to_path_buf(),
+            TTL,
+            whole.key.len() + ON_DISK_BYTES,
+            Arc::clone(&clock),
+        );
+        assert_eq!(
+            refused.err().map(|error| error.kind()),
+            Some(std::io::ErrorKind::InvalidInput)
+        );
+        let reopened = reopen(&dir, &clock);
+        assert_eq!(reopened.get(&whole.key), Some(v6));
+        assert_eq!(reopened.marker(&expired.key), Some(3));
     }
 }

@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 474 tests
-cargo test --features counters       # 479: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 483: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 479 tests
+cargo test --features counters       # 484: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 488: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -109,7 +109,7 @@ says where to look.
 | `src/routing.rs` | Routing table, k-buckets with replacement lists (§4.1), the health of contacts; `find_neighbors` (exact local top-k), `healthy_closest`, `holds` |
 | `src/node.rs` | `Node` (256-bit `long_id`, `socket_addr`); `NodeHeap`, a lookup's shortlist of triples; `select_responsible_nodes`, the `k` closest to a key with this node among them, shared by publication, the Status List and republication |
 | `src/storage.rs` | `ForgetfulStorage`: sharded TTL store (`DashMap`), 14-day TTL, byte budget (512 MiB default), `insert_if_absent`, `replace_if`, `live_count`, optional persistence, markers of expired records |
-| `src/durable.rs` | The files of a persistent store (`write_durably`, `load`, the file of renewals) and the lock of a directory (`lock_dir`), shared with the custody |
+| `src/durable.rs` | The files of a persistent store (`write_durably`, `load_each`, the file of renewals) and the lock of a directory (`lock_dir`), shared with the custody |
 | `src/custody/mod.rs` | The owner's custody of a DID: `Custody`, `Calendar`, `Activation`, `ActivationVerifier`, templates (`draft_of`, `template_of`) |
 | `src/custody/file.rs` | `FileCustody`: `tree`, `secrets`, `state` in an owner-only directory |
 | `src/custody/acceptance_tests.rs` | The custody's acceptance cases, with a clock the tests move |
@@ -536,9 +536,9 @@ All RPCs are serialised with `bincode` and framed with a
     while it cannot). Do not settle for flushing the directory again: a flush
     that succeeds after a failed one does not prove the rename reached the
     device (PostgreSQL wiki, "Fsync Errors").
-  - One store at a time holds a data directory (`lock_dir` before `load`;
-    `WouldBlock` otherwise): two stores on one directory both acknowledged a
-    record while only the file written last survived.
+  - One store at a time holds a data directory (`lock_dir` before
+    `load_each`; `WouldBlock` otherwise): two stores on one directory both
+    acknowledged a record while only the file written last survived.
   - Renewals of the same bytes reach the disk with the next flush
     (`DEFAULT_FLUSH_INTERVAL`, one day), in the file of renewals, keyed by
     the SHA-256 of the record each renews; a record file is written only when
@@ -553,16 +553,29 @@ All RPCs are serialised with `bincode` and framed with a
     (`a_renewal_with_the_clock_set_back_keeps_the_expiry`). The price is a
     record written while the clock was ahead, which keeps that expiry
     (`a_record_written_with_the_clock_ahead_keeps_that_expiry`).
-  - Each file ends with the SHA-256 of its other bytes, and `load` skips a
-    file that does not match: `decide_locally` and `repair` rely on records
-    entering memory verified. Do not load a file without the hash. `load`
-    removes no file, not even temporary ones.
+  - A store opens its directory one file at a time (`load_each`), within
+    its budget: it holds what the budget keeps, the names of the files, the
+    file of renewals and one record at a time. A live DID
+    record beyond the budget stays in its file and is held as the marker of
+    its position (`Slot::OnDisk`, its key and 56 bytes), its renewal kept in
+    the file of renewals; its own bytes take it back once they fit
+    (`take_back`), and a record loaded whole gives its room to a position
+    that does not fit. When even the positions do not fit, `open` fails
+    with `InvalidInput`. Do not leave a record out of memory with nothing in
+    its place: its key was empty, and a lower position was stored over its
+    file (`a_position_held_on_disk_refuses_a_lower_one_without_asking`).
+  - Each file ends with the SHA-256 of its other bytes, and `load_each`
+    skips a file that does not match: `decide_locally` and `repair` rely on
+    records entering memory verified. Do not load a file without the hash.
+    `load_each` removes no file, not even temporary ones.
 - **Marker**: once a DID record expires, its position is remembered for one
   more TTL from its expiry, in memory and in its file, charged to the
   budget. While it lives, a lower position is `Stale` without asking anyone
   (`Held::Marker`), a GET returns nothing below it, and a repair below it
   finds nothing; that position or a higher one goes through the network
-  check. Only a stored, verified record sets it; nothing extends it.
+  check. Only a stored, verified record sets it; nothing extends it. A
+  live record held on disk beyond the budget counts as the marker of its
+  position.
 - **An empty replica checks the network before a STORE** (`rpc_store`,
   `network_check`), for every DID record (`store_needs_lookup`; the Status
   List is exempt): it asks the nodes closest to the key for the `seq` and
@@ -640,7 +653,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 348 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 353 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.

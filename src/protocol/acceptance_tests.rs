@@ -701,3 +701,43 @@ async fn a_remembered_position_refuses_a_lower_one_without_asking() {
         }
     }
 }
+
+/// A replica restarted with a budget lowered below the 6 it holds keeps 6
+/// in its file and holds its position, as a marker: position 0, which would
+/// fit, is stale without asking anyone, and the file of 6 stays as it is.
+/// The same 6 goes through the check, as at a marker, and finds no room.
+/// Left out of memory with nothing in its place, the key was empty: 0 was
+/// checked, stored over the file of 6 when no neighbour showed it, and
+/// served.
+#[tokio::test]
+async fn a_position_held_on_disk_refuses_a_lower_one_without_asking() {
+    let owner = TreeOwner::new(1);
+    let v0 = owner.record(0, None);
+    let v6 = owner.record(6, Some(b"5"));
+    let dir = TestDir::new();
+    ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, DEFAULT_MAX_STORAGE_BYTES)
+        .unwrap()
+        .set(owner.key.to_vec(), v6.clone());
+    let file = dir.path().join(format!("{}.rec", hex::encode(owner.key)));
+    let written = std::fs::read(&file).unwrap();
+
+    let storage =
+        ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, owner.key.len() + v0.len()).unwrap();
+    let (protocol, _) = replica_with(Arc::new(storage)).await;
+    let seen = neighbours(&protocol, owner.key, vec![Neighbour::Empty; 3]).await;
+    assert_eq!(
+        store(&protocol, owner.key, &v0).await,
+        Some(StoreStatus::Stale)
+    );
+    assert!(asked(&seen).is_empty());
+    assert_eq!(
+        store(&protocol, owner.key, &v6).await,
+        Some(StoreStatus::CapacityExceeded)
+    );
+    assert!(asked(&seen).contains(&"FindHash"));
+    assert_eq!(
+        protocol.storage.record_or_marker(&owner.key),
+        (None, Some(6))
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), written);
+}

@@ -215,21 +215,36 @@ impl DurableDir {
     }
 
     /// Every key and what its file holds, a record with the later expiry a
-    /// renewal of its exact bytes gave it. Only the files of keys are read,
-    /// and no file is removed: a temporary file a crash left before its
-    /// rename is never loaded, and the next write of its key starts from a
-    /// new one (`write_durably`). Removing every `.tmp` file also removed
-    /// files of other programs in the directory. A file that cannot be read
-    /// is logged and left where it is.
-    pub(crate) fn load(&self) -> io::Result<Vec<(Vec<u8>, Stored)>> {
+    /// renewal of its exact bytes gave it, given to `take` one file at a
+    /// time, in the order of the keys: one record is read before `take`
+    /// keeps or drops it, so that opening a directory holds what the store
+    /// keeps, the names of the files and the renewals, and one record at a
+    /// time. Reading every file first took the memory of the whole
+    /// directory, whatever the budget. The names
+    /// are listed before any file is read, so that a file `take` writes,
+    /// renamed into place as a new entry, is not read again. An error of
+    /// `take` ends the load.
+    ///
+    /// Only the files of keys are read, and no file is removed: a temporary
+    /// file a crash left before its rename is never loaded, and the next
+    /// write of its key starts from a new one (`write_durably`). Removing
+    /// every `.tmp` file also removed files of other programs in the
+    /// directory. A file that cannot be read is logged and left where it
+    /// is.
+    pub(crate) fn load_each(
+        &self,
+        mut take: impl FnMut(Vec<u8>, Stored) -> io::Result<()>,
+    ) -> io::Result<()> {
         let renewals = self.renewals();
-        let mut entries = vec![];
+        let mut paths = vec![];
         for entry in fs::read_dir(&self.dir)? {
             let path = entry?.path();
-            let extension = path.extension().and_then(|extension| extension.to_str());
-            if extension != Some(EXTENSION) {
-                continue;
+            if path.extension().and_then(|extension| extension.to_str()) == Some(EXTENSION) {
+                paths.push(path);
             }
+        }
+        paths.sort();
+        for path in paths {
             let key = path
                 .file_stem()
                 .and_then(|stem| stem.to_str())
@@ -247,12 +262,23 @@ impl DurableDir {
                         expires,
                         renewed,
                     };
-                    entries.push((key, record));
+                    take(key, record)?;
                 }
-                (Some(key), Some(marker)) => entries.push((key, marker)),
+                (Some(key), Some(marker)) => take(key, marker)?,
                 _ => log::warn!("storage: cannot read {}, left as is", path.display()),
             }
         }
+        Ok(())
+    }
+
+    /// Every key and what its file holds, all at once.
+    #[cfg(test)]
+    pub(crate) fn load(&self) -> io::Result<Vec<(Vec<u8>, Stored)>> {
+        let mut entries = vec![];
+        self.load_each(|key, stored| {
+            entries.push((key, stored));
+            Ok(())
+        })?;
         Ok(entries)
     }
 }
