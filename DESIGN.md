@@ -280,8 +280,8 @@ sent a receipt and no answer by the end of the 2.5 s: the check is over by
 then, and the replica answers "already stored" in a round trip. A replica
 that sent nothing is not asked again, so a dead node costs no more wait. On
 the testbed, with 27 of 127 nodes killed and 0.5% loss, 16 of 400
-publications were degraded, at least 13 of them by such a lost answer with
-every copy in place (`EXPERIMENTS.md`, K1).
+publications were degraded, 15 of them by such a lost answer, with as many
+copies in place as replicas expected (`EXPERIMENTS.md`, K1).
 
 ![Sequence diagram of a request carrying a record: fragments, an immediate receipt, a lost answer, the resend under the same id, and the answer accepted only for the pending id](docs/design/transport.png)
 

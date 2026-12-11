@@ -18,9 +18,13 @@ network: condition, configuration, version.
    (stored/expected), and the duration.
 3. The reads after each publication by every other live node: found, from
    a local copy, and the duration of those that asked the network.
-4. Copies: after each publication every other live node looks in its own
-   storage; the rounds where fewer copies were there than the publication
-   counted.
+4. Copies, once each publication had returned, as the nodes found them
+   in their own storage. First against the publication's count: the
+   replicas that stored the record, and those that already held it when
+   the data keeps them. Then against the replicas due, the `k` running
+   nodes closest to the DID, each id derived from the node's name as
+   testbed/node.rs does: the rounds where one had no copy, and each
+   degraded publication.
 5. The gateway (node-10) reading the 100 DIDs, 16 then 64 at once: found,
    from a local copy, total time, the reads that asked the network, its
    FindValue datagrams, the most requests it kept waiting at one time, and
@@ -31,7 +35,9 @@ network: condition, configuration, version.
    share of CPU periods in which the containers were throttled, and the
    nodes' logs (errors, panics, lookups cut short).
 """
+import base64
 import gzip
+import hashlib
 import json
 import math
 import re
@@ -90,6 +96,28 @@ def networks():
 
 def row_head(condition, config, version):
     return f"| {condition} | {config} | {version} |"
+
+
+def node_id(node):
+    """The id of a testbed node, derived from its name as in testbed/node.rs."""
+    return int.from_bytes(hashlib.sha256(f"testbed:{node}".encode()).digest(), "big")
+
+
+def dht_key(did):
+    """The DHT key of a DID: its suffix, decoded."""
+    return int.from_bytes(base64.urlsafe_b64decode(did.removeprefix("did:iiot:") + "="), "big")
+
+
+def replicas_due(publications, entry):
+    """The replicas due for a publication: the k running nodes closest to its
+    DID, as measure.py saves them, or computed for data that lacks them."""
+    if entry.get("replicas_due") is not None:
+        return entry["replicas_due"]
+    config = publications["config"]
+    running = [f"node-{i}" for i in range(1, config["nodes"] + 1)
+               if f"node-{i}" not in publications["absent"]]
+    key = dht_key(entry["did"])
+    return sorted(running, key=lambda n: node_id(n) ^ key)[:config["k"]]
 
 
 def runner_steps(directory):
@@ -169,22 +197,77 @@ def reads_section(directory):
 
 def copies_section(directory):
     print("\n## 4. Copies in storage once the publication has returned\n")
-    print("Copies found by the other live nodes in their own storage, against the replicas the "
-          "publication counted (the owner, node-1, is not asked and may be one of them).\n")
+    print("Copies: the nodes that found the record in their own storage, node-1 only where it was "
+          "asked. Counted: the replicas the publication reported as having stored the record, and "
+          "those that already held it where the data keeps them (`acknowledged`); in this "
+          "campaign's data only the first, and node-1 was not asked.\n")
     print("| condition | config | version | rounds | copies per round, median (min–max) "
-          "| rounds with fewer than counted − 1 | other outcomes |")
-    print("|---|---|---|---|---|---|---|")
+          "| rounds with fewer than counted − 1 | counted − 1 | as many as counted | more "
+          "| other outcomes |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
     for condition, config, version in networks():
         rounds = load(directory, f"{condition}-{config}-{version}-publish.json")["rounds"]
-        per_round, short, other = [], 0, Counter()
+        per_round, against, other = [], Counter(), Counter()
         for r in rounds:
             outcomes = Counter(s["outcome"] for s in r["copy_samples"])
             other.update({o: n for o, n in outcomes.items() if o not in ("match", "empty")})
             per_round.append(outcomes["match"])
-            short += outcomes["match"] < r["stored"] - 1
+            counted = r["acknowledged"] if r.get("acknowledged") is not None else r["stored"]
+            gap = outcomes["match"] - counted
+            against["fewer" if gap < -1 else "one fewer" if gap == -1 else "as many" if gap == 0 else "more"] += 1
         print(f'{row_head(condition, config, version)} {len(rounds)} '
-              f'| {num(statistics.median(per_round))} ({min(per_round)}–{max(per_round)}) | {short} '
+              f'| {num(statistics.median(per_round))} ({min(per_round)}–{max(per_round)}) '
+              f'| {against["fewer"]} | {against["one fewer"]} | {against["as many"]} | {against["more"]} '
               f'| {", ".join(f"{o} {n}" for o, n in sorted(other.items())) or "–"} |')
+
+    print("\n### The replicas due\n")
+    print("The replicas due: the `k` running nodes closest to the DID, each id derived from the node's "
+          "name as testbed/node.rs does. node-1 is left out where it was not asked. Without copy: "
+          "the replicas due that did not hold the record right after the publication returned; "
+          "later: those of them holding it when looked at again, where the data has that look. "
+          "Beyond: rounds where a node outside the replicas due held a copy.\n")
+    print("| condition | config | version | rounds | node-1 due | each held a copy "
+          "| rounds with one without, complete / degraded | replicas due without copy | later "
+          "| beyond |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    degraded = []
+    for condition, config, version in networks():
+        publications = load(directory, f"{condition}-{config}-{version}-publish.json")
+        counts = Counter()
+        for number, r in enumerate(publications["rounds"], 1):
+            due = replicas_due(publications, r)
+            asked = {s["node"] for s in r["copy_samples"]}
+            held = {s["node"] for s in r["copy_samples"] if s["outcome"] == "match"}
+            missing = [n for n in due if n in asked and n not in held]
+            late = r.get("late_copy_samples")
+            counts["owner due"] += "node-1" in due
+            counts["each held"] += not missing
+            counts[f"one without, {r['outcome']}"] += bool(missing)
+            counts["without"] += len(missing)
+            counts["later"] += sum(s["outcome"] == "match" for s in late or [])
+            counts["late looked"] += late is not None
+            counts["beyond"] += bool(held - set(due))
+            if r["outcome"] == "degraded":
+                degraded.append((condition, config, version, number, r, "node-1" in due,
+                                 "node-1" in asked, missing, late))
+        later = counts["later"] if counts["late looked"] else "–"
+        print(f'{row_head(condition, config, version)} {len(publications["rounds"])} | {counts["owner due"]} '
+              f'| {counts["each held"]} '
+              f'| {counts["one without, complete"]} / {counts["one without, degraded"]} '
+              f'| {counts["without"]} | {later} | {counts["beyond"]} |')
+
+    print("\n### Each degraded publication\n")
+    print("Replicas due without copy, right after the publication returned, and on the later look "
+          "where the data has it.\n")
+    print("| condition | config | version | round | duration | stored / expected | node-1 due "
+          "| replicas due without copy |")
+    print("|---|---|---|---|---|---|---|---|")
+    for condition, config, version, number, r, owner_due, owner_asked, missing, late in degraded:
+        owner = ("yes" if owner_due else "no") + ("" if owner_asked else ", not asked")
+        later = {s["node"]: s["outcome"] for s in late or []}
+        shown = ", ".join(f'{n} ({later[n]} later)' if n in later else n for n in missing) or "none"
+        print(f'{row_head(condition, config, version)} {number} | {ms(r["publish_ms"])} '
+              f'| {r["stored"]} / {r["expected"]} | {owner} | {shown} |')
 
 
 def gateway_section(directory, ends):

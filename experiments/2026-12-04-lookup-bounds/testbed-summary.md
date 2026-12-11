@@ -136,30 +136,99 @@ Every other live node reads the new DID once the publication has returned. Durat
 
 ## 4. Copies in storage once the publication has returned
 
-Copies found by the other live nodes in their own storage, against the replicas the publication counted (the owner, node-1, is not asked and may be one of them).
+Copies: the nodes that found the record in their own storage, node-1 only where it was asked. Counted: the replicas the publication reported as having stored the record, and those that already held it where the data keeps them (`acknowledged`); in this campaign's data only the first, and node-1 was not asked.
 
-| condition | config | version | rounds | copies per round, median (min–max) | rounds with fewer than counted − 1 | other outcomes |
-|---|---|---|---|---|---|---|
-| lan | k20a3 | before | 100 | 20 (19–20) | 0 | – |
-| lan | k20a3 | now | 100 | 20 (19–20) | 0 | – |
-| lan | k25a5 | before | 100 | 25 (24–25) | 0 | – |
-| lan | k25a5 | now | 100 | 25 (24–25) | 0 | – |
-| wan | k20a3 | before | 100 | 20 (19–20) | 0 | – |
-| wan | k20a3 | now | 100 | 20 (19–20) | 0 | – |
-| wan | k25a5 | before | 100 | 25 (24–25) | 0 | – |
-| wan | k25a5 | now | 100 | 25 (24–25) | 0 | – |
-| loss | k20a3 | before | 100 | 20 (19–20) | 0 | – |
-| loss | k20a3 | now | 100 | 20 (19–20) | 0 | – |
-| loss | k25a5 | before | 100 | 25 (24–25) | 0 | – |
-| loss | k25a5 | now | 100 | 25 (24–25) | 0 | – |
-| crash | k20a3 | before | 100 | 20 (18–20) | 0 | – |
-| crash | k20a3 | now | 100 | 20 (17–20) | 0 | – |
-| crash | k25a5 | before | 100 | 25 (19–25) | 0 | – |
-| crash | k25a5 | now | 100 | 25 (20–25) | 0 | – |
-| cpu | k20a3 | before | 100 | 20 (15–20) | 0 | – |
-| cpu | k20a3 | now | 100 | 20 (19–20) | 0 | – |
-| cpu | k25a5 | before | 100 | 25 (20–25) | 0 | – |
-| cpu | k25a5 | now | 100 | 25 (21–25) | 0 | – |
+| condition | config | version | rounds | copies per round, median (min–max) | rounds with fewer than counted − 1 | counted − 1 | as many as counted | more | other outcomes |
+|---|---|---|---|---|---|---|---|---|---|
+| lan | k20a3 | before | 100 | 20 (19–20) | 0 | 21 | 79 | 0 | – |
+| lan | k20a3 | now | 100 | 20 (19–20) | 0 | 21 | 79 | 0 | – |
+| lan | k25a5 | before | 100 | 25 (24–25) | 0 | 24 | 76 | 0 | – |
+| lan | k25a5 | now | 100 | 25 (24–25) | 0 | 24 | 76 | 0 | – |
+| wan | k20a3 | before | 100 | 20 (19–20) | 0 | 16 | 84 | 0 | – |
+| wan | k20a3 | now | 100 | 20 (19–20) | 0 | 17 | 83 | 0 | – |
+| wan | k25a5 | before | 100 | 25 (24–25) | 0 | 16 | 84 | 0 | – |
+| wan | k25a5 | now | 100 | 25 (24–25) | 0 | 18 | 82 | 0 | – |
+| loss | k20a3 | before | 100 | 20 (19–20) | 0 | 13 | 80 | 7 | – |
+| loss | k20a3 | now | 100 | 20 (19–20) | 0 | 17 | 76 | 7 | – |
+| loss | k25a5 | before | 100 | 25 (24–25) | 0 | 20 | 73 | 7 | – |
+| loss | k25a5 | now | 100 | 25 (24–25) | 0 | 19 | 66 | 15 | – |
+| crash | k20a3 | before | 100 | 20 (18–20) | 0 | 17 | 73 | 10 | – |
+| crash | k20a3 | now | 100 | 20 (17–20) | 0 | 18 | 76 | 6 | – |
+| crash | k25a5 | before | 100 | 25 (19–25) | 0 | 19 | 75 | 6 | – |
+| crash | k25a5 | now | 100 | 25 (20–25) | 0 | 18 | 71 | 11 | – |
+| cpu | k20a3 | before | 100 | 20 (15–20) | 0 | 20 | 71 | 9 | – |
+| cpu | k20a3 | now | 100 | 20 (19–20) | 0 | 10 | 78 | 12 | – |
+| cpu | k25a5 | before | 100 | 25 (20–25) | 0 | 17 | 63 | 20 | – |
+| cpu | k25a5 | now | 100 | 25 (21–25) | 0 | 24 | 70 | 6 | – |
+
+### The replicas due
+
+The replicas due: the `k` running nodes closest to the DID, each id derived from the node's name as testbed/node.rs does. node-1 is left out where it was not asked. Without copy: the replicas due that did not hold the record right after the publication returned; later: those of them holding it when looked at again, where the data has that look. Beyond: rounds where a node outside the replicas due held a copy.
+
+| condition | config | version | rounds | node-1 due | each held a copy | rounds with one without, complete / degraded | replicas due without copy | later | beyond |
+|---|---|---|---|---|---|---|---|---|---|
+| lan | k20a3 | before | 100 | 21 | 100 | 0 / 0 | 0 | – | 0 |
+| lan | k20a3 | now | 100 | 21 | 100 | 0 / 0 | 0 | – | 0 |
+| lan | k25a5 | before | 100 | 24 | 100 | 0 / 0 | 0 | – | 0 |
+| lan | k25a5 | now | 100 | 24 | 100 | 0 / 0 | 0 | – | 0 |
+| wan | k20a3 | before | 100 | 16 | 100 | 0 / 0 | 0 | – | 0 |
+| wan | k20a3 | now | 100 | 17 | 100 | 0 / 0 | 0 | – | 0 |
+| wan | k25a5 | before | 100 | 16 | 100 | 0 / 0 | 0 | – | 0 |
+| wan | k25a5 | now | 100 | 18 | 100 | 0 / 0 | 0 | – | 0 |
+| loss | k20a3 | before | 100 | 14 | 100 | 0 / 0 | 0 | – | 0 |
+| loss | k20a3 | now | 100 | 17 | 100 | 0 / 0 | 0 | – | 0 |
+| loss | k25a5 | before | 100 | 21 | 100 | 0 / 0 | 0 | – | 0 |
+| loss | k25a5 | now | 100 | 21 | 97 | 3 / 0 | 3 | – | 3 |
+| crash | k20a3 | before | 100 | 18 | 94 | 5 / 1 | 7 | – | 5 |
+| crash | k20a3 | now | 100 | 16 | 97 | 3 / 0 | 7 | – | 1 |
+| crash | k25a5 | before | 100 | 20 | 94 | 5 / 1 | 14 | – | 3 |
+| crash | k25a5 | now | 100 | 15 | 92 | 8 / 0 | 14 | – | 5 |
+| cpu | k20a3 | before | 100 | 21 | 95 | 4 / 1 | 9 | – | 3 |
+| cpu | k20a3 | now | 100 | 10 | 87 | 12 / 1 | 13 | – | 12 |
+| cpu | k25a5 | before | 100 | 19 | 93 | 5 / 2 | 15 | – | 5 |
+| cpu | k25a5 | now | 100 | 26 | 96 | 3 / 1 | 8 | – | 1 |
+
+### Each degraded publication
+
+Replicas due without copy, right after the publication returned, and on the later look where the data has it.
+
+| condition | config | version | round | duration | stored / expected | node-1 due | replicas due without copy |
+|---|---|---|---|---|---|---|---|
+| loss | k25a5 | now | 91 | 2.58 s | 24 / 25 | no, not asked | none |
+| crash | k20a3 | before | 2 | 12.54 s | 18 / 21 | no, not asked | node-12, node-123 |
+| crash | k20a3 | before | 6 | 5.05 s | 19 / 20 | no, not asked | none |
+| crash | k20a3 | before | 12 | 2.53 s | 19 / 20 | no, not asked | none |
+| crash | k20a3 | before | 21 | 2.53 s | 19 / 20 | no, not asked | none |
+| crash | k20a3 | before | 67 | 2.53 s | 18 / 20 | no, not asked | none |
+| crash | k20a3 | now | 35 | 2.53 s | 19 / 20 | no, not asked | none |
+| crash | k25a5 | before | 1 | 12.51 s | 19 / 24 | no, not asked | node-2, node-51, node-97, node-57, node-13, node-45 |
+| crash | k25a5 | before | 32 | 2.53 s | 24 / 25 | no, not asked | none |
+| crash | k25a5 | before | 38 | 2.53 s | 23 / 25 | no, not asked | none |
+| crash | k25a5 | before | 69 | 2.58 s | 24 / 25 | no, not asked | none |
+| crash | k25a5 | now | 3 | 2.59 s | 24 / 25 | no, not asked | none |
+| crash | k25a5 | now | 9 | 2.53 s | 24 / 25 | no, not asked | none |
+| crash | k25a5 | now | 16 | 2.54 s | 24 / 25 | no, not asked | none |
+| crash | k25a5 | now | 24 | 2.58 s | 24 / 25 | no, not asked | none |
+| cpu | k20a3 | before | 3 | 12.51 s | 16 / 20 | no, not asked | node-51, node-2, node-57, node-45, node-13 |
+| cpu | k20a3 | before | 62 | 2.53 s | 19 / 20 | no, not asked | none |
+| cpu | k20a3 | before | 79 | 2.53 s | 19 / 20 | no, not asked | none |
+| cpu | k20a3 | now | 4 | 5.05 s | 19 / 20 | no, not asked | none |
+| cpu | k20a3 | now | 10 | 5.03 s | 19 / 20 | no, not asked | none |
+| cpu | k20a3 | now | 14 | 2.59 s | 19 / 20 | no, not asked | node-89 |
+| cpu | k20a3 | now | 19 | 2.53 s | 18 / 20 | no, not asked | none |
+| cpu | k20a3 | now | 26 | 2.58 s | 19 / 20 | no, not asked | none |
+| cpu | k20a3 | now | 40 | 2.53 s | 19 / 20 | no, not asked | none |
+| cpu | k20a3 | now | 43 | 2.53 s | 19 / 20 | no, not asked | none |
+| cpu | k25a5 | before | 8 | 12.51 s | 23 / 26 | no, not asked | node-12, node-123 |
+| cpu | k25a5 | before | 13 | 5.03 s | 23 / 25 | no, not asked | none |
+| cpu | k25a5 | before | 15 | 2.58 s | 24 / 25 | no, not asked | none |
+| cpu | k25a5 | before | 17 | 2.53 s | 24 / 25 | no, not asked | node-109 |
+| cpu | k25a5 | before | 30 | 2.58 s | 23 / 25 | no, not asked | none |
+| cpu | k25a5 | before | 46 | 2.53 s | 24 / 25 | no, not asked | none |
+| cpu | k25a5 | now | 3 | 2.54 s | 24 / 25 | yes, not asked | none |
+| cpu | k25a5 | now | 5 | 5.01 s | 24 / 25 | no, not asked | node-79 |
+| cpu | k25a5 | now | 15 | 2.53 s | 24 / 25 | no, not asked | none |
+| cpu | k25a5 | now | 80 | 2.53 s | 24 / 25 | yes, not asked | none |
 
 ## 5. The gateway, node-10, reading the 100 DIDs
 

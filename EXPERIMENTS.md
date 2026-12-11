@@ -1137,9 +1137,21 @@ The degraded publications missed replicas as follows:
 - **Without rounds:** 17 degraded, each missing one replica, except one
   that missed two (18 of 20).
 
-Once each publication had returned, every copy it counted was in its
-replica's storage: in no round did the other nodes hold fewer copies than
-the count, the owner's own copy aside.
+Once each publication had returned, the other nodes held as many copies
+as it reported stored in 1 515 of the 2 000 rounds, more in 116 and one
+fewer in 369, never fewer than that (`testbed-summary.md`, section 4).
+That count leaves out the replicas that already held the record, which
+the data does not keep, and node-1 did not look in its own storage. The
+ids derive from the node names, so the replicas due, the `k` running
+nodes closest to each DID, can be computed:
+- node-1 is one of them in 356 of the 369 rounds with one copy fewer. In
+  the other 13, all with nodes killed, some replicas due held none and no
+  other node held one: node-1 may have counted its own copy, which the
+  data cannot tell.
+- Each replica due but node-1 held a copy in 1 945 rounds: all 800
+  without loss or nodes killed, 397 of 400 with loss alone, and 748 of
+  800 with nodes killed. In the other 55, 48 of them complete, one or
+  more replicas due held none, and in 38 a node beyond them held one.
 
 *Reads right after each publication.* Each row covers 7 400 to 10 600 reads
 that asked the network, all of which found the record. This is the time of
@@ -1198,20 +1210,25 @@ publications no node kept more than 27 waiting at `k` = 20, nor more than
   with rounds. Without rounds each of them missed one replica (once two),
   while with rounds some missed four. The `cpu` network at `k` = 20 had 7
   against 3. Every read still found the record.
-- **The replica that did not confirm held the record: its answer was
-  lost.** An empty replica sends a receipt, then waits up to 2 s for
-  dead nodes in its check, while the publisher's two resends get only
-  receipts within the first half second. Its one answer, at about
+- **The replica that did not confirm held the record, in 16 of 17: its
+  answer was lost.** An empty replica sends a receipt, then waits up to
+  2 s for dead nodes in its check, while the publisher's two resends get
+  only receipts within the first half second. Its one answer, at about
   2.05 s, was then sometimes lost to the 0.5% loss, and the STORE timed
   out.
   - All 17 degraded publications without rounds ended 2.53 to 2.59 s
     after they started, or about 5.0 s when their lookup had also waited
     for a dead node.
-  - In 14 of them as many nodes held the record as replicas were due. In
-    the other 3 the data cannot tell, since the publisher may have been
-    a replica and its own copy is not counted.
-  - With rounds 14 of 18 were the same. The other 4, at 12.5 s, missed
-    three to five replicas after a lookup cut short.
+  - In 16 of them as many nodes held the record as replicas were
+    expected. In 15 each replica due held it, in 2 counting node-1's own
+    copy, not asked; in the other node-1 had taken node-95, the 21st
+    closest, in place of node-89.
+  - In the 17th, at 5.0 s under `cpu` at `k` = 25, node-79, a replica
+    due, held none right after the publication returned. Whether it
+    never had the record or wrote it late, the data cannot tell.
+  - With rounds, in 14 of 18 as many nodes held the record as replicas
+    were expected. The other 4, at 12.5 s, missed three to five replicas
+    after a lookup cut short.
 - **No limit on the requests a node keeps waiting is needed.** A gateway
   reading 64 DIDs at once kept at most 245 waiting and found every
   record. Its UDP receive buffer overflowed in both versions (`DESIGN.md`,
@@ -1224,6 +1241,8 @@ publications no node kept more than 27 waiting at `k` = 20, nor more than
     container.
   - Its signature checks were most likely in the signature cache, since
     node-10 had read each DID once before.
+  - Which replicas node-1 chose, and which answered, is not in the data:
+    a publication's report gives counts only.
   - The `cpu` condition limits containers on a desktop host, and stopped
     them in 0.1% of their CPU periods. A device of the target class was
     not measured.
@@ -1302,9 +1321,9 @@ Measured costs and limits:
   complete, since the empty replicas' check waits its 2 s for dead
   nodes, and up to 7.7 s when dead nodes are among the `k` closest. 16
   of 400 were `degraded`, each missing one replica (once two). That
-  replica held the record in 13 of them, and the data cannot tell in the
-  other 3: its answer, sent once after an empty replica's check of 2 s,
-  was lost.
+  replica held the record in 15 of them: its answer, sent once after an
+  empty replica's check of 2 s, was lost. In the other, node-79 held no
+  copy when it was looked at.
 - **A gateway reading 64 DIDs at once** (K1) overflows its UDP receive
   buffer, in both versions. Every read still found its DID, also where
   the gateway sent no resend; the slowest took 24 ms, and 415 ms with

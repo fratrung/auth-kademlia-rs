@@ -177,6 +177,13 @@ header says what each table holds.
   in the publications. Its signature check was most likely still in the
   signature cache (1 hour, 4096 entries), so the gateway's read times are
   mostly the lookup.
+- **Copies.** A publication's file keeps the replicas that stored the
+  record, not those that already held it, and node-1 did not look in its
+  own storage. `testbed-summary.md`, section 4, also computes the
+  replicas due, the `k` running nodes closest to each DID, from the node
+  names, which give the ids. Which replicas node-1 chose, and which
+  answered, is not in the data: a publication's report gives counts
+  only.
 - **node-10's socket drops.** The gateway's reads overflowed node-10's UDP
   receive buffer in both versions. This is the limit in `DESIGN.md`,
   section 13. Every read still found its DID, but resends do not explain

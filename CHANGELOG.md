@@ -172,9 +172,9 @@ application.
   receipt but no answer, and counts its answer. With dead nodes in its
   table, an empty replica's check outlasts the publisher's copies and it
   answers once, at about 2.05 s. On the testbed, with 27 of 127 nodes
-  killed and 0.5% loss, 16 of 400 publications were `Degraded`, at least
-  13 of them because that answer was lost while every replica held the
-  record. A replica that sent nothing is not asked again.
+  killed and 0.5% loss, 16 of 400 publications were `Degraded`, 15 of
+  them because that answer was lost while the replica held the record. A
+  replica that sent nothing is not asked again.
 - An empty replica whose check verifies a higher position but cannot store
   it answers `CapacityExceeded` when it has no room for it, and nothing
   when its disk refuses the write. It answered `Stale`, so the publisher

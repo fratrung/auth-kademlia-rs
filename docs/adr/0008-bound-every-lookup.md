@@ -432,8 +432,12 @@ container limited to 0.5 CPU.
   - With nodes killed, 16 of 400 publications were `Degraded`, against 18
     with rounds. Each missed one replica, once two, where rounds missed
     up to five. Under loss, 1 of 200, against none.
-  - Once a publication had returned, every copy it counted was in its
-    replica's storage.
+  - Once a publication had returned, the nodes asked held as many
+    copies as it reported stored, or one fewer, never fewer than that;
+    the publisher, not asked, is one of the `k` closest in 356 of the
+    369 rounds with one fewer. Each of the `k` closest running nodes held
+    a copy in 1 945 of 2 000 rounds: in every round without nodes killed
+    or loss, in 397 of 400 with loss alone (`EXPERIMENTS.md`, K1).
 - **Per node.**
   - During the publications no node kept more than 58 requests waiting
     (115 with rounds).
@@ -447,24 +451,29 @@ container limited to 0.5 CPU.
 
 **Settled, 2026-12-10.**
 - **A degraded publication with nodes gone lost a confirmation, not a
-  copy.** A replica that holds nothing checks the network before it
-  stores, and waits up to 2 s for the dead nodes in its table. It sends
-  the publisher a receipt at once, so the publisher's two resends, within
-  the first half second, get only receipts. At about 2.05 s the replica
-  stores the record and answers once, in one datagram. Under 0.5% loss
-  that answer is sometimes lost: the publisher has no resend left, its
-  STORE times out 2.5 s after it was sent, and it counts the replica as
-  not reached.
+  copy, in 16 of 17.** A replica that holds nothing checks the network
+  before it stores, and waits up to 2 s for the dead nodes in its table.
+  It sends the publisher a receipt at once, so the publisher's two
+  resends, within the first half second, get only receipts. At about
+  2.05 s the replica stores the record and answers once, in one datagram.
+  Under 0.5% loss that answer is sometimes lost: the publisher has no
+  resend left, its STORE times out 2.5 s after it was sent, and it counts
+  the replica as not reached.
   - All 17 degraded publications without rounds ended 2.53 to 2.59 s
     after they started, or 5.0 s when their lookup had also waited for a
     dead node: one timeout of a STORE after the lookup.
-  - In 14 of them the nodes that held the record were as many as the
-    replicas due, not as many as had confirmed. In the other 3 the data
-    cannot tell, since the publisher may have been one of the replicas,
-    and its own copy is not counted.
-  - With rounds, 14 of 18 were the same. The other 4 missed three to
-    five replicas, after a lookup cut short at 10 s; without rounds no
-    lookup was cut short.
+  - In 16 of them the nodes that held the record were as many as the
+    replicas expected, not as many as had confirmed. In 15 each of the
+    `k` closest running nodes held it, in 2 counting the publisher's own
+    copy, which was not asked; in the other the publisher had taken the
+    21st closest in place of one of them.
+  - In the 17th, at 5.0 s with containers limited to 0.5 CPU, one of the
+    25 closest held no copy right after the publication returned. Whether
+    it never had the record or wrote it late, the data cannot tell.
+  - With rounds, in 14 of 18 the nodes that held the record were as
+    many as the replicas expected. The other 4 missed three to five
+    replicas, after a lookup cut short at 10 s; without rounds no lookup
+    was cut short.
   - Without nodes gone the check takes milliseconds, and a resend finds
     the record stored (`AlreadyStored`). Under loss alone, with no node
     gone, it happened once.
