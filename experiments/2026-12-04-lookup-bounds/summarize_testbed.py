@@ -28,10 +28,10 @@ the networks whose publications it holds, and the others are named first.
    testbed/node.rs does: the rounds where one had no copy, and each
    degraded publication. A look that failed is counted apart: what that
    replica held then is unknown.
-5. The gateway (node-10) reading the 100 DIDs, 16 then 64 at once: found,
-   from a local copy, total time, the reads that asked the network, its
-   FindValue datagrams, the most requests it kept waiting at one time, and
-   its UDP receive-buffer drops (runner.log).
+5. The gateway (node-10) reading the DIDs published, 16 then 64 at once:
+   found, from a local copy, total time, the reads that asked the network,
+   its FindValue datagrams, the most requests it kept waiting at one time,
+   and its UDP receive-buffer drops (runner.log).
 6. The most requests a node kept waiting at one time during the
    publications, and where.
 7. The run: duration of the publications, the host's CPU use then, the
@@ -208,17 +208,28 @@ def reads_section(directory):
 
 
 def copies_section(directory):
+    runs = {network: load(directory, f"{'-'.join(network)}-publish.json") for network in networks(directory)}
+    every_round = [r for publications in runs.values() for r in publications["rounds"]]
+    # measure.py keeps `acknowledged`, and asks node-1, in runs after this campaign's.
+    kept = sum(r.get("acknowledged") is not None for r in every_round)
+    asked = sum(any(s["node"] == "node-1" for s in r["copy_samples"]) for r in every_round)
+    if kept == asked == 0:
+        note = "; in this campaign's data only the first, and node-1 was not asked"
+    elif kept == asked == len(every_round):
+        note = ""
+    else:
+        note = (f"; in this campaign's data {kept} of {len(every_round)} rounds keep them, and "
+                f"node-1 was asked in {asked}")
     print("\n## 4. Copies in storage once the publication has returned\n")
     print("Copies: the nodes that found the record in their own storage, node-1 only where it was "
           "asked. Counted: the replicas the publication reported as having stored the record, and "
-          "those that already held it where the data keeps them (`acknowledged`); in this "
-          "campaign's data only the first, and node-1 was not asked.\n")
+          f"those that already held it where the data keeps them (`acknowledged`){note}.\n")
     print("| condition | config | version | rounds | copies per round, median (min–max) "
           "| rounds with fewer than counted − 1 | counted − 1 | as many as counted | more "
           "| other outcomes |")
     print("|---|---|---|---|---|---|---|---|---|---|")
-    for condition, config, version in networks(directory):
-        rounds = load(directory, f"{condition}-{config}-{version}-publish.json")["rounds"]
+    for (condition, config, version), publications in runs.items():
+        rounds = publications["rounds"]
         per_round, against, other = [], Counter(), Counter()
         for r in rounds:
             outcomes = Counter(s["outcome"] for s in r["copy_samples"])
@@ -245,8 +256,7 @@ def copies_section(directory):
           "| look failed | beyond |")
     print("|---|---|---|---|---|---|---|---|---|---|---|")
     degraded = []
-    for condition, config, version in networks(directory):
-        publications = load(directory, f"{condition}-{config}-{version}-publish.json")
+    for (condition, config, version), publications in runs.items():
         counts = Counter()
         for number, r in enumerate(publications["rounds"], 1):
             due = replicas_due(publications, r)
@@ -291,30 +301,32 @@ def copies_section(directory):
 
 
 def gateway_section(directory, ends):
-    print("\n## 5. The gateway, node-10, reading the 100 DIDs\n")
+    parts = {(network, parallel): load(directory, f"{'-'.join(network)}-gateway{parallel}.json")
+             for network in networks(directory) for parallel in (16, 64)}
+    dids = {len(data["reads"]) for data in parts.values()}
+    print(f"\n## 5. The gateway, node-10, reading "
+          f"{f'the {dids.pop()} DIDs' if len(dids) == 1 else 'the DIDs of each network'}\n")
     print("Reads that asked the network: median / maximum. Waiting: the most requests node-10 kept "
           "waiting at one time. Drops: UDP receive-buffer drops at node-10 (runner.log).\n")
     print("| condition | config | version | at once | found | from a local copy | total | from the network "
           "| FindValue datagrams | waiting | drops |")
     print("|---|---|---|---|---|---|---|---|---|---|---|")
     drop_re = re.compile(r"UDP RcvbufErrors \+(\d+) \(max (\S+) \+(\d+)\)")
-    for condition, config, version in networks(directory):
-        for parallel in (16, 64):
-            name = f"{condition}-{config}-{version}-gateway{parallel}"
-            data = load(directory, f"{name}.json")
-            reads = data["reads"]
-            found = sum(r["outcome"] == "found" for r in reads)
-            local = sum(r["local_copy"] is True for r in reads)
-            remote = ranked([r["ms"] for r in reads if r["outcome"] == "found" and r["local_copy"] is False])
-            sent = data["counters"]["sent"].get("FindValue", {}).get("datagrams", 0)
-            waiting = load(directory, f"{name}-lookups.json")["logs"]["node-10"]["most_waiting"]
-            m = drop_re.search(ends[name][1])
-            if m and int(m[1]) != (int(m[3]) if m[2] == "tb-node-10" else 0):
-                sys.exit(f"{name}: drops at nodes other than node-10: {m[0]}")
-            drops = int(m[3]) if m and m[2] == "tb-node-10" else 0
-            print(f'{row_head(condition, config, version)} {parallel} | {found}/{len(reads)} | {local} '
-                  f'| {ms(data["elapsed_ms"])} | {ms(remote["median"])} / {ms(remote["max"])} '
-                  f'| {sent} | {waiting} | {drops} |')
+    for ((condition, config, version), parallel), data in parts.items():
+        name = f"{condition}-{config}-{version}-gateway{parallel}"
+        reads = data["reads"]
+        found = sum(r["outcome"] == "found" for r in reads)
+        local = sum(r["local_copy"] is True for r in reads)
+        remote = ranked([r["ms"] for r in reads if r["outcome"] == "found" and r["local_copy"] is False])
+        sent = data["counters"]["sent"].get("FindValue", {}).get("datagrams", 0)
+        waiting = load(directory, f"{name}-lookups.json")["logs"]["node-10"]["most_waiting"]
+        m = drop_re.search(ends[name][1])
+        if m and int(m[1]) != (int(m[3]) if m[2] == "tb-node-10" else 0):
+            sys.exit(f"{name}: drops at nodes other than node-10: {m[0]}")
+        drops = int(m[3]) if m and m[2] == "tb-node-10" else 0
+        print(f'{row_head(condition, config, version)} {parallel} | {found}/{len(reads)} | {local} '
+              f'| {ms(data["elapsed_ms"])} | {ms(remote["median"])} / {ms(remote["max"])} '
+              f'| {sent} | {waiting} | {drops} |')
 
 
 def waiting_section(directory):
