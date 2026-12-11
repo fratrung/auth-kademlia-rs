@@ -5,7 +5,9 @@
 
 DIR is the campaign's output, testbed/ next to this script by default; each
 data file may be gzipped (<name>.json.gz, <name>.txt.gz). One row per
-network: condition, configuration, version.
+network: condition, configuration, version. A run of some networks only
+(run_experiments.sh given some conditions, or CONFIGS) is summarized for
+the networks whose publications it holds, and the others are named first.
 
 1. Lookups, by kind, the three parts of a network together (the
    publications with the reads after each, then the gateway's 16 and 64
@@ -88,11 +90,20 @@ def triple(r, fmt):
     return "–" if r is None else f'{fmt(r["median"])} / {fmt(r["p99"])} / {fmt(r["max"])}'
 
 
-def networks():
+def every_network():
     for condition in CONDITIONS:
         for config in CONFIGS:
             for version in VERSIONS:
                 yield condition, config, version
+
+
+def networks(directory):
+    """The networks of the run in `directory`: those whose publications it
+    holds, in the campaign's order."""
+    for condition, config, version in every_network():
+        name = f"{condition}-{config}-{version}-publish.json"
+        if (directory / name).exists() or (directory / f"{name}.gz").exists():
+            yield condition, config, version
 
 
 def row_head(condition, config, version):
@@ -146,7 +157,7 @@ def lookups_section(directory):
         print(f"\n### {kind}\n")
         print("| condition | config | version | lookups | cut short | requests | duration | ends |")
         print("|---|---|---|---|---|---|---|---|")
-        for condition, config, version in networks():
+        for condition, config, version in networks(directory):
             entries = []
             for part in PARTS:
                 logs = load(directory, f"{condition}-{config}-{version}-{part}-lookups.json")["logs"]
@@ -168,7 +179,7 @@ def publications_section(directory):
     print("Duration: median / p99 / maximum. Degraded: stored/expected, times.\n")
     print("| condition | config | version | complete | degraded | replicas of the degraded | duration |")
     print("|---|---|---|---|---|---|---|")
-    for condition, config, version in networks():
+    for condition, config, version in networks(directory):
         rounds = load(directory, f"{condition}-{config}-{version}-publish.json")["rounds"]
         outcomes = Counter(r["outcome"] for r in rounds)
         others = set(outcomes) - {"complete", "degraded"}
@@ -186,7 +197,7 @@ def reads_section(directory):
           "Duration of the reads that asked the network: median / p95 / p99 / maximum.\n")
     print("| condition | config | version | found | from a local copy | from the network | duration |")
     print("|---|---|---|---|---|---|---|")
-    for condition, config, version in networks():
+    for condition, config, version in networks(directory):
         rounds = load(directory, f"{condition}-{config}-{version}-publish.json")["rounds"]
         samples = [s for r in rounds for s in r["read_samples"]]
         found = sum(s["outcome"] == "found" for s in samples)
@@ -206,7 +217,7 @@ def copies_section(directory):
           "| rounds with fewer than counted − 1 | counted − 1 | as many as counted | more "
           "| other outcomes |")
     print("|---|---|---|---|---|---|---|---|---|---|")
-    for condition, config, version in networks():
+    for condition, config, version in networks(directory):
         rounds = load(directory, f"{condition}-{config}-{version}-publish.json")["rounds"]
         per_round, against, other = [], Counter(), Counter()
         for r in rounds:
@@ -234,7 +245,7 @@ def copies_section(directory):
           "| look failed | beyond |")
     print("|---|---|---|---|---|---|---|---|---|---|---|")
     degraded = []
-    for condition, config, version in networks():
+    for condition, config, version in networks(directory):
         publications = load(directory, f"{condition}-{config}-{version}-publish.json")
         counts = Counter()
         for number, r in enumerate(publications["rounds"], 1):
@@ -287,7 +298,7 @@ def gateway_section(directory, ends):
           "| FindValue datagrams | waiting | drops |")
     print("|---|---|---|---|---|---|---|---|---|---|---|")
     drop_re = re.compile(r"UDP RcvbufErrors \+(\d+) \(max (\S+) \+(\d+)\)")
-    for condition, config, version in networks():
+    for condition, config, version in networks(directory):
         for parallel in (16, 64):
             name = f"{condition}-{config}-{version}-gateway{parallel}"
             data = load(directory, f"{name}.json")
@@ -310,7 +321,7 @@ def waiting_section(directory):
     print("\n## 6. The most requests waiting at one node during the publications\n")
     print("| condition | config | version | median over nodes | maximum | node |")
     print("|---|---|---|---|---|---|")
-    for condition, config, version in networks():
+    for condition, config, version in networks(directory):
         summary = load(directory, f"{condition}-{config}-{version}-publish-lookups.json")["summary"]
         w = summary["most_waiting"]
         print(f'{row_head(condition, config, version)} {num(w["median"])} | {w["max"]} | {summary["busiest_node"]} |')
@@ -325,7 +336,7 @@ def run_section(directory, starts, ends):
     print("| condition | config | version | publications | host CPU | throttled | errors | panics | cut short |")
     print("|---|---|---|---|---|---|---|---|---|")
     cpu_re = re.compile(r"host CPU (\d+)%")
-    for condition, config, version in networks():
+    for condition, config, version in networks(directory):
         p = f"{condition}-{config}-{version}"
         took = (ends[f"{p}-publish"][0] - starts[f"{p}-publish"]).total_seconds()
         cpu = cpu_re.search(ends[f"{p}-publish"][1])[1]
@@ -344,6 +355,12 @@ def run_section(directory, starts, ends):
 
 
 def main(directory):
+    present = list(networks(directory))
+    if not present:
+        sys.exit(f"no publications in {directory}")
+    absent = [network for network in every_network() if network not in present]
+    if absent:
+        print("Networks not in this run: " + ", ".join("-".join(n) for n in absent) + ".\n")
     starts, ends = runner_steps(directory)
     lookups_section(directory)
     publications_section(directory)
