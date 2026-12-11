@@ -746,8 +746,8 @@ any list the issuer signed, an older one included.
   taken before it reads anything: two stores on one directory each
   decided from their own copy of it, both acknowledged a record for one
   key, and only the file written last survived.
-  A renewal of the same bytes only moves the expiry, so the record file is
-  not written again: once a day the expiries that renewals moved later are
+  A renewal of the same bytes only moves the expiry, and never earlier, so
+  the record file is not written again: once a day the expiries that renewals moved later are
   written all in one file, each with the SHA-256 of the record it renews, so
   that it never extends a record written after it. A node that stops writes
   them once it no longer answers STOREs, and one write of that file runs at
@@ -888,7 +888,10 @@ any list the issuer signed, an older one included.
   rotate again; moving to a new tree is not defined yet.
 - **Expiries follow the device's clock.** They are wall clock times, so that
   a record keeps its TTL across a restart: a clock set forward expires
-  records early, one set back keeps them longer.
+  records early, one set back keeps them longer. A renewal never moves an
+  expiry earlier, so a record written while the clock was ahead keeps that
+  later expiry, and one first written while the clock was behind expires
+  early once it is right.
 - **The data directory is trusted.** The hash at the end of each file
   catches what the device damaged, not what a party that can write the
   directory changes: it can recompute the hash. Records read from it are

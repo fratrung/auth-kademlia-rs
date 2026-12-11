@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 471 tests
-cargo test --features counters       # 476: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 480: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 474 tests
+cargo test --features counters       # 479: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 483: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -544,6 +544,15 @@ All RPCs are serialised with `bincode` and framed with a
     the SHA-256 of the record each renews; a record file is written only when
     its record changes. Do not write a record file to renew it. Expiries are
     wall clock times, so a record keeps its TTL across a restart.
+  - A renewal never moves an expiry earlier: it keeps the later of the
+    record's renewal and the clock (`renew`), and an unconfirmed file is
+    written again with that later time. Do not renew at the clock's time: a
+    replica restarted with its clock set back renewed the records its
+    neighbours sent it to that time, and once the clock was right it had
+    lost them and their markers
+    (`a_renewal_with_the_clock_set_back_keeps_the_expiry`). The price is a
+    record written while the clock was ahead, which keeps that expiry
+    (`a_record_written_with_the_clock_ahead_keeps_that_expiry`).
   - Each file ends with the SHA-256 of its other bytes, and `load` skips a
     file that does not match: `decide_locally` and `repair` rely on records
     entering memory verified. Do not load a file without the hash. `load`
@@ -631,7 +640,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 345 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 348 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.

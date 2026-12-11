@@ -326,6 +326,17 @@ application.
   prove that the rename reached the device: a retry was answered
   `AlreadyStored`, and the custody released the record, while a power cut
   could still lose the rename and make the position signable again.
+- A renewal of the same bytes no longer moves a record's expiry earlier: it
+  keeps the later of the record's last renewal and the clock. A replica
+  restarted with its clock set back, as a board without a battery-backed
+  clock before it has the network's time, renewed the records its
+  neighbours sent it again to the clock's time; once the clock was right
+  they had expired with their markers, the replica stopped serving them,
+  pruning removed their files, and a lower position of those DIDs went
+  through the network check instead of being refused. A record whose file
+  was written again because its directory had not been flushed kept the
+  short expiry on disk as well. A record written while the clock was ahead
+  now keeps that later expiry.
 - `MlDsaKeyManager.store_private_key` writes the private key readable by its
   owner only (`0600`), through a new file renamed over the old one: it was
   created with the permissions of the umask, usually readable by every user

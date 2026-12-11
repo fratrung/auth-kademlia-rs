@@ -586,12 +586,19 @@ impl ForgetfulStorage {
         debug_assert!(previous >= released, "storage byte accounting underflow");
     }
 
-    /// A renewal of `slot`, a live record: a fresh expiry, in memory until
-    /// the next flush.
+    /// A renewal of `slot`, a live record, at `now`: a later expiry, in
+    /// memory until the next flush, and never an earlier one. With the clock
+    /// behind the record's renewal, as on a board without a battery-backed
+    /// clock restarted before it has the network's time, the renewal changes
+    /// nothing: taking `now` cut the expiry short, and once the clock was
+    /// right the record and the marker of its position were gone long
+    /// before their time.
     fn renew(&self, slot: &mut Slot, now: u64) {
         if let Slot::Record { renewed_at, .. } = slot {
-            *renewed_at = now;
-            self.renewed.store(true, Ordering::Release);
+            if now > *renewed_at {
+                *renewed_at = now;
+                self.renewed.store(true, Ordering::Release);
+            }
         }
     }
 
@@ -602,6 +609,8 @@ impl ForgetfulStorage {
     /// after a failed one does not prove that the earlier rename reached
     /// the device (PostgreSQL wiki, "Fsync Errors"); confirmed at once, it
     /// counted for its sender as a copy that a power cut could still lose.
+    /// Its file is written with the later of its renewal and `now`, as
+    /// `renew` keeps it.
     fn renew_held(&self, key: &[u8], slot: &mut Slot, now: u64) -> StorageWriteStatus {
         match slot {
             Slot::Record {
@@ -609,18 +618,21 @@ impl ForgetfulStorage {
                 renewed_at,
                 written_at,
                 unconfirmed,
-            } if *unconfirmed => match self.persist_record(key, value, now) {
-                Persisted::Failed => StorageWriteStatus::WriteFailed,
-                persisted => {
-                    (*renewed_at, *written_at) = (now, now);
-                    *unconfirmed = persisted == Persisted::NotFlushed;
-                    if *unconfirmed {
-                        StorageWriteStatus::WriteFailed
-                    } else {
-                        StorageWriteStatus::AlreadyStored
+            } if *unconfirmed => {
+                let at = (*renewed_at).max(now);
+                match self.persist_record(key, value, at) {
+                    Persisted::Failed => StorageWriteStatus::WriteFailed,
+                    persisted => {
+                        (*renewed_at, *written_at) = (at, at);
+                        *unconfirmed = persisted == Persisted::NotFlushed;
+                        if *unconfirmed {
+                            StorageWriteStatus::WriteFailed
+                        } else {
+                            StorageWriteStatus::AlreadyStored
+                        }
                     }
                 }
-            },
+            }
             _ => {
                 self.renew(slot, now);
                 StorageWriteStatus::AlreadyStored
@@ -1298,5 +1310,126 @@ mod tests {
             assert_eq!(restarted.record_or_marker(&owner.key), (None, None));
             assert_eq!(files_in(dir.path()), 0);
         }
+    }
+
+    /// Restarts across the life of 6, renewed last at `T0`: the record until
+    /// `T0 + TTL`, then the marker of its position for one more TTL, then
+    /// nothing.
+    fn assert_lives_as_renewed_at_t0(
+        dir: &TestDir,
+        time: &AtomicU64,
+        clock: &Clock,
+        owner: &TreeOwner,
+        v6: &[u8],
+    ) {
+        for (at, held) in [
+            (T0 + TTL_MS / 2, (Some(v6.to_vec()), None)),
+            (T0 + TTL_MS - 1, (Some(v6.to_vec()), None)),
+            (T0 + TTL_MS, (None, Some(6))),
+            (T0 + 2 * TTL_MS - 1, (None, Some(6))),
+            (T0 + 2 * TTL_MS, (None, None)),
+        ] {
+            time.store(at, Ordering::Relaxed);
+            assert_eq!(reopen(dir, clock).record_or_marker(&owner.key), held);
+        }
+    }
+
+    /// R holds 6, written at `T0`, and restarts with its clock ten TTLs
+    /// behind, as a board without a battery-backed clock does before it has
+    /// the network's time. The same bytes arrive, whichever way they are
+    /// written: R answers that it holds them, and the renewal changes
+    /// nothing, in memory or on disk. Once the clock is right, R serves 6
+    /// and pruning keeps its file; restarted, R holds 6 until its expiry,
+    /// then the marker of its position for one more TTL. Renewed at the
+    /// clock's time, 6 and its marker had expired ten TTLs back, and pruning
+    /// removed the file.
+    #[test]
+    fn a_renewal_with_the_clock_set_back_keeps_the_expiry() {
+        let (time, clock) = clock();
+        let owner = TreeOwner::new(1);
+        let v6 = owner.record(6, Some(b"5"));
+        for way in ["set", "insert_if_absent", "replace_if"] {
+            time.store(T0, Ordering::Relaxed);
+            let dir = TestDir::new();
+            reopen(&dir, &clock).set(owner.key.to_vec(), v6.clone());
+
+            time.store(T0 - 10 * TTL_MS, Ordering::Relaxed);
+            let store = reopen(&dir, &clock);
+            let held = match way {
+                "set" => {
+                    store.set(owner.key.to_vec(), v6.clone()) == StorageWriteStatus::AlreadyStored
+                }
+                "insert_if_absent" => {
+                    store.insert_if_absent(owner.key.to_vec(), v6.clone())
+                        == StorageWriteStatus::AlreadyStored
+                }
+                _ => store.replace_if(&owner.key, &v6, v6.clone()) == ReplaceStatus::Replaced,
+            };
+            assert!(held, "{way}");
+            assert_eq!(store.flush_renewals(), 0, "{way}");
+
+            time.store(T0 + TTL_MS / 2, Ordering::Relaxed);
+            assert_eq!(store.get(&owner.key), Some(v6.clone()), "{way}");
+            assert_eq!(store.prune_expired(), 0, "{way}");
+            drop(store);
+            assert_lives_as_renewed_at_t0(&dir, &time, &clock, &owner, &v6);
+        }
+    }
+
+    /// The file of 6 is renamed into place at `T0` but the directory cannot
+    /// be flushed, and the rename is lost, as a power cut would lose it. The
+    /// same bytes arrive with R's clock ten TTLs behind: R writes the file
+    /// whole again, with the expiry 6 already had, and confirms it.
+    /// Restarted, R holds 6 until that expiry, then the marker of its
+    /// position for one more TTL. Written with the clock's time, the file
+    /// held an expiry ten TTLs back, and a restart found nothing.
+    #[test]
+    fn an_unconfirmed_record_written_again_with_the_clock_set_back_keeps_the_expiry() {
+        let (time, clock) = clock();
+        let owner = TreeOwner::new(1);
+        let v6 = owner.record(6, Some(b"5"));
+        let dir = TestDir::new();
+        let store = reopen(&dir, &clock);
+        if !refuse_directory_flush(dir.path(), true) {
+            eprintln!("skipped: this process opens a directory it may not read");
+            return;
+        }
+        let first = store.set(owner.key.to_vec(), v6.clone());
+        refuse_directory_flush(dir.path(), false);
+        assert_eq!(first, StorageWriteStatus::WriteFailed);
+        std::fs::remove_file(dir.path().join(format!("{}.rec", hex::encode(owner.key)))).unwrap();
+
+        time.store(T0 - 10 * TTL_MS, Ordering::Relaxed);
+        assert_eq!(
+            store.insert_if_absent(owner.key.to_vec(), v6.clone()),
+            StorageWriteStatus::AlreadyStored
+        );
+        drop(store);
+        assert_lives_as_renewed_at_t0(&dir, &time, &clock, &owner, &v6);
+    }
+
+    /// The price of a renewal that never shortens an expiry: R writes 6 with
+    /// its clock ten TTLs ahead, then renews it once the clock is right. R
+    /// cannot tell which of the two times was wrong and keeps the later
+    /// expiry: 6 outlives its due expiry by ten TTLs, rather than R losing a
+    /// record, and the marker of its position, early.
+    #[test]
+    fn a_record_written_with_the_clock_ahead_keeps_that_expiry() {
+        let (time, clock) = clock();
+        let owner = TreeOwner::new(1);
+        let v6 = owner.record(6, Some(b"5"));
+        let store = ForgetfulStorage::in_memory(TTL, DEFAULT_MAX_STORAGE_BYTES, clock);
+        time.store(T0 + 10 * TTL_MS, Ordering::Relaxed);
+        store.set(owner.key.to_vec(), v6.clone());
+
+        time.store(T0, Ordering::Relaxed);
+        assert_eq!(
+            store.insert_if_absent(owner.key.to_vec(), v6.clone()),
+            StorageWriteStatus::AlreadyStored
+        );
+        time.store(T0 + 11 * TTL_MS - 1, Ordering::Relaxed);
+        assert_eq!(store.get(&owner.key), Some(v6));
+        time.store(T0 + 11 * TTL_MS, Ordering::Relaxed);
+        assert_eq!(store.record_or_marker(&owner.key), (None, Some(6)));
     }
 }
