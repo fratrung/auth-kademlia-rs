@@ -435,9 +435,10 @@ container limited to 0.5 CPU.
   - Once a publication had returned, the nodes asked held as many
     copies as it reported stored, or one fewer, never fewer than that;
     the publisher, not asked, is one of the `k` closest in 356 of the
-    369 rounds with one fewer. Each of the `k` closest running nodes held
-    a copy in 1 945 of 2 000 rounds: in every round without nodes killed
-    or loss, in 397 of 400 with loss alone (`EXPERIMENTS.md`, K1).
+    369 rounds with one fewer. Each of the `k` closest running nodes but
+    the publisher, whose storage was not looked at, held a copy in 1 945
+    of 2 000 rounds: in every round without nodes killed or loss, in 397
+    of 400 with loss alone (`EXPERIMENTS.md`, K1).
 - **Per node.**
   - During the publications no node kept more than 58 requests waiting
     (115 with rounds).
