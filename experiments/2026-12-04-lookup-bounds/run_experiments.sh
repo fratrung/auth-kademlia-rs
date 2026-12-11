@@ -22,11 +22,14 @@
 # condition and configuration run one after the other, in alternating
 # order.
 #
-#   experiments/2026-12-04-lookup-bounds/run_experiments.sh [condition...]
+#   OUT=<new folder> \
+#       experiments/2026-12-04-lookup-bounds/run_experiments.sh [condition...]
 #
 # The images IMAGE_BEFORE and IMAGE_NOW must exist (README.md, Images).
-# NODES, CRASHED (the nodes that crash), CONFIGS, ROUNDS, SETTLE, KILL_WAIT
-# and OUT can be set from the environment, for a short trial.
+# OUT must name a folder that does not exist or is empty: the script will
+# not write over another run, such as the campaign's data in testbed/.
+# NODES, CRASHED (the nodes that crash), CONFIGS, ROUNDS, SETTLE and
+# KILL_WAIT can be set from the environment, for a short trial.
 # Each step writes its output to $OUT/<step>.txt and, for a measurement,
 # its data to $OUT/<step>.json. The log gives each step's exit code, host
 # drops, UDP receive-buffer drops on nodes present before and after the
@@ -41,7 +44,10 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 HERE=experiments/2026-12-04-lookup-bounds
-OUT=${OUT:-$HERE/testbed}
+# Each step rewrites its files in OUT and the log grows: in a folder that
+# already holds a run, the two would mix.
+[ -n "${OUT:-}" ] || { echo "OUT is not set: name a new folder for this run" >&2; exit 1; }
+[ -z "$(ls -A "$OUT" 2>/dev/null)" ] || { echo "$OUT is not empty: name a new folder for this run" >&2; exit 1; }
 mkdir -p "$OUT"
 LOG="$OUT/runner.log"
 IMAGE_BEFORE=${IMAGE_BEFORE:-auth-kademlia-testbed:lookups-before-routing}

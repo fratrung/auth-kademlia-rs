@@ -3,7 +3,8 @@
 # every step but the gateway's reads, and in those on any node but the
 # gateway. Each case runs one step of the script, a command that does
 # nothing, against counters a stub of node_checks.py hands out; Docker is
-# not needed.
+# not needed. Then that the script refuses to start without a folder of its
+# own for the run.
 #
 #   experiments/2026-12-04-lookup-bounds/test_run_experiments.sh
 set -u
@@ -72,5 +73,32 @@ check "a node present only after the step does not count" lan-k20a3-now-publish 
 grep -q "dropped 1 datagrams outside tb-node-10 during lan-k20a3-now-gateway16" "$OUT/runner.log" \
     && echo "ok: the stop names the drops outside the gateway" \
     || { echo "FAILED: the stop does not name the drops outside the gateway"; failures=$((failures + 1)); }
+
+# The script must stop before it writes anything, here in the folder of the
+# cases above. Were it to go on, a docker that always fails stops it before
+# any network starts.
+mkdir "$WORK/bin"
+printf '#!/bin/sh\nexit 1\n' >"$WORK/bin/docker"
+chmod +x "$WORK/bin/docker"
+# refuses <case> <message> <arguments of env>
+refuses() {
+    local case=$1 message=$2 files log
+    shift 2
+    files=$(ls -A "$OUT")
+    log=$(cat "$OUT/runner.log")
+    if env "$@" PATH="$WORK/bin:$PATH" bash "$SCRIPT" >"$WORK/refused.txt" 2>&1; then
+        echo "FAILED: $case: the script went on"
+    elif ! grep -qF "$message" "$WORK/refused.txt"; then
+        echo "FAILED: $case: the script stopped without saying: $message"
+    elif [ "$(ls -A "$OUT")" != "$files" ] || [ "$(cat "$OUT/runner.log")" != "$log" ]; then
+        echo "FAILED: $case: the script wrote in $OUT"
+    else
+        echo "ok: $case"
+        return
+    fi
+    failures=$((failures + 1))
+}
+refuses "a run without a folder" "OUT is not set" -u OUT
+refuses "a run in a folder that holds another run" "$OUT is not empty" OUT="$OUT"
 
 [ "$failures" -eq 0 ] && echo "all cases passed" || { echo "$failures failed"; exit 1; }

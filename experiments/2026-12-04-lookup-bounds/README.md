@@ -247,15 +247,16 @@ testbed/testbed.py build --tag auth-kademlia-testbed:lookups-now-routing --conte
 ```
 
 **The campaign**, about 1 hour, with the host limits of `testbed/README.md`
-set:
+set. `OUT` names a new folder: the script refuses one that is not empty,
+so it cannot write over `testbed/`.
 
 ```bash
-OUT=<output dir> experiments/2026-12-04-lookup-bounds/run_experiments.sh   # or some of: lan wan loss crash cpu
-python3 experiments/2026-12-04-lookup-bounds/summarize_testbed.py <output dir>
+OUT=<new folder> experiments/2026-12-04-lookup-bounds/run_experiments.sh   # or some of: lan wan loss crash cpu
+python3 experiments/2026-12-04-lookup-bounds/summarize_testbed.py <new folder>
 ```
 
-When the script stops on UDP receive-buffer drops can be checked without
-Docker:
+When the script stops on UDP receive-buffer drops, and that it refuses a
+run without a folder of its own, can be checked without Docker:
 
 ```bash
 experiments/2026-12-04-lookup-bounds/test_run_experiments.sh

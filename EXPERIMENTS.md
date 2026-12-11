@@ -1386,11 +1386,11 @@ The comparisons of 2026-11-11 are reproduced as their own README files say:
 `experiments/2026-11-11-adr0005/` and `experiments/2026-11-11-owner-outage/`.
 So is K1: `experiments/2026-12-04-lookup-bounds/README.md` builds its
 two images, runs the simulation and the campaign (about 1 hour), and
-makes the tables:
+makes the tables. The campaign refuses a folder that is not empty:
 
 ```bash
-OUT=<output dir> experiments/2026-12-04-lookup-bounds/run_experiments.sh
-python3 experiments/2026-12-04-lookup-bounds/summarize_testbed.py <output dir>
+OUT=<new folder> experiments/2026-12-04-lookup-bounds/run_experiments.sh
+python3 experiments/2026-12-04-lookup-bounds/summarize_testbed.py <new folder>
 ```
 
 One step by hand, for example E1 on WAN Europe:
