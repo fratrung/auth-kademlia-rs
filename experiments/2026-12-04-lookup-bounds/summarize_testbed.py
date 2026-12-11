@@ -203,8 +203,9 @@ def reads_section(directory):
         found = sum(s["outcome"] == "found" for s in samples)
         local = sum(s["local_copy"] is True for s in samples)
         remote = ranked([x for r in rounds for x in r["remote_read_ms"]])
-        print(f'{row_head(condition, config, version)} {found}/{len(samples)} | {local} | {remote["n"]} '
-              f'| {ms(remote["median"])} / {ms(remote["p95"])} / {ms(remote["p99"])} / {ms(remote["max"])} |')
+        duration = "–" if remote is None else " / ".join(ms(remote[q]) for q in ("median", "p95", "p99", "max"))
+        print(f'{row_head(condition, config, version)} {found}/{len(samples)} | {local} '
+              f'| {remote["n"] if remote else 0} | {duration} |')
 
 
 def copies_section(directory):
@@ -318,6 +319,7 @@ def gateway_section(directory, ends):
         found = sum(r["outcome"] == "found" for r in reads)
         local = sum(r["local_copy"] is True for r in reads)
         remote = ranked([r["ms"] for r in reads if r["outcome"] == "found" and r["local_copy"] is False])
+        from_network = "–" if remote is None else f'{ms(remote["median"])} / {ms(remote["max"])}'
         sent = data["counters"]["sent"].get("FindValue", {}).get("datagrams", 0)
         waiting = load(directory, f"{name}-lookups.json")["logs"]["node-10"]["most_waiting"]
         m = drop_re.search(ends[name][1])
@@ -325,7 +327,7 @@ def gateway_section(directory, ends):
             sys.exit(f"{name}: drops at nodes other than node-10: {m[0]}")
         drops = int(m[3]) if m and m[2] == "tb-node-10" else 0
         print(f'{row_head(condition, config, version)} {parallel} | {found}/{len(reads)} | {local} '
-              f'| {ms(data["elapsed_ms"])} | {ms(remote["median"])} / {ms(remote["max"])} '
+              f'| {ms(data["elapsed_ms"])} | {from_network} '
               f'| {sent} | {waiting} | {drops} |')
 
 
