@@ -171,9 +171,10 @@ application.
 - A publication sends the record once more to a replica that sent a
   receipt but no answer, and counts its answer. With dead nodes in its
   table, an empty replica's check outlasts the publisher's copies and it
-  answers once, at about 2.05 s. On the testbed, with 27 of 127 nodes
-  killed and 0.5% loss, 16 of 400 publications were `Degraded`, 15 of
-  them because that answer was lost while the replica held the record. A
+  answers once, at about 2.05 s. On the testbed, before this change, with
+  27 of 127 nodes killed and 0.5% loss, 16 of 400 publications were
+  `Degraded`, 15 of them because that answer was lost while the replica
+  held the record; what the change does there is not measured yet. A
   replica that sent nothing is not asked again.
 - An empty replica whose check verifies a higher position but cannot store
   it answers `CapacityExceeded` when it has no room for it, and nothing

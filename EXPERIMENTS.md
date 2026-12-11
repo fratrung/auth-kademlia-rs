@@ -1244,6 +1244,10 @@ publications no node kept more than 27 waiting at `k` = 20, nor more than
     record.
   - Which replicas node-1 chose, and which answered, is not in the data:
     a publication's report gives counts only.
+  - Both images predate `1ccb034`, which sends the record once more to a
+    replica that sent a receipt and no answer. The degraded publications
+    above are what it was made for; what it changes on the testbed is
+    not measured.
   - The `cpu` condition limits containers on a desktop host, and stopped
     them in 0.1% of their CPU periods. A device of the target class was
     not measured.
@@ -1324,7 +1328,9 @@ Measured costs and limits:
   of 400 were `degraded`, each missing one replica (once two). That
   replica held the record in 15 of them: its answer, sent once after an
   empty replica's check of 2 s, was lost. In the other, node-79 held no
-  copy when it was looked at.
+  copy when it was looked at. These runs predate `1ccb034`, which sends
+  the record once more to such a replica; what it changes is not
+  measured yet.
 - **A gateway reading 64 DIDs at once** (K1) overflows its UDP receive
   buffer, in both versions. Every read still found its DID, also where
   the gateway sent no resend; the slowest took 24 ms, and 415 ms with
