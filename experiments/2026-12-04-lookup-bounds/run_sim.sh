@@ -6,18 +6,25 @@
 # copy of the repository at each commit, with the same seed, so both meet
 # the same networks, targets and delays.
 #
-#   experiments/2026-12-04-lookup-bounds/run_sim.sh <work dir> [commit]
+#   OUT=<new folder> \
+#       experiments/2026-12-04-lookup-bounds/run_sim.sh <work dir> [commit]
 #
 # The work directory, outside the repository, holds the copies and their
-# builds (about 2 GB each); the results are written next to this script.
+# builds (about 2 GB each). The results and the log go to OUT, a folder
+# that does not exist or is empty: the script will not write over another
+# run, such as the one kept next to it.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 work=${1:?a work directory outside the repository}
-mkdir -p "$work"
+out=${OUT:-}
+[ -n "$out" ] || { echo "OUT is not set: name a new folder for the results" >&2; exit 1; }
+[ -z "$(ls -A "$out" 2>/dev/null)" ] || { echo "$out is not empty: name a new folder for the results" >&2; exit 1; }
+mkdir -p "$work" "$out"
 work=$(cd "$work" && pwd)
-log=$here/sim-runner.log
+out=$(cd "$out" && pwd)
+log=$out/sim-runner.log
 : > "$log"
 
 BEFORE=554c71b
@@ -56,7 +63,7 @@ run() {
     local commit=$1
     # shellcheck disable=SC2086 # the sizes are separate arguments
     "$work/lookup_sim-$commit" "$commit" "$SEED" "$LOOKUPS" $SIZES \
-        > "$here/sim-$commit.jsonl" 2> "$here/sim-$commit.txt"
+        > "$out/sim-$commit.jsonl" 2> "$out/sim-$commit.txt"
 }
 
 step "build $BEFORE" build "$BEFORE" lookup_sim_rounds

@@ -1382,10 +1382,11 @@ python3 experiments/2026-11-11-owner-outage/reads/digest_reads.py <run>.json
 ```
 
 R1 needs neither Docker nor the host limits; its work directory holds the
-copies of the repository, the builds and the data directories:
+copies of the repository, the builds and the data directories, and `OUT`,
+a new folder, the results:
 
 ```bash
-experiments/2026-11-25-memory-and-writes/run.sh <work dir outside the repository>
+OUT=<new folder> experiments/2026-11-25-memory-and-writes/run.sh <work dir outside the repository>
 ```
 
 The comparisons of 2026-11-11 are reproduced as their own README files say:

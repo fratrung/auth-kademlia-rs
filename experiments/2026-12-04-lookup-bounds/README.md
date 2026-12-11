@@ -29,8 +29,8 @@ images differ only in their lookups.
 memory, in virtual time. Its header says what it measures.
 
 - **Script.** `run_sim.sh <work dir> 565d4f2` builds it from a copy of each
-  commit and runs it. The `before` version is built with
-  `--cfg lookup_sim_rounds`.
+  commit and runs it, writing to a new folder (`OUT`). The `before` version
+  is built with `--cfg lookup_sim_rounds`.
 - **Settings.**
   - Seed 1, 1000 lookups of nodes and 1000 of a value per case.
   - Networks of 100, 300, 1000, 3000 and 10 000 nodes.
@@ -224,13 +224,13 @@ The first trials, of 2026-12-04, are not kept either.
 From the repository root.
 
 **The simulation.** The work directory, outside the repository, takes about
-2 GB per commit:
+2 GB per commit. `OUT` names a new folder: the script refuses one that is
+not empty, so it cannot write over the files of this one.
 
 ```bash
-experiments/2026-12-04-lookup-bounds/run_sim.sh <work dir> 565d4f2
+OUT=<new folder> experiments/2026-12-04-lookup-bounds/run_sim.sh <work dir> 565d4f2
 python3 experiments/2026-12-04-lookup-bounds/summarize_sim.py \
-    experiments/2026-12-04-lookup-bounds/sim-554c71b.jsonl \
-    experiments/2026-12-04-lookup-bounds/sim-565d4f2.jsonl
+    <new folder>/sim-554c71b.jsonl <new folder>/sim-565d4f2.jsonl
 ```
 
 **The images.** Build each from a clean tree, with the shared lockfile:

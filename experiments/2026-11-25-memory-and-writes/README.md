@@ -67,8 +67,9 @@ ext4 on a SATA SSD.
 ## How to reproduce
 
 ```bash
-experiments/2026-11-25-memory-and-writes/run.sh <work dir outside the repository>
+OUT=<new folder> experiments/2026-11-25-memory-and-writes/run.sh <work dir outside the repository>
 ```
 
 It needs about 1 GB in the work directory and ports 17100 to 17129 on
-loopback.
+loopback. `OUT` takes the results and `runner.log`: the script refuses a
+folder that is not empty, so it cannot write over the files of this one.

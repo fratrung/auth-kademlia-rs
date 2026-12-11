@@ -5,20 +5,27 @@
 # from a copy of the repository at each commit, and the nodes run as
 # processes on loopback. One step at a time.
 #
-#   experiments/2026-11-25-memory-and-writes/run.sh <work dir>
+#   OUT=<new folder> \
+#       experiments/2026-11-25-memory-and-writes/run.sh <work dir>
 #
 # The work directory, outside the repository, holds the copies, the builds
-# (about 300 MB each) and the data directories; the results are written next
-# to this script. The data directories must be on the disk to measure: the
-# writes to the device are those of its file system.
+# (about 300 MB each) and the data directories. The data directories must be
+# on the disk to measure: the writes to the device are those of its file
+# system. The results and the log go to OUT, a folder that does not exist or
+# is empty: the script will not write over another run, such as the one kept
+# next to it.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 work=${1:?a work directory outside the repository}
-mkdir -p "$work"
+out=${OUT:-}
+[ -n "$out" ] || { echo "OUT is not set: name a new folder for the results" >&2; exit 1; }
+[ -z "$(ls -A "$out" 2>/dev/null)" ] || { echo "$out is not empty: name a new folder for the results" >&2; exit 1; }
+mkdir -p "$work" "$out"
 work=$(cd "$work" && pwd)
-log=$here/runner.log
+out=$(cd "$out" && pwd)
+log=$out/runner.log
 : > "$log"
 
 BEFORE_CUSTODY=f28c760   # custody files without their SHA-256
@@ -55,21 +62,21 @@ storage() {
     local dir=$work/storage-$commit-$records-$cycles
     rm -rf "$dir"
     "$work/probe_mem-$commit" storage "$dir" "$records" "$cycles" \
-        > "$here/storage-$commit-$records-$cycles.txt"
+        > "$out/storage-$commit-$records-$cycles.txt"
 }
 
 custody() {
     local commit=$1
     local dir=$work/custody-$commit
     rm -rf "$dir"
-    "$work/probe_mem-$commit" custody "$dir" > "$here/custody-$commit.txt"
+    "$work/probe_mem-$commit" custody "$dir" > "$out/custody-$commit.txt"
 }
 
 cluster() {
     local commit=$1 dids=$2
     python3 -I "$here/cluster.py" "$work/probe_node-$commit" "$work/cluster-$commit-$dids" \
         30 20 3 "$dids" 4 17100 > /dev/null
-    cp "$work/cluster-$commit-$dids/results.json" "$here/cluster-$commit-dids$dids.json"
+    cp "$work/cluster-$commit-$dids/results.json" "$out/cluster-$commit-dids$dids.json"
 }
 
 for commit in $BEFORE_CUSTODY $BEFORE $AFTER; do
