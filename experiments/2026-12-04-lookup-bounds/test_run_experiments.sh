@@ -3,8 +3,10 @@
 # every step but the gateway's reads, and in those on any node but the
 # gateway. Each case runs one step of the script, a command that does
 # nothing, against counters a stub of node_checks.py hands out; Docker is
-# not needed. Then that the script refuses to start without a folder of its
-# own for the run.
+# not needed. Then that it stops on a measurement whose data does not reach
+# its folder, that the check of the nodes' logs fails on a log Docker cannot
+# give, and that the script refuses to start without a folder of its own for
+# the run.
 #
 #   experiments/2026-12-04-lookup-bounds/test_run_experiments.sh
 set -u
@@ -14,6 +16,7 @@ trap 'rm -rf "$WORK"' EXIT
 OUT=$WORK/out
 # shellcheck source=run_experiments.sh
 source "$SCRIPT"
+CHECKS=$HERE/node_checks.py
 
 # The stub hands out udp-0.json before the step and udp-1.json after it.
 HERE=$WORK
@@ -40,19 +43,25 @@ print(json.dumps({f"tb-{node}": {"RcvbufErrors": int(n), "InErrors": 0}
 }
 
 failures=0
-# check <case> <step> <expected: goes on|stops> <counters before> <counters after>
-check() {
-    local case=$1 name=$2 expected=$3 got
-    counters $4 >"$HERE/udp-0.json"
-    counters $5 >"$HERE/udp-1.json"
+# verdict <case> <expected: goes on|stops> <command...>
+verdict() {
+    local case=$1 expected=$2 got
+    shift 2
     rm -f "$HERE/calls"
-    if (step "$name" true) >/dev/null 2>&1; then got="goes on"; else got="stops"; fi
+    if ("$@") >/dev/null 2>&1; then got="goes on"; else got="stops"; fi
     if [ "$got" = "$expected" ]; then
         echo "ok: $case"
     else
         echo "FAILED: $case: the run $got, it should have: $expected"
         failures=$((failures + 1))
     fi
+}
+
+# check <case> <step> <expected> <counters before> <counters after>
+check() {
+    counters $4 >"$HERE/udp-0.json"
+    counters $5 >"$HERE/udp-1.json"
+    verdict "$1" "$3" step "$2" true
 }
 
 check "the gateway's own drops in its reads" lan-k20a3-now-gateway64 "goes on" \
@@ -73,6 +82,43 @@ check "a node present only after the step does not count" lan-k20a3-now-publish 
 grep -q "dropped 1 datagrams outside tb-node-10 during lan-k20a3-now-gateway16" "$OUT/runner.log" \
     && echo "ok: the stop names the drops outside the gateway" \
     || { echo "FAILED: the stop does not name the drops outside the gateway"; failures=$((failures + 1)); }
+
+# check_data <case> <expected> <what the measurement prints>: a measurement
+# that exits 0, in a folder that does not hold its data yet.
+check_data() {
+    counters "node-4=0" >"$HERE/udp-0.json"
+    counters "node-4=0" >"$HERE/udp-1.json"
+    rm -f "$OUT/lan-k20a3-now-publish-lookups.json"
+    verdict "$1" "$2" measure lan-k20a3-now-publish-lookups echo "$3"
+}
+echo '{"logs": {}}' >"$WORK/lookups.json"
+check_data "a measurement whose data is copied" "goes on" "  details: $WORK/lookups.json"
+cmp -s "$WORK/lookups.json" "$OUT/lan-k20a3-now-publish-lookups.json" \
+    && echo "ok: the data is in the run's folder" \
+    || { echo "FAILED: the data is not in the run's folder"; failures=$((failures + 1)); }
+check_data "a measurement that names a file that does not exist" stops "  details: $WORK/none.json"
+check_data "a measurement that names no file" stops "lookups on 126 nodes"
+
+# The check of the nodes' logs, against a docker that gives tb-node-4's log
+# and, unless it is $UNREADABLE, tb-node-5's.
+mkdir "$WORK/logs-bin"
+cat >"$WORK/logs-bin/docker" <<'EOF'
+#!/bin/sh
+case "$1 $2" in
+    "ps --format") printf 'tb-node-4\ntb-node-5\n' ;;
+    "ps --all") ;;
+    "logs $UNREADABLE") echo "Error response from daemon: No such container: $2" >&2; exit 1 ;;
+    "logs "*) echo "2026-12-11T10:00:00Z  INFO node started" ;;
+    *) exit 2 ;;
+esac
+EOF
+chmod +x "$WORK/logs-bin/docker"
+verdict "every log read" "goes on" env UNREADABLE= PATH="$WORK/logs-bin:$PATH" python3 -I "$CHECKS" logs
+verdict "a log Docker cannot give" stops env UNREADABLE=tb-node-5 PATH="$WORK/logs-bin:$PATH" python3 -I "$CHECKS" logs
+UNREADABLE=tb-node-5 PATH="$WORK/logs-bin:$PATH" python3 -I "$CHECKS" logs 2>/dev/null \
+    | grep -qF '"tb-node-5": "Error response from daemon: No such container: tb-node-5"' \
+    && echo "ok: the check names the node whose log it could not read" \
+    || { echo "FAILED: the check does not name the node whose log it could not read"; failures=$((failures + 1)); }
 
 # The script must stop before it writes anything, here in the folder of the
 # cases above. Were it to go on, a docker that always fails stops it before

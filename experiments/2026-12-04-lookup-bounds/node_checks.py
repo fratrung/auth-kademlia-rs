@@ -8,8 +8,10 @@
                            RcvbufErrors and InErrors, from /proc/<pid>/net/snmp
                            or, if unreadable, /proc/net/snmp inside the node
   node_checks.py logs      every node's log lines: errors and panics in
-                           full, warnings counted by message; exit 1 if
-                           any node logged an error or a panic
+                           full, warnings counted by message, and the nodes
+                           whose log Docker could not give, with its
+                           message; exit 1 if any node logged an error or a
+                           panic, or its log could not be read
 """
 import json
 import re
@@ -67,9 +69,14 @@ def udp():
 
 
 def logs():
-    report = {"errors": {}, "panics": {}, "warnings": Counter()}
+    report = {"errors": {}, "panics": {}, "warnings": Counter(), "unread": {}}
     for node in running_nodes() + stopped_nodes():
         out = subprocess.run(["docker", "logs", node], capture_output=True, text=True, check=False)
+        if out.returncode:
+            # The log may have stopped partway: what came is still checked.
+            # Docker's message is the last line on stderr.
+            said = out.stderr.strip().splitlines()
+            report["unread"][node] = said[-1] if said else f"docker logs exited with {out.returncode}"
         for line in (out.stdout + out.stderr).splitlines():
             if "panicked" in line:
                 report["panics"].setdefault(node, []).append(line)
@@ -81,7 +88,7 @@ def logs():
                 report["warnings"][re.sub(r"[0-9a-f]{8,}|\d+(\.\d+)*(:\d+)?", "#", message)[:160]] += 1
     report["warnings"] = dict(report["warnings"].most_common())
     print(json.dumps(report, indent=1))
-    return 1 if report["errors"] or report["panics"] else 0
+    return 1 if report["errors"] or report["panics"] or report["unread"] else 0
 
 
 def stopped_nodes():

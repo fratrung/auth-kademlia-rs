@@ -154,7 +154,9 @@ Both trees were built with the same `Cargo.lock`,
 - `<part>-discard.txt`: the take that emptied the lookup logs before the
   part.
 - `logs.txt` (JSON in `.txt`): each node's errors and panics in full, and
-  its warnings counted by message (`node_checks.py logs`).
+  its warnings counted by message (`node_checks.py logs`). In runs after
+  this campaign's, also the nodes whose log Docker could not give, with its
+  message: the run stops there.
 
 `summarize_testbed.py` makes `testbed-summary.md` from `testbed/`. Its
 header says what each table holds.
@@ -255,8 +257,10 @@ OUT=<new folder> experiments/2026-12-04-lookup-bounds/run_experiments.sh   # or 
 python3 experiments/2026-12-04-lookup-bounds/summarize_testbed.py <new folder>
 ```
 
-When the script stops on UDP receive-buffer drops, and that it refuses a
-run without a folder of its own, can be checked without Docker:
+When the script stops on UDP receive-buffer drops or on a measurement
+whose data does not reach its folder, that the check of the nodes' logs
+fails on a log Docker cannot give, and that the script refuses a run
+without a folder of its own, can be checked without Docker:
 
 ```bash
 experiments/2026-12-04-lookup-bounds/test_run_experiments.sh

@@ -35,8 +35,9 @@
 # drops, UDP receive-buffer drops on nodes present before and after the
 # step, the worst affected node, the host's CPU use and load, and the swap.
 # The run stops, leaving the network up, on host or UDP receive-buffer
-# drops, a failed step, a gateway read that does not find its DID, an
-# error or panic in a node's log, or swap growth of more than 1 GiB since
+# drops, a failed step, a measurement that leaves no data in OUT, a
+# gateway read that does not find its DID, an error or panic in a node's
+# log or a log Docker cannot give, or swap growth of more than 1 GiB since
 # the start. In the gateway's reads, the gateway's own UDP receive-buffer
 # drops are logged and do not stop the run: 16 or 64 reads at once can
 # overflow its socket on one machine, the limit of DESIGN.md, section 13,
@@ -126,7 +127,7 @@ stop_run() {
 step() {
     local name=$1
     shift
-    local before after rc details ticks0 ticks1 busy swap
+    local before after rc details copied=1 ticks0 ticks1 busy swap
     local udp_before udp_after udp_delta udp_total=0 udp_node udp_peak udp_others=0 udp_log= allowed=
     # The gateway's reads overflow its own socket: that is what they measure.
     [[ $name =~ -gateway[0-9]+$ ]] && allowed=tb-$GATEWAY
@@ -151,14 +152,22 @@ step() {
     swap=$(swap_used_mib)
     # measure.py names the file of its data last.
     details=$(sed -n 's/^ *details: //p' "$OUT/$name.txt" | tail -n 1)
-    [ -n "$details" ] && [ -f "$details" ] && cp "$details" "$OUT/$name.json"
+    [ -z "$details" ] || cp "$details" "$OUT/$name.json" || copied=0
     echo "=== $(date '+%F %T') $name: exit $rc, host drops $((after - before))$udp_log, host CPU ${busy}%," \
         "load $(cut -d' ' -f1-3 /proc/loadavg), swap ${swap} MiB" | tee -a "$LOG"
     [ "$rc" -eq 0 ] || stop_run "$name exited with $rc"
+    [ "$copied" -eq 1 ] || stop_run "cannot copy $details, the data of $name, to $OUT"
     [ $((after - before)) -eq 0 ] || stop_run "the host dropped $((after - before)) datagrams during $name"
     [ "$udp_others" -eq 0 ] || stop_run "UDP receive buffers dropped $udp_others datagrams${allowed:+ outside $allowed}" \
         "during $name (max $udp_node +$udp_peak)"
     [ $((swap - SWAP_START)) -le 1024 ] || stop_run "the swap grew by $((swap - SWAP_START)) MiB"
+}
+
+# measure <step> <command...>: a step whose data must reach OUT. Once the
+# network is down, the data of a measurement whose file is missing is lost.
+measure() {
+    step "$@"
+    [ -s "$OUT/$1.json" ] || stop_run "$1 left no data in $OUT"
 }
 
 # The host must keep the neighbour table and the backlog of
@@ -196,15 +205,15 @@ network() {
     fi
     step "$p-cgroups-start" python3 -I "$HERE/node_checks.py" cgroups
     step "$p-publish-discard" testbed/measure.py lookups --discard
-    step "$p-publish" testbed/measure.py publish --rounds "$ROUNDS" --watchers 0 --verify-copies --persistent-control
-    step "$p-publish-lookups" testbed/measure.py lookups
+    measure "$p-publish" testbed/measure.py publish --rounds "$ROUNDS" --watchers 0 --verify-copies --persistent-control
+    measure "$p-publish-lookups" testbed/measure.py lookups
     for parallel in 16 64; do
         step "$p-gateway$parallel-discard" testbed/measure.py lookups --discard
-        step "$p-gateway$parallel" testbed/measure.py gateway "$OUT/$p-publish.json" --node "$GATEWAY" \
+        measure "$p-gateway$parallel" testbed/measure.py gateway "$OUT/$p-publish.json" --node "$GATEWAY" \
             --parallel "$parallel" --counters
         missed=$(gateway_missed "$OUT/$p-gateway$parallel.json") || stop_run "cannot read the reads of $p-gateway$parallel"
         [ "$missed" -eq 0 ] || stop_run "$missed reads of the gateway did not find their DID during $p-gateway$parallel"
-        step "$p-gateway$parallel-lookups" testbed/measure.py lookups
+        measure "$p-gateway$parallel-lookups" testbed/measure.py lookups
     done
     step "$p-cgroups-end" python3 -I "$HERE/node_checks.py" cgroups
     step "$p-logs" python3 -I "$HERE/node_checks.py" logs
