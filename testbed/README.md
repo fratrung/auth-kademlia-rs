@@ -395,7 +395,9 @@ nodes. Keep the sample timings when comparing how quickly replicas hold the
 published version. The replicas due, the `k` running nodes closest to the
 DID (each id derived from the node's name, as `testbed/node.rs` does), that
 had no copy are sampled again `--look-again-after` seconds (5) after the
-reply: a copy then was written late, not lost. Each round keeps the
+reply. A copy then, where the first sample found none, was written late,
+not lost; where the first sample failed, what the replica held then is
+unknown, and the summary counts it apart. Each round keeps the
 replicas due, both samples, and the publication's counts: `stored`,
 `already_present` (replicas that already held the record) and their sum,
 `acknowledged`. Which replicas the owner chose, and which answered, is not

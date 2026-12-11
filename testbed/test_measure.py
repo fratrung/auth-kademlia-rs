@@ -107,7 +107,8 @@ class FakeTestbed:
 
     def run(self, out, command, args, prefix):
         """Run `command` of measure.py with `args` on this testbed: the JSON
-        it writes, named `prefix-*.json`."""
+        it writes, named `prefix-*.json`. What it prints is kept in
+        `self.printed`."""
         with (
             mock.patch.object(measure, "load_config", return_value=CONFIG),
             mock.patch.object(measure, "ctl", side_effect=self.ctl),
@@ -119,9 +120,10 @@ class FakeTestbed:
             mock.patch.object(measure, "GENERATED", Path(out)),
             mock.patch.object(measure, "all_counters", return_value={}),
             mock.patch.object(measure, "live_nodes", side_effect=self.live_nodes),
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stdout(io.StringIO()) as printed,
         ):
             command(args)
+        self.printed = printed.getvalue()
         (written,) = Path(out).glob(f"{prefix}-*.json")
         return json.loads(written.read_text())
 
@@ -465,6 +467,40 @@ class LookupMeasurements(unittest.TestCase):
         self.assertEqual(looked[late], 2)
         self.assertTrue(all(looked[node] == 1 for node in running if node != late))
         self.assertEqual((round_["stored"], round_["already_present"], round_["acknowledged"]), (2, 1, 3))
+        self.assertIn("replicas due without a copy right after the reply: 1, in 1 rounds; "
+                      "written late (none then, the copy 0 s after the reply): 1", testbed.printed)
+
+    def test_only_a_replica_due_that_held_none_then_holds_it_wrote_late(self):
+        testbed = FakeTestbed()
+        original_ctl = testbed.ctl
+        running = [f"node-{i}" for i in range(1, CONFIG["nodes"] + 1)]
+        due = measure.closest(running, measure.dht_key(DID), CONFIG["k"])
+        failed, late, replaced = due
+        looked = Counter()
+        held = {"records": [{"record": {"did": DID, "seq": 0, "signing_key": "k0"}}]}
+        other = {"records": [{"record": {"did": DID, "seq": 1, "signing_key": "k0"}}]}
+
+        def ctl(node, *command, check=True):
+            if command[0] == "storage":
+                looked[node] += 1
+                # The three hold it on the second look. On the first, the
+                # look at one fails, one holds none, one another record.
+                if node in due and looked[node] > 1:
+                    return held
+                if node == failed:
+                    return None
+                return other if node == replaced else {"records": []}
+            return original_ctl(node, *command, check=check)
+
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(testbed, "ctl", side_effect=ctl):
+            result = testbed.run(out, measure.cmd_publish, publish_args(verify_copies=True), "publish")
+        (round_,) = result["rounds"]
+        self.assertEqual(sorted(measure.looked_again(round_)),
+                         [("different", "match"), ("empty", "match"), ("error", "match")])
+        self.assertIn("replicas due without a copy right after the reply: 2, in 1 rounds; "
+                      "written late (none then, the copy 0 s after the reply): 1", testbed.printed)
+        self.assertIn("replicas due whose first look failed, what they held then unknown: 1; "
+                      "holding it 0 s after the reply: 1", testbed.printed)
 
 
 class PersistentControl(unittest.TestCase):

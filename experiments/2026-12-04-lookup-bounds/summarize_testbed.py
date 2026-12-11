@@ -24,7 +24,8 @@ network: condition, configuration, version.
    the data keeps them. Then against the replicas due, the `k` running
    nodes closest to the DID, each id derived from the node's name as
    testbed/node.rs does: the rounds where one had no copy, and each
-   degraded publication.
+   degraded publication. A look that failed is counted apart: what that
+   replica held then is unknown.
 5. The gateway (node-10) reading the 100 DIDs, 16 then 64 at once: found,
    from a local copy, total time, the reads that asked the network, its
    FindValue datagrams, the most requests it kept waiting at one time, and
@@ -223,49 +224,57 @@ def copies_section(directory):
     print("\n### The replicas due\n")
     print("The replicas due: the `k` running nodes closest to the DID, each id derived from the node's "
           "name as testbed/node.rs does. node-1 is left out where it was not asked. Without copy: "
-          "the replicas due that did not hold the record right after the publication returned; "
-          "later: those of them holding it when looked at again, where the data has that look. "
-          "Beyond: rounds where a node outside the replicas due held a copy.\n")
+          "the replicas due that held no record of the DID, or another one, right after the "
+          "publication returned; later: those that held none then and held it when looked at "
+          "again, where the data has that look. Look failed: the replicas due whose look right "
+          "after the publication failed, what they held then unknown. Beyond: rounds where a node "
+          "outside the replicas due held a copy.\n")
     print("| condition | config | version | rounds | node-1 due | each held a copy "
           "| rounds with one without, complete / degraded | replicas due without copy | later "
-          "| beyond |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+          "| look failed | beyond |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     degraded = []
     for condition, config, version in networks():
         publications = load(directory, f"{condition}-{config}-{version}-publish.json")
         counts = Counter()
         for number, r in enumerate(publications["rounds"], 1):
             due = replicas_due(publications, r)
-            asked = {s["node"] for s in r["copy_samples"]}
-            held = {s["node"] for s in r["copy_samples"] if s["outcome"] == "match"}
-            missing = [n for n in due if n in asked and n not in held]
+            first = {s["node"]: s["outcome"] for s in r["copy_samples"]}
+            held = {n for n, outcome in first.items() if outcome == "match"}
+            missing = [n for n in due if first.get(n) in ("empty", "different")]
+            failed = [n for n in due if first.get(n) == "error"]
             late = r.get("late_copy_samples")
             counts["owner due"] += "node-1" in due
-            counts["each held"] += not missing
+            counts["each held"] += all(first[n] == "match" for n in due if n in first)
             counts[f"one without, {r['outcome']}"] += bool(missing)
             counts["without"] += len(missing)
-            counts["later"] += sum(s["outcome"] == "match" for s in late or [])
+            counts["later"] += sum(first.get(s["node"]) == "empty" and s["outcome"] == "match"
+                                   for s in late or [])
             counts["late looked"] += late is not None
+            counts["failed"] += len(failed)
             counts["beyond"] += bool(held - set(due))
             if r["outcome"] == "degraded":
                 degraded.append((condition, config, version, number, r, "node-1" in due,
-                                 "node-1" in asked, missing, late))
+                                 "node-1" in first, missing, failed, late))
         later = counts["later"] if counts["late looked"] else "–"
         print(f'{row_head(condition, config, version)} {len(publications["rounds"])} | {counts["owner due"]} '
               f'| {counts["each held"]} '
               f'| {counts["one without, complete"]} / {counts["one without, degraded"]} '
-              f'| {counts["without"]} | {later} | {counts["beyond"]} |')
+              f'| {counts["without"]} | {later} | {counts["failed"]} | {counts["beyond"]} |')
 
     print("\n### Each degraded publication\n")
     print("Replicas due without copy, right after the publication returned, and on the later look "
-          "where the data has it.\n")
+          "where the data has it; those whose look failed then are marked.\n")
     print("| condition | config | version | round | duration | stored / expected | node-1 due "
           "| replicas due without copy |")
     print("|---|---|---|---|---|---|---|---|")
-    for condition, config, version, number, r, owner_due, owner_asked, missing, late in degraded:
+    for condition, config, version, number, r, owner_due, owner_asked, missing, failed, late in degraded:
         owner = ("yes" if owner_due else "no") + ("" if owner_asked else ", not asked")
         later = {s["node"]: s["outcome"] for s in late or []}
-        shown = ", ".join(f'{n} ({later[n]} later)' if n in later else n for n in missing) or "none"
+        shown = ", ".join(
+            [f'{n} ({later[n]} later)' if n in later else n for n in missing]
+            + [f'{n} (look failed' + (f', {later[n]} later)' if n in later else ")") for n in failed]
+        ) or "none"
         print(f'{row_head(condition, config, version)} {number} | {ms(r["publish_ms"])} '
               f'| {r["stored"]} / {r["expected"]} | {owner} | {shown} |')
 

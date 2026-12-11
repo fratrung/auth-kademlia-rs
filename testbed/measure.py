@@ -283,6 +283,13 @@ def sample_copies(pool, nodes, did, expected, returned_at, *, control, targeted)
     return list(pool.map(sample, nodes))
 
 
+def looked_again(entry):
+    """The replicas due a publication's round looked at again, each as what
+    its first look found and what the second found."""
+    first = {s["node"]: s["outcome"] for s in entry.get("copy_samples", [])}
+    return [(first.get(s["node"]), s["outcome"]) for s in entry.get("late_copy_samples") or []]
+
+
 def read_after_publish(control, node, did, returned_at):
     started = time.monotonic()
     reply = control(node, "get", did, check=False)
@@ -296,8 +303,9 @@ def cmd_publish(args):
     With --verify-copies every running node, the owner too, looks in its
     storage as soon as the reply arrives, and the replicas due, the `k`
     running nodes closest to the DID, that had no copy look again
-    --look-again-after seconds after it: a copy then is one the replica
-    wrote late, not one it lost."""
+    --look-again-after seconds after it. A copy then, where the first look
+    found none, is one the replica wrote late, not one it lost; where the
+    first look failed, what the replica held then is unknown."""
     config = load_config()
     check_node(args.owner, config)
     every = [f"node-{i}" for i in range(1, config["nodes"] + 1)]
@@ -411,10 +419,20 @@ def cmd_publish(args):
     if copies:
         print(f"  local copy samples across publications: {dict(Counter(s['outcome'] for s in copies))}")
         print(f"  copy sample finish after publish reply: {summary([s['finished_after_reply_ms'] for s in copies])}")
-        late = [s for r in rounds for s in r.get("late_copy_samples", [])]
-        print(f"  replicas due without a copy right after the reply: {len(late)}, in "
-              f"{sum(bool(r.get('late_copy_samples')) for r in rounds)} rounds; holding it "
-              f"{args.look_again_after:g} s after the reply: {sum(s['outcome'] == 'match' for s in late)}")
+        # Without a copy: no record of the DID, or another one. Written
+        # late: none at the first look, the copy at the second.
+        again = [looked_again(r) for r in rounds]
+        pairs = Counter(pair for looks in again for pair in looks)
+        without = ("empty", "different")
+        print(f"  replicas due without a copy right after the reply: "
+              f"{sum(n for (first, _), n in pairs.items() if first in without)}, in "
+              f"{sum(any(first in without for first, _ in looks) for looks in again)} rounds; "
+              f"written late (none then, the copy {args.look_again_after:g} s after the reply): "
+              f"{pairs['empty', 'match']}")
+        failed = sum(n for (first, _), n in pairs.items() if first == "error")
+        if failed:
+            print(f"  replicas due whose first look failed, what they held then unknown: {failed}; "
+                  f"holding it {args.look_again_after:g} s after the reply: {pairs['error', 'match']}")
     print_counters(rounds)
     print_read_counters(rounds)
     GENERATED.mkdir(exist_ok=True)

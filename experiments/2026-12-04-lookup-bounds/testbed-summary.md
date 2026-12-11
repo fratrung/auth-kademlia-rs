@@ -163,34 +163,34 @@ Copies: the nodes that found the record in their own storage, node-1 only where 
 
 ### The replicas due
 
-The replicas due: the `k` running nodes closest to the DID, each id derived from the node's name as testbed/node.rs does. node-1 is left out where it was not asked. Without copy: the replicas due that did not hold the record right after the publication returned; later: those of them holding it when looked at again, where the data has that look. Beyond: rounds where a node outside the replicas due held a copy.
+The replicas due: the `k` running nodes closest to the DID, each id derived from the node's name as testbed/node.rs does. node-1 is left out where it was not asked. Without copy: the replicas due that held no record of the DID, or another one, right after the publication returned; later: those that held none then and held it when looked at again, where the data has that look. Look failed: the replicas due whose look right after the publication failed, what they held then unknown. Beyond: rounds where a node outside the replicas due held a copy.
 
-| condition | config | version | rounds | node-1 due | each held a copy | rounds with one without, complete / degraded | replicas due without copy | later | beyond |
-|---|---|---|---|---|---|---|---|---|---|
-| lan | k20a3 | before | 100 | 21 | 100 | 0 / 0 | 0 | – | 0 |
-| lan | k20a3 | now | 100 | 21 | 100 | 0 / 0 | 0 | – | 0 |
-| lan | k25a5 | before | 100 | 24 | 100 | 0 / 0 | 0 | – | 0 |
-| lan | k25a5 | now | 100 | 24 | 100 | 0 / 0 | 0 | – | 0 |
-| wan | k20a3 | before | 100 | 16 | 100 | 0 / 0 | 0 | – | 0 |
-| wan | k20a3 | now | 100 | 17 | 100 | 0 / 0 | 0 | – | 0 |
-| wan | k25a5 | before | 100 | 16 | 100 | 0 / 0 | 0 | – | 0 |
-| wan | k25a5 | now | 100 | 18 | 100 | 0 / 0 | 0 | – | 0 |
-| loss | k20a3 | before | 100 | 14 | 100 | 0 / 0 | 0 | – | 0 |
-| loss | k20a3 | now | 100 | 17 | 100 | 0 / 0 | 0 | – | 0 |
-| loss | k25a5 | before | 100 | 21 | 100 | 0 / 0 | 0 | – | 0 |
-| loss | k25a5 | now | 100 | 21 | 97 | 3 / 0 | 3 | – | 3 |
-| crash | k20a3 | before | 100 | 18 | 94 | 5 / 1 | 7 | – | 5 |
-| crash | k20a3 | now | 100 | 16 | 97 | 3 / 0 | 7 | – | 1 |
-| crash | k25a5 | before | 100 | 20 | 94 | 5 / 1 | 14 | – | 3 |
-| crash | k25a5 | now | 100 | 15 | 92 | 8 / 0 | 14 | – | 5 |
-| cpu | k20a3 | before | 100 | 21 | 95 | 4 / 1 | 9 | – | 3 |
-| cpu | k20a3 | now | 100 | 10 | 87 | 12 / 1 | 13 | – | 12 |
-| cpu | k25a5 | before | 100 | 19 | 93 | 5 / 2 | 15 | – | 5 |
-| cpu | k25a5 | now | 100 | 26 | 96 | 3 / 1 | 8 | – | 1 |
+| condition | config | version | rounds | node-1 due | each held a copy | rounds with one without, complete / degraded | replicas due without copy | later | look failed | beyond |
+|---|---|---|---|---|---|---|---|---|---|---|
+| lan | k20a3 | before | 100 | 21 | 100 | 0 / 0 | 0 | – | 0 | 0 |
+| lan | k20a3 | now | 100 | 21 | 100 | 0 / 0 | 0 | – | 0 | 0 |
+| lan | k25a5 | before | 100 | 24 | 100 | 0 / 0 | 0 | – | 0 | 0 |
+| lan | k25a5 | now | 100 | 24 | 100 | 0 / 0 | 0 | – | 0 | 0 |
+| wan | k20a3 | before | 100 | 16 | 100 | 0 / 0 | 0 | – | 0 | 0 |
+| wan | k20a3 | now | 100 | 17 | 100 | 0 / 0 | 0 | – | 0 | 0 |
+| wan | k25a5 | before | 100 | 16 | 100 | 0 / 0 | 0 | – | 0 | 0 |
+| wan | k25a5 | now | 100 | 18 | 100 | 0 / 0 | 0 | – | 0 | 0 |
+| loss | k20a3 | before | 100 | 14 | 100 | 0 / 0 | 0 | – | 0 | 0 |
+| loss | k20a3 | now | 100 | 17 | 100 | 0 / 0 | 0 | – | 0 | 0 |
+| loss | k25a5 | before | 100 | 21 | 100 | 0 / 0 | 0 | – | 0 | 0 |
+| loss | k25a5 | now | 100 | 21 | 97 | 3 / 0 | 3 | – | 0 | 3 |
+| crash | k20a3 | before | 100 | 18 | 94 | 5 / 1 | 7 | – | 0 | 5 |
+| crash | k20a3 | now | 100 | 16 | 97 | 3 / 0 | 7 | – | 0 | 1 |
+| crash | k25a5 | before | 100 | 20 | 94 | 5 / 1 | 14 | – | 0 | 3 |
+| crash | k25a5 | now | 100 | 15 | 92 | 8 / 0 | 14 | – | 0 | 5 |
+| cpu | k20a3 | before | 100 | 21 | 95 | 4 / 1 | 9 | – | 0 | 3 |
+| cpu | k20a3 | now | 100 | 10 | 87 | 12 / 1 | 13 | – | 0 | 12 |
+| cpu | k25a5 | before | 100 | 19 | 93 | 5 / 2 | 15 | – | 0 | 5 |
+| cpu | k25a5 | now | 100 | 26 | 96 | 3 / 1 | 8 | – | 0 | 1 |
 
 ### Each degraded publication
 
-Replicas due without copy, right after the publication returned, and on the later look where the data has it.
+Replicas due without copy, right after the publication returned, and on the later look where the data has it; those whose look failed then are marked.
 
 | condition | config | version | round | duration | stored / expected | node-1 due | replicas due without copy |
 |---|---|---|---|---|---|---|---|
