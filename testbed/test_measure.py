@@ -14,6 +14,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -30,7 +31,7 @@ DID = "did:iiot:" + base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("
 def publish_args(**changes):
     args = {"owner": "node-1", "rounds": 1, "watchers": 0, "watch_ms": 10,
             "lead": 0, "counters": False, "settle": 0, "verify_copies": False,
-            "persistent_control": False}
+            "persistent_control": False, "look_again_after": 0}
     return argparse.Namespace(**(args | changes))
 
 
@@ -87,7 +88,7 @@ class FakeTestbed:
             return {"did": DID}
         answers = {
             "publish": {"record": {"did": DID, "seq": 0, "signing_key": "k0"},
-                        "outcome": "complete", "stored": 3,
+                        "outcome": "complete", "stored": 2, "already_present": 1,
                         "stale": 0, "unavailable": 0, "ms": 1.0, "started_unix_ms": 0,
                         "expected_replicas": 3},
             "update": {"to_key": "k1", "outcome": self.rotation, "ms": 1.0,
@@ -339,11 +340,12 @@ class LookupMeasurements(unittest.TestCase):
         for channel in opened.values():
             channel.close.assert_called_once()
         self.assertEqual([stage for _, stage in stages[:9]], ["info"] * 9)
-        phase = ["new", "publish"] + ["storage"] * 8 + ["get"] * 8
+        phase = ["new", "publish"] + ["storage"] * 9 + ["get"] * 8 + ["storage"] * 3
         self.assertEqual([stage for _, stage in stages[9:]], phase * 2)
         self.assertEqual(result["absent"], ["node-10"])
         for round_ in result["rounds"]:
-            self.assertEqual(len(round_["copy_samples"]), 8)
+            self.assertEqual(len(round_["copy_samples"]), 9)
+            self.assertEqual(len(round_["late_copy_samples"]), 3)
             self.assertEqual(round_["reads_found"], 8)
 
     def test_copy_samples_and_read_outcomes_are_independent(self):
@@ -370,15 +372,18 @@ class LookupMeasurements(unittest.TestCase):
             result = testbed.run(out, measure.cmd_publish, publish_args(verify_copies=True), "publish")
         (round_,) = result["rounds"]
         copies = {s["node"]: s for s in round_["copy_samples"]}
-        self.assertNotIn("node-1", copies)
-        self.assertEqual(len(copies), CONFIG["nodes"] - 1)
+        self.assertEqual(copies["node-1"]["outcome"], "empty")
+        self.assertEqual(len(copies), CONFIG["nodes"])
         self.assertEqual([copies[f"node-{i}"]["outcome"] for i in range(2, 6)],
                          ["match", "different", "empty", "error"])
         self.assertTrue(all(0 <= s["started_after_reply_ms"] <= s["finished_after_reply_ms"]
                             for s in copies.values()))
         stages = [name for _, name in calls]
         self.assertLess(stages.index("publish"), stages.index("storage"))
-        self.assertLess(max(i for i, stage in enumerate(stages) if stage == "storage"), stages.index("get"))
+        first_read = stages.index("get")
+        self.assertEqual(stages[:first_read].count("storage"), CONFIG["nodes"])
+        last_read = max(i for i, stage in enumerate(stages) if stage == "get")
+        self.assertTrue(all(stage == "storage" for stage in stages[last_read + 1:]))
         reads = {s["node"]: s for s in round_["read_samples"]}
         self.assertEqual((reads["node-4"]["outcome"], reads["node-4"]["ms"]), ("empty", 2500.0))
         self.assertEqual((reads["node-5"]["outcome"], reads["node-5"]["ms"]), ("error", None))
@@ -432,7 +437,34 @@ class LookupMeasurements(unittest.TestCase):
         self.assertNotIn("node-7", asked)
         (round_,) = result["rounds"]
         self.assertEqual(len(round_["read_samples"]), CONFIG["nodes"] - 3)
-        self.assertEqual(len(round_["copy_samples"]), CONFIG["nodes"] - 3)
+        self.assertEqual(len(round_["copy_samples"]), CONFIG["nodes"] - 2)
+        self.assertFalse({"node-4", "node-7"} & set(round_["replicas_due"]))
+
+    def test_publish_looks_again_only_at_the_replicas_due_without_a_copy(self):
+        testbed = FakeTestbed()
+        original_ctl = testbed.ctl
+        running = [f"node-{i}" for i in range(1, CONFIG["nodes"] + 1)]
+        due = measure.closest(running, measure.dht_key(DID), CONFIG["k"])
+        late, looked = due[0], Counter()
+        held = {"records": [{"record": {"did": DID, "seq": 0, "signing_key": "k0"}}]}
+
+        def ctl(node, *command, check=True):
+            if command[0] == "storage":
+                looked[node] += 1
+                # One replica due writes its copy late; nodes not due hold none.
+                if node in due and (node != late or looked[node] > 1):
+                    return held
+                return {"records": []}
+            return original_ctl(node, *command, check=check)
+
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(testbed, "ctl", side_effect=ctl):
+            result = testbed.run(out, measure.cmd_publish, publish_args(verify_copies=True), "publish")
+        (round_,) = result["rounds"]
+        self.assertEqual(round_["replicas_due"], due)
+        self.assertEqual([(s["node"], s["outcome"]) for s in round_["late_copy_samples"]], [(late, "match")])
+        self.assertEqual(looked[late], 2)
+        self.assertTrue(all(looked[node] == 1 for node in running if node != late))
+        self.assertEqual((round_["stored"], round_["already_present"], round_["acknowledged"]), (2, 1, 3))
 
 
 class PersistentControl(unittest.TestCase):

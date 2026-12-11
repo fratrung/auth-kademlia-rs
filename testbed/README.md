@@ -381,11 +381,19 @@ testbed/measure.py gateway testbed/.generated/publish-lan-TIMESTAMP.json --node 
 
 `publish` leaves out the nodes whose containers are not running, killed or
 stopped, and names them; the owner must be running.
-`--verify-copies` samples the local storage of each other node as soon as the
-driver receives the publish reply. It matches the DID, position and signing
-key fingerprint and records the start and end of each sample relative to that
-reply. The samples form a time window across nodes. Keep the sample timings
-when comparing how quickly replicas hold the published version.
+`--verify-copies` samples the local storage of every running node, the
+owner too, as soon as the driver receives the publish reply. It matches the
+DID, position and signing key fingerprint and records the start and end of
+each sample relative to that reply. The samples form a time window across
+nodes. Keep the sample timings when comparing how quickly replicas hold the
+published version. The replicas due, the `k` running nodes closest to the
+DID (each id derived from the node's name, as `testbed/node.rs` does), that
+had no copy are sampled again `--look-again-after` seconds (5) after the
+reply: a copy then was written late, not lost. Each round keeps the
+replicas due, both samples, and the publication's counts: `stored`,
+`already_present` (replicas that already held the record) and their sum,
+`acknowledged`. Which replicas the owner chose, and which answered, is not
+in the publication's report.
 
 ```
 testbed/measure.py publish --rounds 100 --watchers 0 --verify-copies --persistent-control

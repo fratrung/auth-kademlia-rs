@@ -292,7 +292,12 @@ def read_after_publish(control, node, did, returned_at):
 
 def cmd_publish(args):
     """Each round: the owner creates a new DID; some nodes start reading it in
-    a loop; the owner publishes it; then every other node reads it once."""
+    a loop; the owner publishes it; then every other node reads it once.
+    With --verify-copies every running node, the owner too, looks in its
+    storage as soon as the reply arrives, and the replicas due, the `k`
+    running nodes closest to the DID, that had no copy look again
+    --look-again-after seconds after it: a copy then is one the replica
+    wrote late, not one it lost."""
     config = load_config()
     check_node(args.owner, config)
     every = [f"node-{i}" for i in range(1, config["nodes"] + 1)]
@@ -335,7 +340,7 @@ def cmd_publish(args):
                 expected = published.get("record") or {}
                 if expected.get("did") != did or expected.get("seq") is None or not expected.get("signing_key"):
                     fail("publish did not report the DID, position and signing key needed to sample its copies")
-                copies = sample_copies(pool, others, did, expected, returned_at,
+                copies = sample_copies(pool, nodes, did, expected, returned_at,
                                        control=control, targeted=args.persistent_control)
             after = None
             if args.counters:
@@ -345,6 +350,16 @@ def cmd_publish(args):
             before_reads = all_counters(pool, nodes, control=control) if args.counters and watching else after
             reads = list(pool.map(lambda n: read_after_publish(control, n, did, returned_at), others))
             after_reads = all_counters(pool, nodes, control=control) if args.counters else None
+            due = late = None
+            if copies is not None:
+                due = closest(nodes, dht_key(did), config["k"])
+                held = {s["node"] for s in copies if s["outcome"] == "match"}
+                lacking = [n for n in due if n not in held]
+                late = []
+                if lacking:
+                    time.sleep(max(0, args.look_again_after - (time.monotonic() - returned_at)))
+                    late = sample_copies(pool, lacking, did, expected, returned_at,
+                                         control=control, targeted=args.persistent_control)
 
             started = published["started_unix_ms"]
             delays = [w["found_unix_ms"] - started for w in seen if w.get("found")]
@@ -353,6 +368,9 @@ def cmd_publish(args):
                 "outcome": published["outcome"],
                 "publish_ms": published["ms"],
                 "stored": published["stored"],
+                "already_present": published.get("already_present"),
+                "acknowledged": None if published.get("already_present") is None
+                else published["stored"] + published["already_present"],
                 "expected": published["expected_replicas"],
                 "readable_after_ms": sorted(delays),
                 "watchers_found": len(delays),
@@ -365,6 +383,8 @@ def cmd_publish(args):
             if copies is not None:
                 entry["expected_record"] = expected
                 entry["copy_samples"] = copies
+                entry["replicas_due"] = due
+                entry["late_copy_samples"] = late
             if args.counters:
                 entry["counters"] = counters_delta(before, after)
                 entry["read_counters"] = counters_delta(before_reads, after_reads)
@@ -391,6 +411,10 @@ def cmd_publish(args):
     if copies:
         print(f"  local copy samples across publications: {dict(Counter(s['outcome'] for s in copies))}")
         print(f"  copy sample finish after publish reply: {summary([s['finished_after_reply_ms'] for s in copies])}")
+        late = [s for r in rounds for s in r.get("late_copy_samples", [])]
+        print(f"  replicas due without a copy right after the reply: {len(late)}, in "
+              f"{sum(bool(r.get('late_copy_samples')) for r in rounds)} rounds; holding it "
+              f"{args.look_again_after:g} s after the reply: {sum(s['outcome'] == 'match' for s in late)}")
     print_counters(rounds)
     print_read_counters(rounds)
     GENERATED.mkdir(exist_ok=True)
@@ -1171,7 +1195,9 @@ def main():
     pb.add_argument("--settle", type=float, default=0.3,
                     help="seconds to wait after the publication before reading the counters")
     pb.add_argument("--verify-copies", action="store_true",
-                    help="sample every other node's local storage after the publish reply")
+                    help="sample every running node's local storage after the publish reply")
+    pb.add_argument("--look-again-after", type=float, default=5.0,
+                    help="seconds after the publish reply to look again at the replicas due that had no copy")
     pb.add_argument("--persistent-control", action="store_true",
                     help="reuse one control stream per node for all rounds (image with ctl --stream)")
     pb.set_defaults(func=cmd_publish)
