@@ -252,7 +252,7 @@ impl Server {
     /// Probe failing contacts and, while no contact is responding, retry the
     /// bootstrap seeds. Once a contact answers again, or, with no bootstrap
     /// running, first answers a node that has not looked up its own id or
-    /// not synchronized, look it up, then synchronize once per start. Does
+    /// started its synchronization, look it up and start the pull. Does
     /// no network work while the routing table is healthy.
     pub(super) fn schedule_maintenance(&self) {
         let Some(owner) = &self.protocol else {
@@ -274,7 +274,7 @@ impl Server {
                 if proto.router.read().await.live_contacts() > 0 {
                     seed_delay = MAINTENANCE_TICK;
                     // Once no bootstrap is running, which would end the join
-                    // itself, a node that has not joined or not synchronized
+                    // itself, a node that has not joined or started its pull
                     // joins here: one that started with records and was
                     // contacted before it looked up its own id, such as a
                     // seed with no seeds of its own; one with no seeds,
@@ -283,7 +283,7 @@ impl Server {
                     // own id, then its far buckets, and asks its neighbours
                     // for its records (`finish_join`).
                     let joining = !proto.is_bootstrapping()
-                        && (!proto.has_joined() || !proto.has_synchronized());
+                        && (!proto.has_joined() || !proto.synchronization_started());
                     if isolated || joining {
                         if isolated {
                             log::info!("Reconnected, refreshing the routing table");

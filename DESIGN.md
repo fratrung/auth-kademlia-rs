@@ -710,7 +710,7 @@ any list the issuer signed, an older one included.
   thus takes the rotations and the records published while it was down, and
   one that missed nothing spends the lists only, about 14 KB with DID records
   and `k = 20`. A neighbour that lists a key it does not show refuses
-  nothing, and the key comes with a republication. A neighbour that twice
+  nothing. A second pass or a republication can supply it. A neighbour that twice
   does not show a record it listed is asked for no more records: it says it
   holds none, shows another one at the position listed or below, or one
   that fails its checks, which no honest neighbour does, since positions
@@ -810,12 +810,15 @@ any list the issuer signed, an older one included.
   the 256 places for STOREs and those reads in up to 256 separate tasks,
   leaving receive workers free for other requests and replies. The bounds
   apply separately. An excess request is dropped.
-- A node that starts asks its neighbours for its records once per start
-  (section 11): at most 64 pages from each, waited for 5 s at most, four
-  records fetched at once and at most two from one neighbour, and it stops
-  after 30 s, at its storage
-  budget, or when a write cannot be made durable; what is left comes with a
-  republication. The deadline is a last bound: a neighbour that lists keys
+- One task per `listen` asks the neighbours for records at startup
+  (section 11). Each pass takes at most 64 pages per neighbour in 5 s,
+  fetches four records at once and at most two per neighbour, and ends
+  within 30 s. An incomplete list, a missing fetch, temporary write
+  contention or a deadline makes a pass partial. Only a partial first
+  pass gets one retry, after a random 30–35 s. It uses fresh lists from
+  current healthy contacts and skips records already held. A full store
+  or a write failure stops the pull without retry. A complete pass cannot
+  account for keys omitted from the lists. A neighbour that lists keys
   it never shows costs two fetches at most. A neighbour builds one page at a time, whoever
   asks: a request that comes meanwhile gets no answer, which bounds its scans
   of the storage however many addresses ask. There is no allowance per

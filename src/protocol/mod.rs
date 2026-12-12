@@ -79,7 +79,7 @@ pub struct KademliaProtocol {
     /// Set once this node has started asking its neighbours for the records
     /// it should hold, after a lookup of its own id (`start_synchronization`):
     /// once per `listen`.
-    synchronized: AtomicBool,
+    sync_started: AtomicBool,
     /// Set while this node builds a page of keys for a neighbour that asked
     /// (`rpc_list_keys`): one at a time.
     building_page: AtomicBool,
@@ -159,7 +159,7 @@ impl KademliaProtocol {
             disk_reads: Arc::new(Semaphore::new(256)),
             sig_cache,
             joined,
-            synchronized: AtomicBool::new(false),
+            sync_started: AtomicBool::new(false),
             building_page: AtomicBool::new(false),
             welcome_in_flight: DashMap::new(),
             welcome_permits: Arc::new(Semaphore::new(WELCOME_CONCURRENCY)),
@@ -261,7 +261,7 @@ impl KademliaProtocol {
     /// test can tell a record pushed to it from one it pulled.
     #[cfg(any(test, feature = "testbed"))]
     pub fn skip_synchronization(&self) {
-        self.synchronized.store(true, Ordering::Release);
+        self.sync_started.store(true, Ordering::Release);
     }
 
     /// Testbed only: from now on, answer every `FindHash`, for any key, with

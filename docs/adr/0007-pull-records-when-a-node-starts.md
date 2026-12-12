@@ -148,11 +148,12 @@ a lower position than the one that exists.
    with a republication; uncounted, a neighbour listing about 1,200
    made-up keys and silent on each would hold the fetches until the
    deadline (found reading the code on 2026-11-27). An entry nobody shows
-   refuses nothing, and the key comes back with the next republication. The Status List is listed
+   refuses nothing. The retry or a later republication may supply it.
+   The Status List is listed
    at position 0, as `FindHash` answers it, and written by its own rule:
    signed by the issuer, first writer wins.
-5. **Bounds.** The requester runs one synchronization per start, asks the
-   neighbours of point 2 and no other, takes at most 64 pages from each,
+5. **Bounds per pass.** The requester asks the neighbours of point 2
+   and takes at most 64 pages from each,
    about 1,200 keys, so that a neighbour listing made-up keys page after
    page fills no more of its memory before the deadline (DID records take
    one or two), drops a page longer than one datagram or whose keys do not
@@ -166,8 +167,7 @@ a lower position than the one that exists.
    messages in reassembly), none from a neighbour after two records it
    listed and did not show, verifies on the blocking pool capped at the
    number of cores, and stops at its storage budget and 30 s after it
-   sends its first list request: what it wrote stays, and the rest waits
-   for a republication. With neighbours that answer, an empty node takes
+   sends its first list request. Each pass keeps what it wrote. With neighbours that answer, an empty node takes
    the records of DIDs in about 0.1 s at a round trip of 13.6 ms and 0.6 s
    at 70.4 ms (the testbed's WAN Europe and Trans-Atlantic profiles), and
    in about 1 and 5 s with ten times as many records; a lost request adds
@@ -185,20 +185,38 @@ a lower position than the one that exists.
    is about 1.4 KB for a request of about 50 bytes; a whole record leaves
    only when the requester asks for it by `FindValue`, as today.
 
+6. **One retry after a partial pass (2026-12-12).** One task owns the
+   startup pull for the lifetime of a `listen`. It reports each pass as
+   complete, partial, stopped for lack of space or stopped on a write
+   failure. A pass is partial after a deadline, an unfinished list
+   (including a missing or invalid page or the page limit with more to
+   come), a needed key no source showed, or temporary contention for a key
+   or the writer queue (ADR 0009). A record already held needs no fetch.
+   A full store or a known failure to make a write durable stops new
+   fetches and rules out a retry, even if a deadline follows.
+
+   Only after a partial first pass, the task waits 30 to 35 seconds,
+   chosen at random so nodes restarting together spread their requests.
+   It selects neighbours again from the current healthy contacts under
+   the same rule and asks for fresh lists from the beginning. It stops
+   if there are none. Each pass has its own bounds from point 5. There
+   is no third pass. Stopping the node cancels the wait or the pull.
+   A write already admitted to the disk thread can still finish.
+
 ## Consequences
 
-A node that restarts empty is refilled within seconds instead of at the
-next republication, up to a day, and a node restarted from its data
-directory takes at once the rotations and the records published while it
-was down. The daily republication stays safe for availability, and a node
-with no data directory becomes a full replica again as soon as it has
-looked itself up. With DID records only a node holds about `k` records, so
+A complete pass covers the work visible in the lists. A neighbour can
+omit a key, including one busy during page construction. An omitted key
+alone cannot trigger the retry. A later publication or republication can
+still supply it. The retry keeps no cursors, lists or per-key queue
+between passes. In the worst case the node pays for two bounded passes.
+With DID records only a node holds about `k` records, so
 a synchronization is one page from each of ten neighbours with `k` = 20,
 about 14 KB, plus the records it fetches: about twenty, 140 KB, for an
 empty node, and none for a node that missed nothing. Each record travels
 once, whatever the number of neighbours that list it. An empty node's
 synchronization costs about what one republication of one record costs,
-167 KiB (`EXPERIMENTS.md`, R1), once per start. The join's refreshes add
+167 KiB (`EXPERIMENTS.md`, R1) for one complete pass. The join's refreshes add
 one node lookup per bucket further away than the closest neighbour, a few
 with 127 nodes, once per start, and fill the routing table that the
 synchronization and the welcome replication use, which waited an hour
@@ -344,7 +362,11 @@ tests choose.
 | A neighbour shows a higher position than the one it listed | It is still asked for the other keys it listed |
 | A neighbour lists the keys it holds at a far position under made-up hashes and shows their records | After two it is asked for no more records |
 | A neighbour sends its pages slowly, always saying more follow | The keys the others list are written once the lists' 5 s are over |
-| No neighbour answers | Nothing is written; the records come with a republication |
+| No neighbour answers | The pass is partial. A retry asks only healthy contacts available then |
+| A partial list includes a usable first page | Keep its records and start again from the first page with current neighbours. Fetch only what is still needed |
+| The key is busy on the first pass | A later pass can take the rotation after the pending write finishes |
+| The second pass is partial too, or the node stops during the wait | No further pass runs |
+| The device refuses a write | Report a write failure and schedule no retry |
 | The storage budget is reached | The synchronization stops; nothing held is evicted |
 | A neighbour lists more keys than fit one datagram | The requester gets them all, page after page, each page one datagram |
 | A request reaches a responder while it builds a page for another | No answer; the requester goes on with its other neighbours |

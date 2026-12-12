@@ -49,6 +49,11 @@ async def start(port: int, seeds: list[tuple[str, int]]) -> authkademlia_py.Serv
   less, `listen` raises `RuntimeError`.
 - `listen` once per node: while it listens, another `listen` raises
   `RuntimeError`. To move it to another port, `await node.stop()` first.
+- After joining, the node asks neighbours for missing records in the
+  background. If the first pass is partial it can try once more after
+  30–35 seconds. A full store or a disk write failure stops the pull.
+  Check the log for the outcome of each pass. A complete pass covers
+  the lists the neighbours supplied.
 - `sig_cache=True` keeps the results of signature verifications for an hour;
   it pays off when the same records are read repeatedly.
 - `data_dir="/var/lib/dht"` keeps the records the node holds on disk, so that

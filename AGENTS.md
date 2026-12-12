@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 494 tests
-cargo test --features counters       # 499: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 503: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 502 tests
+cargo test --features counters       # 507: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 511: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 cargo test --lib retry_tests -- --nocapture  # STORE requests, receipts and copies after a fixed lookup
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
@@ -341,8 +341,12 @@ All RPCs are serialised with `bincode` and framed with a
   - A record counts only if it hashes to the entry, has the form for the key
     at that position and its signature verifies; it is written by the rules
     of a replica without the network check (`write_pulled`). The
-    synchronization stops at `SYNC_DEADLINE` (30 s), at the storage budget,
-    or on a write that cannot be made durable. There is no allowance of pages
+    task runs once per `listen`. Each pass has `SYNC_DEADLINE` (30 s).
+    Only a partial first pass gets a second pass after 30–35 s, with
+    current healthy contacts and fresh lists. Missing pages or records
+    and temporary write contention are partial. A full store or a failed
+    write stops the pull without retry. Stop cancels the same task during
+    the delay (`src/protocol/sync/tests/retry.rs`). There is no allowance of pages
     per address: `FindValue` already returns a whole record to any address,
     and source addresses can be forged.
   - A neighbour's synchronization can take a record from the publisher before
@@ -669,7 +673,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 368 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 376 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.

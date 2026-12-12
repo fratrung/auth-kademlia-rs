@@ -13,6 +13,10 @@ const MAX_WRITE_BYTES: usize = 2 * 1024 * 1024;
 /// One deadline across successive writes, below the RPC timeout.
 const WAIT: Duration = Duration::from_secs(1);
 
+/// The key or the queue was temporarily busy. No write was submitted.
+#[derive(Debug)]
+pub(crate) struct Busy;
+
 type Job = Box<dyn FnOnce() + Send>;
 
 pub(super) struct Writer {
@@ -158,21 +162,30 @@ impl Writer {
         store: &Arc<ForgetfulStorage>,
         lease: Lease,
         plan: Write,
-    ) -> StorageWriteStatus {
-        let fail = StorageWriteStatus::WriteFailed;
-        let reserve = plan.extra;
-        let Ok(place) = self.jobs.try_reserve() else {
-            store.release_bytes(reserve);
-            return fail;
+    ) -> Result<StorageWriteStatus, Busy> {
+        let place = match self.jobs.try_reserve() {
+            Ok(place) => place,
+            Err(error) => {
+                store.release_bytes(plan.extra);
+                return match error {
+                    mpsc::error::TrySendError::Full(_) => Err(Busy),
+                    mpsc::error::TrySendError::Closed(_) => Ok(StorageWriteStatus::WriteFailed),
+                };
+            }
         };
         let cost = plan.value.capacity().saturating_add(plan.key.capacity());
-        let Some(bytes) = u32::try_from(cost)
-            .ok()
-            .and_then(|n| self.bytes.clone().try_acquire_many_owned(n).ok())
-        else {
-            store.release_bytes(reserve);
-            return fail;
-        };
+        if cost > MAX_WRITE_BYTES {
+            store.release_bytes(plan.extra);
+            return Ok(StorageWriteStatus::WriteFailed);
+        }
+        let bytes = self
+            .bytes
+            .clone()
+            .try_acquire_many_owned(cost as u32)
+            .map_err(|_| {
+                store.release_bytes(plan.extra);
+                Busy
+            })?;
         let (tx, rx) = oneshot::channel();
         let storage = store.clone();
         place.send(Box::new(move || {
@@ -182,7 +195,7 @@ impl Writer {
             drop(storage);
             let _ = tx.send(result);
         }));
-        rx.await.unwrap_or(fail)
+        Ok(rx.await.unwrap_or(StorageWriteStatus::WriteFailed))
     }
 }
 
@@ -232,17 +245,29 @@ impl ForgetfulStorage {
         key: Vec<u8>,
         value: Vec<u8>,
         condition: Condition<'_>,
-    ) -> StorageWriteStatus {
+    ) -> Result<StorageWriteStatus, Busy> {
         let Some(writer) = &self.writer else {
-            return self.write(key, value, condition);
+            return Ok(self.write(key, value, condition));
         };
         let Ok(Some(lease)) = writer.wait(&key, true).await else {
-            return StorageWriteStatus::WriteFailed;
+            return Err(Busy);
         };
         match self.prepare(key, value, condition) {
             Prepared::Persist(plan) => writer.submit(self, lease, plan).await,
-            Prepared::Finished(status) => status,
+            Prepared::Finished(status) => Ok(status),
         }
+    }
+
+    /// The startup pull can retry temporary contention. Other callers
+    /// withhold confirmation for any write that did not succeed.
+    pub(crate) async fn try_write_if(
+        self: &Arc<Self>,
+        key: &[u8],
+        expected: Option<&[u8]>,
+        value: Vec<u8>,
+    ) -> Result<StorageWriteStatus, Busy> {
+        let condition = expected.map_or(Condition::Absent, Condition::Matches);
+        self.write_async(key.to_vec(), value, condition).await
     }
 
     pub(crate) async fn insert_async(
@@ -250,7 +275,9 @@ impl ForgetfulStorage {
         key: Vec<u8>,
         value: Vec<u8>,
     ) -> StorageWriteStatus {
-        self.write_async(key, value, Condition::Absent).await
+        self.write_async(key, value, Condition::Absent)
+            .await
+            .unwrap_or(StorageWriteStatus::WriteFailed)
     }
 
     pub(crate) async fn set_async(
@@ -258,7 +285,9 @@ impl ForgetfulStorage {
         key: Vec<u8>,
         value: Vec<u8>,
     ) -> StorageWriteStatus {
-        self.write_async(key, value, Condition::Any).await
+        self.write_async(key, value, Condition::Any)
+            .await
+            .unwrap_or(StorageWriteStatus::WriteFailed)
     }
 
     pub(crate) async fn replace_async(
@@ -268,8 +297,9 @@ impl ForgetfulStorage {
         value: Vec<u8>,
     ) -> ReplaceStatus {
         ReplaceStatus::from_write(
-            self.write_async(key.to_vec(), value, Condition::Matches(expected))
-                .await,
+            self.try_write_if(key, Some(expected), value)
+                .await
+                .unwrap_or(StorageWriteStatus::WriteFailed),
         )
     }
 }
@@ -386,6 +416,10 @@ mod tests {
                 assert!(poll!(&mut write).is_pending());
             }
             let rejected = vec![255; ID_LEN];
+            assert!(matches!(
+                store.try_write_if(&rejected, None, vec![1; size]).await,
+                Err(Busy)
+            ));
             assert_eq!(
                 store.insert_async(rejected.clone(), vec![1; size]).await,
                 StorageWriteStatus::WriteFailed

@@ -16,8 +16,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::stream::{self, StreamExt};
+use futures::stream::{FuturesUnordered, StreamExt};
 use primitive_types::U256;
+use rand::Rng;
 use tokio::sync::Semaphore;
 
 use crate::auth_handler::rules::{decide_locally, Held, Local};
@@ -26,7 +27,7 @@ use crate::crawling::{RPCFindResponse, SpiderProtocol};
 use crate::node::Node;
 use crate::protocol::messages::{record_hash, KeyEntry, RpcMessage, RECORD_HASH_LEN};
 use crate::routing::RoutingTable;
-use crate::storage::{ReplaceStatus, StorageWriteStatus};
+use crate::storage::StorageWriteStatus;
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
 use super::welcome::WELCOME_SCAN_CHUNK;
@@ -38,12 +39,11 @@ use super::KademliaProtocol;
 /// messages in reassembly, which the fetches use.
 pub(super) const PAGE_ENTRIES: usize = 19;
 
-/// How long a synchronization lasts at most, from its first list request.
+/// Maximum duration of one pass, from its first list request.
 /// With neighbours that answer, the records of DIDs take well under a
 /// second; a neighbour that lists keys it never shows costs two fetches at
 /// most (`BROKEN_LISTS_LIMIT`), and the lists 5 s (`LIST_DEADLINE`), so this
-/// is a last bound. What was written by then stays, and the rest comes with
-/// a republication.
+/// is a last bound. A partial pass keeps all installed records.
 const SYNC_DEADLINE: Duration = Duration::from_secs(30);
 
 /// Pages asked of one neighbour at most, about 1,200 keys: the records of
@@ -167,41 +167,60 @@ impl KademliaProtocol {
 
     /// Whether this node has started its synchronization since it began
     /// listening.
-    pub(crate) fn has_synchronized(&self) -> bool {
-        self.synchronized.load(Ordering::Acquire)
+    pub(crate) fn synchronization_started(&self) -> bool {
+        self.sync_started.load(Ordering::Acquire)
     }
 
     /// Start, once per `listen`, the synchronization with the neighbours
     /// `to_ask` chooses. Nothing when none of them can be asked: a later
     /// lookup starts it.
     pub(crate) async fn start_synchronization(self: &Arc<Self>, answered: &[Node]) {
-        if self.has_synchronized() {
+        if self.synchronization_started() {
             return;
         }
         let neighbours = self.to_ask(answered).await;
-        if neighbours.is_empty() || self.synchronized.swap(true, Ordering::AcqRel) {
+        if neighbours.is_empty() || self.sync_started.swap(true, Ordering::AcqRel) {
             return;
         }
         let protocol = Arc::clone(self);
         self.spawn_task(async move {
-            log::info!("Synchronizing with {} neighbours", neighbours.len());
-            let progress = Progress::default();
-            let finished =
-                tokio::time::timeout(SYNC_DEADLINE, protocol.synchronize(&neighbours, &progress))
-                    .await
-                    .is_ok();
-            let (listed, taken) = (
-                progress.listed.load(Ordering::Relaxed),
-                progress.taken.load(Ordering::Relaxed),
-            );
-            if finished {
-                log::info!("Synchronized: {listed} keys listed, {taken} records taken");
-            } else {
-                log::warn!(
-                    "Synchronization stopped at its deadline: {listed} keys listed, {taken} records taken; the others come with a republication"
-                );
+            if protocol.pull_once(&neighbours).await != End::Partial {
+                return;
             }
+            // Only this task can start the second pass. Keep no lists,
+            // records or cursors during the delay. Stop cancels the task.
+            drop(neighbours);
+            let delay = Duration::from_millis(rand::thread_rng().gen_range(30_000..=35_000));
+            log::info!("Retrying partial synchronization once in {delay:?}");
+            tokio::time::sleep(delay).await;
+            let neighbours = protocol.to_ask(&[]).await;
+            if neighbours.is_empty() {
+                log::warn!("Synchronization remains partial: no healthy neighbours for the retry");
+                return;
+            }
+            protocol.pull_once(&neighbours).await;
         });
+    }
+
+    async fn pull_once(self: &Arc<Self>, neighbours: &[Node]) -> End {
+        log::info!("Synchronizing with {} neighbours", neighbours.len());
+        let mut progress = Progress::default();
+        if tokio::time::timeout(SYNC_DEADLINE, self.synchronize(neighbours, &mut progress))
+            .await
+            .is_err()
+        {
+            progress.partial();
+            log::warn!("Synchronization reached its deadline");
+        }
+        let Progress { end, listed, taken } = progress;
+        let counts = format!("{listed} keys listed, {taken} records taken");
+        match end {
+            End::Complete => log::info!("Synchronization pass complete: {counts}"),
+            End::Partial => log::warn!("Synchronization partial: {counts}"),
+            End::Full => log::warn!("Synchronization stopped at the storage budget: {counts}"),
+            End::WriteFailed => log::error!("Synchronization stopped on a write failure: {counts}"),
+        }
+        end
     }
 
     /// The neighbours a synchronization asks:
@@ -230,7 +249,7 @@ impl KademliaProtocol {
     /// neighbours first, once every list is over or `LIST_DEADLINE` has
     /// passed. Stops when the storage budget is reached or a write cannot be
     /// made durable.
-    async fn synchronize(self: &Arc<Self>, neighbours: &[Node], progress: &Progress) {
+    async fn synchronize(self: &Arc<Self>, neighbours: &[Node], progress: &mut Progress) {
         let lists_end = tokio::time::Instant::now() + LIST_DEADLINE;
         let lists = futures::future::join_all(
             neighbours
@@ -238,41 +257,46 @@ impl KademliaProtocol {
                 .map(|neighbour| self.list_of(neighbour, lists_end)),
         )
         .await;
-        let wanted = merge(&lists);
-        progress.listed.store(wanted.len(), Ordering::Relaxed);
-        let sources: Vec<Source> = neighbours.iter().map(Source::new).collect();
-        let stopped = AtomicBool::new(false);
-        stream::iter(&wanted)
-            .for_each_concurrent(FETCHES, |wanted| {
-                let (sources, stopped) = (&sources, &stopped);
-                async move {
-                    if stopped.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    match self.take(wanted, sources).await {
-                        Taken::Written => {
-                            progress.taken.fetch_add(1, Ordering::Relaxed);
-                        }
-                        Taken::Full => {
-                            log::warn!("Synchronization stopped: the storage budget is reached");
-                            stopped.store(true, Ordering::Relaxed);
-                        }
-                        Taken::Failed => {
-                            log::error!("Synchronization stopped: a record could not be written");
-                            stopped.store(true, Ordering::Relaxed);
-                        }
-                        Taken::Kept | Taken::NotShown => {}
-                    }
+        let lists: Vec<_> = lists
+            .into_iter()
+            .map(|(entries, complete)| {
+                if !complete {
+                    progress.partial();
                 }
+                entries
             })
-            .await;
+            .collect();
+        let wanted = merge(&lists);
+        drop(lists);
+        progress.listed = wanted.len();
+        let sources: Vec<Source> = neighbours.iter().map(Source::new).collect();
+        let mut pending = wanted.iter();
+        let mut running = FuturesUnordered::new();
+        // Drain admitted fetches after a storage failure. The only await
+        // in this loop polls all the fetches (DESIGN, section 12).
+        loop {
+            if !progress.blocked() {
+                for item in pending.by_ref().take(FETCHES - running.len()) {
+                    running.push(self.take(item, &sources));
+                }
+            }
+            match running.next().await {
+                None => break,
+                Some(Taken::Written) => progress.taken += 1,
+                Some(Taken::Kept) => {}
+                Some(Taken::NotShown | Taken::Busy) => progress.partial(),
+                Some(Taken::Full) if !progress.blocked() => progress.end = End::Full,
+                Some(Taken::Full) => {}
+                Some(Taken::Failed) => progress.end = End::WriteFailed,
+            }
+        }
     }
 
     /// The keys `neighbour` lists for this node, page after page, up to
     /// `MAX_PAGES` or until `end`, the pages received by then. A page longer
     /// than `PAGE_ENTRIES`, or whose keys do not follow the last one received
-    /// in order, ends the list.
-    async fn list_of(&self, neighbour: &Node, end: tokio::time::Instant) -> Vec<KeyEntry> {
+    /// in order, ends the list. Only a final page confirms completion.
+    async fn list_of(&self, neighbour: &Node, end: tokio::time::Instant) -> (Vec<KeyEntry>, bool) {
         let mut listed: Vec<KeyEntry> = Vec::new();
         for _ in 0..MAX_PAGES {
             let after = listed.last().map(|entry| entry.key);
@@ -292,13 +316,15 @@ impl KademliaProtocol {
                 log::warn!("{neighbour} sent a page out of order or too long");
                 break;
             }
-            let last = page.is_empty() || !more;
-            listed.extend(page);
-            if last {
+            if page.is_empty() && more {
                 break;
             }
+            listed.extend(page);
+            if !more {
+                return (listed, true);
+            }
         }
-        listed
+        (listed, false)
     }
 
     /// Fetch and write a record of `wanted`: the highest position listed
@@ -309,10 +335,12 @@ impl KademliaProtocol {
     /// over.
     async fn take(self: &Arc<Self>, wanted: &Wanted, sources: &[Source<'_>]) -> Taken {
         let key = wanted.key;
+        let mut result = Taken::Kept;
         for claim in &wanted.claims {
             if !self.would_take(&key, claim.seq) {
                 continue;
             }
+            result = Taken::NotShown;
             for &index in &claim.listers {
                 let source = &sources[index];
                 let fetched = {
@@ -344,7 +372,7 @@ impl KademliaProtocol {
                 log::debug!("{} {what} of {}", source.node, hex::encode(key));
             }
         }
-        Taken::NotShown
+        result
     }
 
     /// Whether this node would take a record of `key` at `seq`, by what it
@@ -398,41 +426,39 @@ impl KademliaProtocol {
     /// store a record meanwhile: the write is decided once more.
     async fn write_pulled(&self, key: &[u8; ID_LEN], record: Vec<u8>) -> Taken {
         if *key == digest(STATUS_LIST_KEY) {
-            return Taken::of(self.storage.insert_async(key.to_vec(), record).await);
+            return match self.storage.try_write_if(key, None, record).await {
+                Ok(status) => Taken::of(status),
+                Err(_) => Taken::Busy,
+            };
         }
         for _ in 0..2 {
             let Some((held, marker)) = self.storage.current(key).await else {
-                return Taken::Failed;
+                return Taken::Busy;
             };
-            match decide_locally(key, Held::of(held.as_deref(), marker), &record) {
-                Local::AskNetwork(_) => {
-                    match self
-                        .storage
-                        .insert_async(key.to_vec(), record.clone())
-                        .await
-                    {
-                        StorageWriteStatus::Conflict => continue,
-                        status => return Taken::of(status),
-                    }
-                }
+            let expected = match decide_locally(key, Held::of(held.as_deref(), marker), &record) {
+                Local::AskNetwork(_) => None,
                 Local::VerifyAndReplace => {
-                    let Some(held) = held else {
+                    let Some(held) = held.as_deref() else {
                         continue;
                     };
-                    match self.storage.replace_async(key, &held, record.clone()).await {
-                        ReplaceStatus::Replaced => return Taken::Written,
-                        ReplaceStatus::Changed => continue,
-                        ReplaceStatus::CapacityExceeded => return Taken::Full,
-                        ReplaceStatus::WriteFailed => return Taken::Failed,
-                    }
+                    Some(held)
                 }
                 Local::AlreadyStored
                 | Local::Stale { .. }
                 | Local::VerifyConflict(_)
                 | Local::Invalid(_) => return Taken::Kept,
+            };
+            match self
+                .storage
+                .try_write_if(key, expected, record.clone())
+                .await
+            {
+                Ok(StorageWriteStatus::Conflict) => continue,
+                Ok(status) => return Taken::of(status),
+                Err(_) => return Taken::Busy,
             }
         }
-        Taken::Kept
+        Taken::Busy
     }
 }
 
@@ -689,6 +715,8 @@ enum Taken {
     Kept,
     /// No neighbour showed a record it would take.
     NotShown,
+    /// Contention for a key or the bounded write queue.
+    Busy,
     /// The storage budget is reached.
     Full,
     /// The record could not be made durable.
@@ -706,16 +734,40 @@ impl Taken {
     }
 }
 
-/// What a synchronization did so far, read once it ends or its deadline
-/// passes.
+/// A completed pass covers the lists received, never a global snapshot.
+#[derive(Debug, Default, PartialEq, Eq)]
+enum End {
+    #[default]
+    Complete,
+    Partial,
+    Full,
+    WriteFailed,
+}
+
 #[derive(Default)]
 struct Progress {
-    listed: AtomicUsize,
-    taken: AtomicUsize,
+    listed: usize,
+    taken: usize,
+    end: End,
+}
+
+impl Progress {
+    fn blocked(&self) -> bool {
+        matches!(self.end, End::Full | End::WriteFailed)
+    }
+
+    /// A timeout or an unfinished fetch must not hide a storage failure.
+    fn partial(&mut self) {
+        if !self.blocked() {
+            self.end = End::Partial;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    mod retry;
+
     use crate::storage::IStorage;
     use std::collections::HashMap;
     use std::sync::atomic::AtomicUsize;
@@ -762,9 +814,9 @@ mod tests {
     /// `node` asks `neighbours` for its records and takes them, with no
     /// deadline; how many it took.
     async fn synchronize(node: &Arc<KademliaProtocol>, neighbours: &[Node]) -> usize {
-        let progress = Progress::default();
-        node.synchronize(neighbours, &progress).await;
-        progress.taken.load(Ordering::Relaxed)
+        let mut progress = Progress::default();
+        node.synchronize(neighbours, &mut progress).await;
+        progress.taken
     }
 
     fn entry(key: [u8; ID_LEN], seq: u64, record: &[u8]) -> KeyEntry {
@@ -1363,7 +1415,7 @@ mod tests {
         );
         let restarted = node([0x10; ID_LEN], &held).await;
 
-        assert_eq!(synchronize(&restarted, &[neighbour]).await, 0);
+        assert_eq!(restarted.pull_once(&[neighbour]).await, End::Complete);
         assert_eq!(fetches.load(Ordering::Relaxed), 0);
         for (key, record) in &held {
             assert_eq!(restarted.storage.get(key).as_ref(), Some(record));
@@ -1389,8 +1441,8 @@ mod tests {
         .await;
 
         assert_eq!(
-            synchronize(&full, std::slice::from_ref(&a.source_node)).await,
-            0
+            full.pull_once(std::slice::from_ref(&a.source_node)).await,
+            End::Full
         );
         assert_eq!(full.storage.get(&records[0].0), Some(records[0].1.clone()));
         assert_eq!(full.storage.get(&records[1].0), None);
@@ -1401,7 +1453,7 @@ mod tests {
     async fn nothing_is_written_when_no_neighbour_answers() {
         let (_silent, contact) = raw_peer([0x40; ID_LEN]).await;
         let empty = node([0x10; ID_LEN], &[]).await;
-        assert_eq!(synchronize(&empty, &[contact]).await, 0);
+        assert_eq!(empty.pull_once(&[contact]).await, End::Partial);
         assert!(empty.storage.is_empty());
     }
 
@@ -1472,9 +1524,10 @@ mod tests {
         endless_neighbour(socket, PAGE_ENTRIES, Duration::ZERO, Arc::clone(&pages));
         let node = node([0x10; ID_LEN], &[]).await;
 
-        let listed = node
+        let (listed, complete) = node
             .list_of(&liar, tokio::time::Instant::now() + Duration::from_secs(60))
             .await;
+        assert!(!complete);
         assert_eq!(listed.len(), MAX_PAGES * PAGE_ENTRIES);
         assert_eq!(pages.load(Ordering::Relaxed), MAX_PAGES);
     }
@@ -1613,10 +1666,11 @@ mod tests {
         endless_neighbour(socket, PAGE_ENTRIES + 1, Duration::ZERO, Arc::clone(&pages));
         let node = node([0x10; ID_LEN], &[]).await;
 
-        assert!(node
+        let (listed, complete) = node
             .list_of(&liar, tokio::time::Instant::now() + Duration::from_secs(60))
-            .await
-            .is_empty());
+            .await;
+        assert!(!complete);
+        assert!(listed.is_empty());
         assert_eq!(pages.load(Ordering::Relaxed), 1);
     }
 

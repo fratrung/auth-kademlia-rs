@@ -104,7 +104,7 @@ application.
   across the tree of ids and one per IP address, for the keys it should hold
   with the position and SHA-256 of each record (`ListKeys`, one datagram
   per page), and fetches the records it lacks or holds at a lower position,
-  each verified as any replica verifies it, within 30 s; the lists are
+  each verified as any replica verifies it, within 30 s per pass. The lists are
   waited for 5 s at most, so a neighbour slow to send its pages cannot hold
   the fetches back until the deadline. A node restarted
   empty, or from its data directory after missing rotations, holds its
@@ -112,7 +112,11 @@ application.
   one page at a time. A neighbour that twice does not show a record it
   listed (it holds none, shows another that is not a higher position or
   one that fails its checks, or does not answer) is asked for no more
-  records.
+  records during that pass.
+- A partial startup synchronization retries once after 30–35 seconds.
+  The node asks its current healthy contacts for fresh lists. It reports
+  incomplete work separately from a full store or a failed disk write,
+  both of which stop the pull without retry. Stopping cancels the wait.
 - The marker of an expired DID record: its position is remembered for one
   more TTL, also across restarts, so that a replay of a lower position is
   refused even when no node answers the check, and a GET or a repair returns
