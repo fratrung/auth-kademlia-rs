@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 479 tests
-cargo test --features counters       # 484: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 488: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 484 tests
+cargo test --features counters       # 489: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 493: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -259,7 +259,7 @@ All RPCs are serialised with `bincode` and framed with a
   request under the same msg_id is not a copy. Before receipts, at 0.5% loss
   (30 nodes, `k` = 5), the check of empty replicas left 15/40 publications
   degraded, against 7/40 without it.
-- **A receipt and no answer** (`call_store_rpc_noting_receipt`): a
+- **A receipt and no answer** (`store_replicas`, `send_store`): a
   publication sends the record once more, as a new request, to a replica
   that sent a receipt but no answer. With dead nodes in its table an empty
   replica's check outlasts the copies and its one answer comes at about
@@ -653,7 +653,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 353 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 358 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.

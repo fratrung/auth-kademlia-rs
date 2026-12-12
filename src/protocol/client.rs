@@ -15,6 +15,7 @@ use crate::protocol::messages::{Frame, KeyEntry, RpcMessage, StoreStatus, RECORD
 use crate::retransmit::INITIAL_RESEND_AFTER;
 use crate::utils::ID_LEN;
 
+use super::transport::EncodedRequest;
 use super::KademliaProtocol;
 
 #[async_trait]
@@ -118,32 +119,55 @@ impl KademliaProtocol {
         key: [u8; ID_LEN],
         value: Vec<u8>,
     ) -> Option<StoreStatus> {
-        self.call_store_rpc_noting_receipt(peer, key, value).await.0
+        let request = self.store_request(key, value)?;
+        self.send_store(peer, &request).await.0
     }
 
-    /// `call_store_rpc`, and whether `peer` sent a receipt. No answer after
-    /// a receipt is a replica that got the record: its answer was lost, or
-    /// came after the copies ran out, as when its network check waits for
-    /// dead nodes.
-    pub(crate) async fn call_store_rpc_noting_receipt(
+    fn store_request(&self, key: [u8; ID_LEN], value: Vec<u8>) -> Option<EncodedRequest> {
+        EncodedRequest::new(RpcMessage::Store {
+            sender_id: self.source_node.id,
+            key,
+            value,
+        })
+    }
+
+    /// The caller keeps its record for checking refusals. Serialize once and
+    /// borrow the resulting frame across all calls and any publication retry.
+    pub(crate) async fn store_replicas(
+        &self,
+        nodes: &[Node],
+        key: [u8; ID_LEN],
+        value: &[u8],
+        retry_after_receipt: bool,
+    ) -> Vec<Option<StoreStatus>> {
+        if nodes.is_empty() {
+            return vec![];
+        }
+        let Some(request) = self.store_request(key, value.to_vec()) else {
+            return vec![None; nodes.len()];
+        };
+        futures::future::join_all(nodes.iter().map(|node| async {
+            let (status, received) = self.send_store(node, &request).await;
+            if retry_after_receipt && status.is_none() && received {
+                // A publication gives a replica whose final answer was lost
+                // one more chance. A new request gets fresh ids, same bytes.
+                self.send_store(node, &request).await.0
+            } else {
+                status
+            }
+        }))
+        .await
+    }
+
+    async fn send_store(
         &self,
         peer: &Node,
-        key: [u8; ID_LEN],
-        value: Vec<u8>,
+        request: &EncodedRequest,
     ) -> (Option<StoreStatus>, bool) {
         let Some(sock_addr) = peer.socket_addr() else {
             return (None, false);
         };
-        let (answer, received) = self
-            .call_noting_receipt(
-                sock_addr,
-                RpcMessage::Store {
-                    sender_id: self.source_node.id,
-                    key,
-                    value,
-                },
-            )
-            .await;
+        let (answer, received) = self.call_noting_receipt(sock_addr, request).await;
         match answer {
             Some(RpcMessage::StoreResult { status }) => {
                 self.note_alive(peer).await;

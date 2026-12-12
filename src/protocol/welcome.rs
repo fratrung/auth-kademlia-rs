@@ -9,7 +9,6 @@ use futures::stream::{self, StreamExt};
 
 use crate::node::Node;
 use crate::protocol::contacts::RETURNED_AFTER;
-use crate::storage::IStorage;
 use crate::utils::ID_LEN;
 
 use super::KademliaProtocol;
@@ -129,18 +128,16 @@ impl KademliaProtocol {
         log::info!("Discovered or returning node: {}", node);
 
         let self_node = self.source_node.clone();
-        let mut keys_to_replicate: Vec<([u8; ID_LEN], Vec<u8>)> = Vec::new();
-        let mut entries = self.storage.iter_all().into_iter().peekable();
-        while entries.peek().is_some() {
+        // Compact the list in place. No record bytes are needed to choose
+        // a recipient, and later sends may need a newer position.
+        let mut keys = self.storage.replication_keys(0);
+        let mut selected = 0;
+        for start in (0..keys.len()).step_by(WELCOME_SCAN_CHUNK) {
             // One read lock per chunk, so that a node making contact meanwhile
             // does not wait for the whole scan to enter the routing table.
             let router = self.router.read().await;
-            for (key_vec, value) in entries.by_ref().take(WELCOME_SCAN_CHUNK) {
-                if key_vec.len() != ID_LEN {
-                    continue;
-                }
-                let mut key = [0u8; ID_LEN];
-                key.copy_from_slice(&key_vec);
+            for i in start..(start + WELCOME_SCAN_CHUNK).min(keys.len()) {
+                let key = keys[i];
                 let key_node = Node::from_id(key);
 
                 let neighbors = router.find_neighbors(&key_node, Some(node));
@@ -155,17 +152,17 @@ impl KademliaProtocol {
                 };
 
                 if new_node_close && this_closest {
-                    keys_to_replicate.push((key, value));
+                    keys[selected] = key;
+                    selected += 1;
                 }
             }
         }
 
-        stream::iter(keys_to_replicate)
-            .for_each_concurrent(REPLICATION_CONCURRENCY, |(key, value)| {
-                let p = Arc::clone(self);
-                let n = node.clone();
-                async move {
-                    let _ = p.call_store_rpc(&n, key, value).await;
+        keys.truncate(selected);
+        stream::iter(keys)
+            .for_each_concurrent(REPLICATION_CONCURRENCY, |key| async move {
+                if let Some(value) = self.storage.get_if_due(&key, 0) {
+                    self.call_store_rpc(node, key, value).await;
                 }
             })
             .await;
@@ -182,9 +179,83 @@ mod tests {
     use crate::protocol::messages::{rpc_message_name, RpcMessage};
     use crate::protocol::test_support::*;
     use crate::protocol::transport::RPC_TIMEOUT;
-    use crate::storage::ForgetfulStorage;
+    use crate::storage::{ForgetfulStorage, IStorage};
 
     use super::*;
+
+    /// Hold the first four STOREs, then replace, renew and expire the three
+    /// records still waiting. The next free slots must read the current bytes.
+    #[tokio::test]
+    async fn welcome_reads_each_record_when_a_send_slot_opens() {
+        use crate::protocol::StoreStatus;
+        use std::sync::atomic::AtomicU64;
+        let now = Arc::new(AtomicU64::new(0));
+        let clock = Arc::clone(&now);
+        let store = Arc::new(ForgetfulStorage::in_memory(
+            100,
+            usize::MAX,
+            Arc::new(move || clock.load(Ordering::Relaxed)),
+        ));
+        let mut waiting = (1..=7).map(|i| [i; ID_LEN]).collect::<Vec<_>>();
+        for key in &waiting {
+            store.set(key.to_vec(), b"six".to_vec());
+        }
+        let holder = test_protocol_with_storage(
+            Arc::new(TestHandler::new(true, true)),
+            false,
+            Arc::clone(&store),
+        )
+        .await;
+        serve(&holder);
+        let (socket, peer) = raw_peer([9; ID_LEN]).await;
+        let run = holder.replicate_to(&peer);
+        tokio::pin!(run);
+        let mut first = vec![];
+        for _ in 0..REPLICATION_CONCURRENCY {
+            let (frame, from) = tokio::select! {
+                _ = &mut run => panic!("missing STORE"),
+                frame = read_frame(&socket) => frame,
+            };
+            let RpcMessage::Store { key, .. } = frame.message else {
+                panic!("expected STORE")
+            };
+            assert!(waiting.contains(&key));
+            waiting.retain(|other| *other != key);
+            first.push((frame.msg_id, from));
+        }
+        assert_eq!(holder.pending.lock().await.len(), 4);
+        now.store(50_000, Ordering::Relaxed);
+        store.set(waiting[0].to_vec(), b"seven".to_vec());
+        store.set(waiting[1].to_vec(), b"six".to_vec());
+        now.store(100_000, Ordering::Relaxed);
+        let ack = RpcMessage::StoreResult {
+            status: StoreStatus::Stored,
+        };
+        for (id, from) in first {
+            send_raw(&socket, from, id, false, ack.clone()).await;
+        }
+        let mut sent = HashSet::new();
+        loop {
+            tokio::select! {
+                _ = &mut run => break,
+                frame = read_frame(&socket) => {
+                    let (frame, from) = frame;
+                    let RpcMessage::Store { key, value, .. } = frame.message else {
+                        panic!("expected STORE")
+                    };
+                    assert!(sent.insert((key, value)));
+                    send_raw(&socket, from, frame.msg_id, false, ack.clone()).await;
+                }
+            }
+        }
+        assert_eq!(
+            sent,
+            HashSet::from([
+                (waiting[0], b"seven".to_vec()),
+                (waiting[1], b"six".to_vec())
+            ])
+        );
+    }
 
     /// Key of the record used by the welcome tests. This node (`[1; ID_LEN]`)
     /// is at XOR distance 1 from it, closer than any `id_at_distance`.

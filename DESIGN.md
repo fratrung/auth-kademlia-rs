@@ -774,12 +774,15 @@ any list the issuer signed, an older one included.
   first. When the budget was lowered below what the directory holds, a
   live DID record beyond it stays in its file and is held as the marker of
   its position: a lower position is stale, the record is not served, listed
-  nor sent, and its renewal is kept. Its own bytes take it back once they
-  fit, a higher position replaces it, and a restart with a budget that
-  holds it serves it again. Left out of memory with nothing in its place,
-  its key was empty: a lower position that no neighbour contradicted was
-  written over its file, and the record was lost. A budget that cannot hold
-  even the positions does not open.
+  nor sent, and its renewal is kept. While the record is live, the replica
+  can take it back into memory when it receives the same bytes and has room
+  for them, or when it restarts with a sufficient budget. A higher position
+  replaces it. After expiry, accepting the same bytes requires a durable
+  write with a fresh expiry, even if pruning has
+  yet to replace the file with a marker. Previously, leaving a record out
+  of memory left its key empty. A lower position that no neighbour
+  contradicted could overwrite its file. The store refuses to open if the
+  budget cannot hold even the positions.
 
 ## 12. Concurrency and resource bounds
 
@@ -813,6 +816,18 @@ any list the issuer signed, an older one included.
   request.
 - Partial messages hold at most 8 MiB, and the oldest leave when a fragment
   does not fit (section 4).
+- Both the daily pass and replication to a new node queue 32-byte keys.
+  The daily pass skips a lookup if the record is no longer due. After the
+  lookup it checks age and expiry while copying the current record under
+  one storage lock. A new node needs even recently renewed records, so
+  each of its four concurrent sends takes the current live bytes when
+  its turn comes. No storage lock spans network I/O. A rotation after
+  that read can still cross a STORE already in flight.
+- A publication or republication shares one serialized STORE across the
+  replica calls. Each call writes its own message id into the first
+  fragment in a private datagram buffer. A resend uses the same frame
+  and ids to regenerate the same datagrams. A new call after a receipt
+  without an answer gets its own ids.
 - Sending new nodes their records (section 11) scans the whole storage, so one
   scan runs at a time and at most 256 nodes wait for it. The bound is on the
   records, not on the routing table: a node met beyond it is still added. The

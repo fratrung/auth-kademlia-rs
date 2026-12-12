@@ -168,6 +168,13 @@ application.
 
 ### Changed
 
+- A replica queues only 32-byte keys for daily republication and for nodes
+  that join or return. It reads the current record when ready to send.
+  Previously a queued copy could be sent even after a rotation or expiry.
+  The daily pass also skips records renewed while it was looking up peers.
+- A publication or republication serializes one STORE for all replicas.
+  Each send uses one temporary datagram buffer and keeps its own message
+  and fragment ids. The wire format and retry rules are unchanged.
 - A publication sends the record once more to a replica that sent a
   receipt but no answer, and counts its answer. With dead nodes in its
   table, an empty replica's check outlasts the publisher's copies and it
@@ -348,6 +355,11 @@ application.
   time: opening it took the memory of every file, whatever the budget. A
   budget that cannot hold even the positions refuses to open
   (`InvalidInput`, `RuntimeError` from `Server(data_dir=...)` in Python).
+- When a replica accepts the same bytes after a record held on disk has
+  expired, it saves the new expiry before answering `Stored`. Before the
+  next pruning pass it used to answer `AlreadyStored` and keep the new
+  expiry only in memory. A power cut then left the replica without a live
+  copy on restart.
 - `MlDsaKeyManager.store_private_key` writes the private key readable by its
   owner only (`0600`), through a new file renamed over the old one: it was
   created with the permissions of the umask, usually readable by every user

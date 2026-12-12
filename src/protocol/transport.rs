@@ -14,7 +14,10 @@ use std::time::Duration;
 use dashmap::DashMap;
 use tokio::sync::{oneshot, Mutex, Notify};
 
-use crate::fragmentation::{accept_fragment, encode_fragments, parse_fragment, MAX_MESSAGE_SIZE};
+use crate::fragmentation::{
+    accept_fragment, encode_fragment_into, parse_fragment, FRAG_CHUNK_SIZE, FRAG_HEADER_LEN,
+    MAX_MESSAGE_SIZE,
+};
 use crate::node::Node;
 use crate::protocol::messages::{
     carried_record, record_hash, rpc_message_name, ExpectedResponse, Frame, RpcMessage,
@@ -92,6 +95,49 @@ impl Drop for PendingGuard {
     }
 }
 
+/// One serialization for all destinations. Each call has its own pending
+/// id, fragment id and retry state, and borrows these immutable bytes.
+pub(super) struct EncodedRequest {
+    bytes: Vec<u8>,
+    kind: &'static str,
+    expected: ExpectedResponse,
+}
+
+fn serialize_frame(frame: &Frame) -> Option<Vec<u8>> {
+    match bincode::serialize(frame) {
+        Ok(bytes) if bytes.len() <= MAX_MESSAGE_SIZE => Some(bytes),
+        Ok(bytes) => {
+            log::error!(
+                "Refusing to send {} byte message (limit {})",
+                bytes.len(),
+                MAX_MESSAGE_SIZE
+            );
+            None
+        }
+        Err(e) => {
+            log::error!("Serialization error: {}", e);
+            None
+        }
+    }
+}
+
+impl EncodedRequest {
+    pub(super) fn new(message: RpcMessage) -> Option<Self> {
+        let kind = rpc_message_name(&message);
+        let expected = ExpectedResponse::for_request(&message);
+        let bytes = serialize_frame(&Frame {
+            msg_id: 0,
+            is_request: true,
+            message,
+        })?;
+        Some(Self {
+            bytes,
+            kind,
+            expected,
+        })
+    }
+}
+
 impl KademliaProtocol {
     /// A message id for a new request: drawn by `draw` until it is one no
     /// pending request holds.
@@ -117,68 +163,60 @@ impl KademliaProtocol {
         self.next_frag_id.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// Serialize and fragment a frame for `addr`. `None` if it cannot be sent.
-    fn encode_frame(&self, addr: SocketAddr, frame: &Frame) -> Option<Vec<Vec<u8>>> {
-        let bytes = match bincode::serialize(frame) {
-            Ok(b) => b,
-            Err(e) => {
-                log::error!("Serialization error: {}", e);
-                return None;
-            }
-        };
-
-        if bytes.len() > MAX_MESSAGE_SIZE {
-            log::error!(
-                "Refusing to send {} byte message (limit {})",
-                bytes.len(),
-                MAX_MESSAGE_SIZE
-            );
-            return None;
-        }
-
-        let frag_id = self.next_frag_id_val();
-        let datagrams = encode_fragments(frag_id, &bytes);
-
-        if datagrams.len() > 1 {
-            log::debug!(
-                "Sending {} byte frame to {} as {} fragments (frag_id={})",
-                bytes.len(),
-                addr,
-                datagrams.len(),
-                frag_id
-            );
-        }
-        Some(datagrams)
-    }
-
-    /// Send the datagrams of one frame, a message of type `kind`. Returns
-    /// false if any fails to be transmitted.
+    /// Only one datagram per active sender. A retry regenerates the same
+    /// datagrams from the same bytes and ids. Replies already carry their id.
     async fn send_datagrams(
         &self,
         addr: SocketAddr,
         kind: &'static str,
-        datagrams: &[Vec<u8>],
+        bytes: &[u8],
+        frag_id: u32,
+        request_id: Option<u32>,
     ) -> bool {
-        for dg in datagrams {
-            if let Err(e) = self.socket.send_to(dg, addr).await {
+        let total = bytes.len().div_ceil(FRAG_CHUNK_SIZE) as u16;
+        if total > 1 {
+            log::debug!(
+                "Sending {} byte frame to {} as {} fragments (frag_id={})",
+                bytes.len(),
+                addr,
+                total,
+                frag_id
+            );
+        }
+        let mut buf = Vec::with_capacity(FRAG_HEADER_LEN + bytes.len().min(FRAG_CHUNK_SIZE));
+        for (i, chunk) in bytes.chunks(FRAG_CHUNK_SIZE).enumerate() {
+            let payload = encode_fragment_into(&mut buf, frag_id, i as u16, total, chunk);
+            if i == 0 {
+                if let Some(id) = request_id {
+                    // Frame starts with a fixed-width bincode u32. Only this
+                    // sender's scratch buffer changes, never the shared bytes.
+                    if let Err(e) = bincode::serialize_into(payload, &id) {
+                        log::error!("Failed to encode message id: {}", e);
+                        return false;
+                    }
+                }
+            }
+            if let Err(e) = self.socket.send_to(&buf, addr).await {
                 log::warn!("UDP send to {} failed: {}", addr, e);
                 return false;
             }
-            self.counters.sent(kind, dg.len());
+            self.counters.sent(kind, buf.len());
         }
         true
     }
 
-    /// Serialize, fragment, and send a frame to `addr`. Returns false if any
-    /// fragment fails to be transmitted.
     pub(super) async fn send_frame(&self, addr: SocketAddr, frame: &Frame) -> bool {
-        match self.encode_frame(addr, frame) {
-            Some(datagrams) => {
-                self.send_datagrams(addr, rpc_message_name(&frame.message), &datagrams)
-                    .await
-            }
-            None => false,
-        }
+        let Some(bytes) = serialize_frame(frame) else {
+            return false;
+        };
+        self.send_datagrams(
+            addr,
+            rpc_message_name(&frame.message),
+            &bytes,
+            self.next_frag_id_val(),
+            None,
+        )
+        .await
     }
 
     /// Send an RPC request to `addr` and wait for the matching response, for
@@ -193,7 +231,8 @@ impl KademliaProtocol {
     /// at most `RPC_TIMEOUT`, and only asks again for an answer that may have
     /// been lost.
     pub(super) async fn call(&self, addr: SocketAddr, message: RpcMessage) -> Option<RpcMessage> {
-        self.call_noting_receipt(addr, message).await.0
+        let request = EncodedRequest::new(message)?;
+        self.call_noting_receipt(addr, &request).await.0
     }
 
     /// `call`, and whether the peer sent a receipt: then the request reached
@@ -201,11 +240,11 @@ impl KademliaProtocol {
     pub(super) async fn call_noting_receipt(
         &self,
         addr: SocketAddr,
-        message: RpcMessage,
+        request: &EncodedRequest,
     ) -> (Option<RpcMessage>, bool) {
         let (reply, mut answer) = oneshot::channel();
         let received = Arc::new(Notify::new());
-        let expected = ExpectedResponse::for_request(&message);
+        let expected = request.expected;
         // The id is drawn at random, under the lock of the pending requests,
         // so that no two pending requests share one; resends keep it.
         let msg_id = {
@@ -227,22 +266,13 @@ impl KademliaProtocol {
             pending: Arc::clone(&self.pending),
             msg_id,
         };
-        let frame = Frame {
-            msg_id,
-            is_request: true,
-            message,
-        };
-        // The answer to a request carrying a record comes after the record is
-        // handled, so it does not measure the round trip; its receipt does.
-        let answer_measures = carried_record(&frame.message).is_none();
-        let kind = rpc_message_name(&frame.message);
-        let Some(datagrams) = self.encode_frame(addr, &frame) else {
-            return (None, false);
-        };
-
+        let answer_measures = !expected.after_receipt();
+        let frag_id = self.next_frag_id_val();
+        let send =
+            || self.send_datagrams(addr, request.kind, &request.bytes, frag_id, Some(msg_id));
         let first_sent = tokio::time::Instant::now();
         let deadline = first_sent + RPC_TIMEOUT;
-        if !self.send_datagrams(addr, kind, &datagrams).await {
+        if !send().await {
             return (None, false);
         }
         let measured = self.round_trips.is_measured(addr);
@@ -300,7 +330,7 @@ impl KademliaProtocol {
                         MAX_RESENDS
                     );
                     self.counters.resent(measured);
-                    if !self.send_datagrams(addr, kind, &datagrams).await {
+                    if !send().await {
                         return (None, receipts > 0);
                     }
                     wait *= 2;
@@ -480,7 +510,7 @@ mod tests {
 
     use crate::auth_handler::tree::MAX_RECORD_LEN;
     use crate::fragmentation::{
-        FRAGMENT_ALLOWANCE, FRAG_CHUNK_SIZE, MESSAGE_ALLOWANCE, REASSEMBLY_BUDGET,
+        encode_fragments, FRAGMENT_ALLOWANCE, FRAG_CHUNK_SIZE, MESSAGE_ALLOWANCE, REASSEMBLY_BUDGET,
     };
     use crate::protocol::messages::{ExpectedResponse, Frame, RpcMessage, StoreStatus};
     use crate::protocol::test_support::*;
@@ -531,6 +561,75 @@ mod tests {
             KademliaProtocol::fresh_id(&pending, || draws.next().unwrap()),
             3
         );
+    }
+
+    /// Two replicas share the serialization, never their pending ids. Check
+    /// every datagram against ordinary Frame encoding, including a resend.
+    #[tokio::test]
+    async fn a_shared_store_has_independent_ids_and_byte_identical_resends() {
+        let protocol = test_protocol(Arc::new(TestHandler::new(true, true)), false).await;
+        serve(&protocol);
+        let (a, first) = raw_peer([8; ID_LEN]).await;
+        let (b, second) = raw_peer([9; ID_LEN]).await;
+        let nodes = [first, second];
+        let key = [7; ID_LEN];
+        let value: Vec<u8> = (0..5 * FRAG_CHUNK_SIZE).map(|i| i as u8).collect();
+        let check = async {
+            let mut ids = vec![];
+            for peer in [&a, &b] {
+                let mut buf = [0; 1500];
+                let (len, from) = peer.peek_from(&mut buf).await.unwrap();
+                let msg_id = *protocol
+                    .pending
+                    .lock()
+                    .await
+                    .iter()
+                    .find(|(_, call)| call.peer == peer.local_addr().unwrap())
+                    .unwrap()
+                    .0;
+                let frag_id = parse_fragment(&buf[..len]).unwrap().0.frag_id;
+                ids.push((msg_id, frag_id, from));
+            }
+            assert_ne!(ids[0].0, ids[1].0);
+            assert_ne!(ids[0].1, ids[1].1);
+            for (i, peer) in [&a, &b].into_iter().enumerate() {
+                let mut buf = [0; 1500];
+                let (msg_id, frag_id, from) = ids[i];
+                let frame = Frame {
+                    msg_id,
+                    is_request: true,
+                    message: RpcMessage::Store {
+                        sender_id: protocol.source_node.id,
+                        key,
+                        value: value.clone(),
+                    },
+                };
+                let expected = encode_fragments(frag_id, &bincode::serialize(&frame).unwrap());
+                // Leave the second replica unanswered for one resend.
+                for _ in 0..=i {
+                    for datagram in &expected {
+                        let (len, _) = peer.recv_from(&mut buf).await.unwrap();
+                        assert_eq!(&buf[..len], datagram);
+                    }
+                }
+                send_raw(
+                    peer,
+                    from,
+                    msg_id,
+                    false,
+                    RpcMessage::StoreResult {
+                        status: StoreStatus::Stored,
+                    },
+                )
+                .await;
+            }
+        };
+        let (answers, ()) = timeout(RPC_TIMEOUT, async {
+            tokio::join!(protocol.store_replicas(&nodes, key, &value, false), check)
+        })
+        .await
+        .unwrap();
+        assert_eq!(answers, vec![Some(StoreStatus::Stored); 2]);
     }
 
     /// The first copy of a STORE is lost: the sender sends the same request

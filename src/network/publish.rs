@@ -354,27 +354,10 @@ impl Server {
             }
         }
 
-        let stores = remote_nodes.iter().map(|node| {
-            let protocol = Arc::clone(proto);
-            let value = value.clone();
-            async move {
-                let (status, received) = protocol
-                    .call_store_rpc_noting_receipt(node, dkey, value.clone())
-                    .await;
-                if status.is_some() || !received {
-                    return status;
-                }
-                // The replica got the record, but its one answer was lost or
-                // came after the copies ran out, as when its network check
-                // waits for dead nodes. That check ends before the call, so
-                // the replica most likely holds the record by now: sent once
-                // more, the same bytes are `AlreadyStored` in a round trip.
-                // Once only: a replica that answers neither time is not
-                // reached.
-                protocol.call_store_rpc(node, dkey, value).await
-            }
-        });
-        let statuses = futures::future::join_all(stores).await;
+        // Retry only once and only after a receipt without an answer.
+        let statuses = proto
+            .store_replicas(&remote_nodes, dkey, &value, true)
+            .await;
         let refusing: Vec<&Node> = remote_nodes
             .iter()
             .zip(&statuses)

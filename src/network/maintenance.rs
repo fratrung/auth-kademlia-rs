@@ -9,7 +9,6 @@ use crate::crawling::NodeSpiderCrawl;
 use crate::node::Node;
 use crate::protocol::KademliaProtocol;
 use crate::routing::with_jitter;
-use crate::storage::IStorage;
 use crate::utils::ID_LEN;
 
 use super::Server;
@@ -363,20 +362,11 @@ impl Server {
             return;
         };
         let proto = Arc::clone(owner);
-        let storage = Arc::clone(&self.storage);
 
         owner.spawn_task(async move {
             loop {
                 tokio::time::sleep(REPUBLISH_INTERVAL).await;
-                let old_entries = storage.iter_older_than(REPUBLISH_INTERVAL.as_secs());
-                for (key_vec, value) in old_entries {
-                    if key_vec.len() != ID_LEN {
-                        continue;
-                    }
-                    let mut dkey = [0u8; ID_LEN];
-                    dkey.copy_from_slice(&key_vec);
-                    proto.republish(dkey, value).await;
-                }
+                proto.republish_due(REPUBLISH_INTERVAL.as_secs()).await;
             }
         });
     }

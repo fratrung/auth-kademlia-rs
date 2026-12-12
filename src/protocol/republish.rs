@@ -16,6 +16,23 @@ use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 use super::KademliaProtocol;
 
 impl KademliaProtocol {
+    /// A daily pass keeps only keys. A renewal, rotation or expiry can
+    /// happen while earlier keys are sent, or during this key's lookup.
+    pub(crate) async fn republish_due(self: &Arc<Self>, age_secs: u64) {
+        for key in self.storage.replication_keys(age_secs) {
+            if !self.storage.is_due(&key, age_secs) {
+                continue;
+            }
+            let nodes = self.republication_nodes(key).await;
+            if nodes.is_empty() {
+                continue;
+            }
+            if let Some(value) = self.storage.get_if_due(&key, age_secs) {
+                self.republish_to(key, value, &nodes).await;
+            }
+        }
+    }
+
     /// Send `value`, the record this node holds under `key`, to the others
     /// of the `k` nodes closest to the key, this node included, as `set`
     /// chooses them, and return their answers, as `republish_to`. Sent to
@@ -26,6 +43,11 @@ impl KademliaProtocol {
         key: [u8; ID_LEN],
         value: Vec<u8>,
     ) -> Vec<Option<StoreStatus>> {
+        let nodes = self.republication_nodes(key).await;
+        self.republish_to(key, value, &nodes).await
+    }
+
+    async fn republication_nodes(self: &Arc<Self>, key: [u8; ID_LEN]) -> Vec<Node> {
         let target = Node::from_id(key);
         let neighbours = self.router.read().await.find_neighbors(&target, None);
         if neighbours.is_empty() {
@@ -41,7 +63,7 @@ impl KademliaProtocol {
         .find()
         .await;
         let (_, nodes) = select_responsible_nodes(&self.source_node, &target, found, self.ksize);
-        self.republish_to(key, value, &nodes).await
+        nodes
     }
 
     /// Send `value`, the record this node holds under `key`, to `nodes`.
@@ -56,12 +78,7 @@ impl KademliaProtocol {
         value: Vec<u8>,
         nodes: &[Node],
     ) -> Vec<Option<StoreStatus>> {
-        let answers = futures::future::join_all(
-            nodes
-                .iter()
-                .map(|node| self.call_store_rpc(node, key, value.clone())),
-        )
-        .await;
+        let answers = self.store_replicas(nodes, key, &value, false).await;
         if key == digest(STATUS_LIST_KEY) {
             return answers;
         }
@@ -124,6 +141,91 @@ mod tests {
     use crate::storage::ForgetfulStorage;
 
     use super::*;
+
+    /// Delay FIND_NODE until the record changes. Observe the actual STOREs
+    /// and acknowledge them so that an unexpected send cannot time out unseen.
+    #[tokio::test]
+    async fn daily_republication_rechecks_the_record_after_the_lookup() {
+        use std::sync::atomic::AtomicU64;
+        let owners = [TreeOwner::new(1), TreeOwner::new(2)];
+        for change in ["unchanged", "rotation", "renewal", "expiry"] {
+            let now = Arc::new(AtomicU64::new(0));
+            let clock = Arc::clone(&now);
+            let storage = Arc::new(ForgetfulStorage::in_memory(
+                100,
+                usize::MAX,
+                Arc::new(move || clock.load(Ordering::Relaxed)),
+            ));
+            for owner in &owners {
+                storage.set(owner.key.to_vec(), owner.record(6, Some(b"5")));
+            }
+            let holder =
+                test_protocol_with_storage(Arc::new(CountingDidHandler::new()), false, storage)
+                    .await;
+            serve(&holder);
+            let (socket, peer) = raw_peer([9; ID_LEN]).await;
+            holder.router.write().await.add_contact(peer);
+            now.store(50_000, Ordering::Relaxed);
+            let run = holder.republish_due(50);
+            tokio::pin!(run);
+            let (lookup, from) = tokio::select! {
+                _ = &mut run => panic!("missing lookup"),
+                frame = read_frame(&socket) => frame,
+            };
+            let RpcMessage::FindNode { key, .. } = lookup.message else {
+                panic!("expected FIND_NODE")
+            };
+            let owner = owners.iter().find(|o| o.key == key).unwrap();
+            // Reuse the published bytes. Signing the same document again
+            // can produce a different ML-DSA signature.
+            let v6 = holder.storage.get(&key).unwrap();
+            // The other key was queued too. Renew it before its turn.
+            // Even a FIND_NODE for that key would be unnecessary.
+            // At 100 s its age must still be below the 50 s threshold.
+            now.store(51_000, Ordering::Relaxed);
+            let other = owners.iter().find(|o| o.key != key).unwrap();
+            let other_record = holder.storage.get(&other.key).unwrap();
+            holder.storage.set(other.key.to_vec(), other_record);
+            match change {
+                "rotation" => {
+                    holder
+                        .storage
+                        .set(owner.key.to_vec(), owner.record(7, Some(&v6)));
+                }
+                "renewal" => {
+                    holder.storage.set(owner.key.to_vec(), v6.clone());
+                }
+                "expiry" => now.store(100_000, Ordering::Relaxed),
+                _ => {}
+            }
+            send_raw(
+                &socket,
+                from,
+                lookup.msg_id,
+                false,
+                RpcMessage::FindNodeResult { nodes: vec![] },
+            )
+            .await;
+            let mut sent = 0;
+            loop {
+                tokio::select! {
+                    _ = &mut run => break,
+                    frame = try_read_message(&socket, Duration::from_secs(2)) => {
+                        let (frame, from) = frame.expect("republication stalled");
+                        let RpcMessage::Store { key, value, .. } = frame.message else {
+                            panic!("unexpected message after {change}: {:?}", frame.message);
+                        };
+                        assert_eq!(key, owner.key);
+                        assert!(value == v6, "unexpected record after {change}");
+                        sent += 1;
+                        let ack = RpcMessage::StoreResult { status: StoreStatus::Stored };
+                        send_raw(&socket, from, frame.msg_id, false, ack).await;
+                    }
+                }
+            }
+            assert_eq!(sent, usize::from(change == "unchanged"), "{change}");
+        }
+    }
 
     async fn holder_of(key: [u8; ID_LEN], record: &[u8]) -> Arc<KademliaProtocol> {
         let storage = Arc::new(ForgetfulStorage::new(-1));

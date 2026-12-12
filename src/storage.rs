@@ -435,6 +435,42 @@ impl ForgetfulStorage {
             .collect()
     }
 
+    /// Only fixed-size DHT keys are sent to peers. An age of zero selects
+    /// every live record for welcome, including those just renewed.
+    pub(crate) fn replication_keys(&self, age_secs: u64) -> Vec<[u8; ID_LEN]> {
+        let now = self.now();
+        self.data
+            .iter()
+            .filter_map(|entry| {
+                self.due_value(entry.value(), now, age_secs)?;
+                entry.key().as_slice().try_into().ok()
+            })
+            .collect()
+    }
+
+    fn due_value<'a>(&self, slot: &'a Slot, now: u64, age_secs: u64) -> Option<&'a Vec<u8>> {
+        let Slot::Record { renewed_at, .. } = slot else {
+            return None;
+        };
+        if now.saturating_sub(*renewed_at) < age_secs.saturating_mul(1000) {
+            return None;
+        }
+        self.live_value(slot, now)
+    }
+
+    /// Skip a lookup if this key changed while earlier keys were being sent.
+    pub(crate) fn is_due(&self, key: &[u8], age_secs: u64) -> bool {
+        self.data
+            .get(key)
+            .is_some_and(|slot| self.due_value(&slot, self.now(), age_secs).is_some())
+    }
+
+    /// Check age and expiry and copy the current bytes under the same lock.
+    pub(crate) fn get_if_due(&self, key: &[u8], age_secs: u64) -> Option<Vec<u8>> {
+        let slot = self.data.get(key)?;
+        self.due_value(&slot, self.now(), age_secs).cloned()
+    }
+
     /// The highest position accepted for `key` whose record has expired,
     /// while it is remembered: one more TTL after the record's expiry. Also
     /// the position of a live record held on disk, beyond the budget, which
@@ -690,8 +726,9 @@ impl ForgetfulStorage {
     }
 
     /// Make `slot`, of `key`, the record `value` written at `now`: first on
-    /// disk, then in memory, within the budget. The bytes of a record held
-    /// on disk take it back instead (`take_back`).
+    /// disk, then in memory, within the budget. Only a live record on disk
+    /// can be taken back without a write. After expiry the new deadline
+    /// must reach disk even if pruning has yet to replace the old file.
     fn write_slot(
         &self,
         key: &[u8],
@@ -699,8 +736,11 @@ impl ForgetfulStorage {
         value: Vec<u8>,
         now: u64,
     ) -> StorageWriteStatus {
-        if let Slot::OnDisk { digest, .. } = slot {
-            if *digest == digest_bytes(&value) {
+        if let Slot::OnDisk {
+            digest, renewed_at, ..
+        } = slot
+        {
+            if now < self.expires(*renewed_at) && *digest == digest_bytes(&value) {
                 return self.take_back(key, slot, value, now);
             }
         }
@@ -945,15 +985,11 @@ impl IStorage for ForgetfulStorage {
 
     fn iter_older_than(&self, seconds_old: u64) -> Vec<(Vec<u8>, Vec<u8>)> {
         let now = self.now();
-        let threshold = seconds_old.saturating_mul(1000);
         self.data
             .iter()
-            .filter_map(|entry| match entry.value() {
-                Slot::Record { renewed_at, .. } if now.saturating_sub(*renewed_at) >= threshold => {
-                    self.live_value(entry.value(), now)
-                        .map(|value| (entry.key().clone(), value.clone()))
-                }
-                _ => None,
+            .filter_map(|entry| {
+                self.due_value(entry.value(), now, seconds_old)
+                    .map(|value| (entry.key().clone(), value.clone()))
             })
             .collect()
     }
@@ -1183,6 +1219,27 @@ mod tests {
             Arc::clone(clock),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn replication_selects_only_live_dht_keys_of_the_requested_age() {
+        let (time, clock) = clock();
+        let store = ForgetfulStorage::in_memory(TTL, DEFAULT_MAX_STORAGE_BYTES, clock);
+        let key = [7; ID_LEN];
+        store.set(vec![3], b"short key".to_vec());
+        store.set(key.to_vec(), b"old".to_vec());
+        assert_eq!(store.replication_keys(0), vec![key]);
+        assert!(store.replication_keys(1).is_empty());
+        time.store(T0 + 1_000, Ordering::Relaxed);
+        assert_eq!(store.replication_keys(1), vec![key]);
+        assert!(store.is_due(&key, 1));
+        store.set(key.to_vec(), b"new".to_vec());
+        assert!(!store.is_due(&key, 1));
+        assert_eq!(store.get_if_due(&key, 1), None);
+        assert_eq!(store.get_if_due(&key, 0), Some(b"new".to_vec()));
+        time.store(T0 + 1_000 + TTL_MS, Ordering::Relaxed);
+        assert!(store.replication_keys(0).is_empty());
+        assert_eq!(store.get_if_due(&key, 0), None);
     }
 
     /// 6 is acknowledged, then the power goes, with no shutdown and no flush:
@@ -1668,6 +1725,8 @@ mod tests {
         assert_eq!(lowered.get(&owner.key), None);
         assert_eq!(lowered.live_count(), 0);
         assert!(lowered.live_keys().is_empty());
+        assert!(lowered.replication_keys(0).is_empty());
+        assert_eq!(lowered.get_if_due(&owner.key, 0), None);
         assert!(lowered.iter_all().is_empty());
         assert!(lowered.iter_older_than(0).is_empty());
         assert_eq!(
@@ -1739,6 +1798,50 @@ mod tests {
 
             time.store(T0 + 2 * TTL_MS - 1, Ordering::Relaxed);
             assert_eq!(reopen(&dir, &clock).get(&owner.key), Some(incoming.clone()));
+        }
+    }
+
+    /// Once 6 expires on disk, accepting its bytes again must persist a
+    /// fresh expiry even if pruning has yet to replace its file by a marker.
+    #[test]
+    fn an_expired_record_on_disk_is_stored_durably_again_even_before_pruning() {
+        let (time, clock) = clock();
+        let owner = TreeOwner::new(1);
+        let v6 = owner.record(6, Some(b"5"));
+        let budget = FIRST.len() + v6.len() + owner.key.len() + ON_DISK_BYTES;
+        let expires = T0 + TTL_MS / 2 + TTL_MS;
+        for (now, prune) in [(expires, true), (expires, false), (expires + TTL_MS, false)] {
+            time.store(T0, Ordering::Relaxed);
+            let dir = TestDir::new();
+            let store = reopen(&dir, &clock);
+            store.set(FIRST.to_vec(), vec![7; v6.len()]);
+            time.store(T0 + TTL_MS / 2, Ordering::Relaxed);
+            store.set(owner.key.to_vec(), v6.clone());
+            drop(store);
+
+            let store = open_with(&dir, &clock, budget);
+            assert_eq!(store.record_or_marker(&owner.key), (None, Some(6)));
+            // Make room while 6 is still live on disk.
+            time.store(T0 + TTL_MS, Ordering::Relaxed);
+            assert_eq!(store.prune_expired(), 1);
+            time.store(now, Ordering::Relaxed);
+            if prune {
+                assert_eq!(store.prune_expired(), 1);
+            }
+            let status = store.insert_if_absent(owner.key.to_vec(), v6.clone());
+            drop(store); // Power cut before any renewal flush.
+
+            let store = open_with(&dir, &clock, budget);
+            assert_eq!(
+                store.get(&owner.key).as_ref(),
+                Some(&v6),
+                "now={now}, prune={prune}, {status:?}"
+            );
+            assert_eq!(status, StorageWriteStatus::Stored);
+            time.store(now + TTL_MS - 1, Ordering::Relaxed);
+            assert_eq!(store.get(&owner.key), Some(v6.clone()));
+            time.store(now + TTL_MS, Ordering::Relaxed);
+            assert_eq!(store.record_or_marker(&owner.key), (None, Some(6)));
         }
     }
 

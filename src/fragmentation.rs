@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 const FRAG_MAGIC: u32 = 0x4B41_4446; // "KADF"
-const FRAG_HEADER_LEN: usize = 4 + 4 + 2 + 2; // 12 bytes
+pub(crate) const FRAG_HEADER_LEN: usize = 4 + 4 + 2 + 2; // 12 bytes
 /// Maximum payload bytes per UDP datagram (after our header).
 /// 1400 leaves headroom for IP (20) + UDP (8) + VLAN tag (4) + tunnel overhead.
 pub const FRAG_CHUNK_SIZE: usize = 1400;
@@ -254,29 +254,36 @@ impl Reassembly {
 
 pub type ReassemblyMap = Arc<Mutex<Reassembly>>;
 
+/// Fill one reusable datagram. The caller can set the request id in the
+/// first fragment's payload without modifying the shared frame.
+pub(crate) fn encode_fragment_into<'a>(
+    buf: &'a mut Vec<u8>,
+    frag_id: u32,
+    index: u16,
+    total: u16,
+    chunk: &[u8],
+) -> &'a mut [u8] {
+    buf.clear();
+    buf.extend_from_slice(&FRAG_MAGIC.to_be_bytes());
+    buf.extend_from_slice(&frag_id.to_be_bytes());
+    buf.extend_from_slice(&index.to_be_bytes());
+    buf.extend_from_slice(&total.to_be_bytes());
+    buf.extend_from_slice(chunk);
+    &mut buf[FRAG_HEADER_LEN..]
+}
+
 /// Encode a complete serialized message into one or more fragment datagrams.
 pub fn encode_fragments(frag_id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
     if payload.is_empty() {
-        // Send an empty single-fragment datagram so the peer still observes
-        // the message; in practice this branch is unreachable for our RPCs.
         let mut buf = Vec::with_capacity(FRAG_HEADER_LEN);
-        buf.extend_from_slice(&FRAG_MAGIC.to_be_bytes());
-        buf.extend_from_slice(&frag_id.to_be_bytes());
-        buf.extend_from_slice(&0u16.to_be_bytes());
-        buf.extend_from_slice(&1u16.to_be_bytes());
+        encode_fragment_into(&mut buf, frag_id, 0, 1, payload);
         return vec![buf];
     }
-
     let total = payload.len().div_ceil(FRAG_CHUNK_SIZE) as u16;
     let mut datagrams = Vec::with_capacity(total as usize);
-
     for (i, chunk) in payload.chunks(FRAG_CHUNK_SIZE).enumerate() {
         let mut buf = Vec::with_capacity(FRAG_HEADER_LEN + chunk.len());
-        buf.extend_from_slice(&FRAG_MAGIC.to_be_bytes());
-        buf.extend_from_slice(&frag_id.to_be_bytes());
-        buf.extend_from_slice(&(i as u16).to_be_bytes());
-        buf.extend_from_slice(&total.to_be_bytes());
-        buf.extend_from_slice(chunk);
+        encode_fragment_into(&mut buf, frag_id, i as u16, total, chunk);
         datagrams.push(buf);
     }
     datagrams
