@@ -798,10 +798,18 @@ any list the issuer signed, an older one included.
   make room: a full node answers `CapacityExceeded`. A marker costs its key
   and 16 bytes, a record held on disk beyond the budget (section 11,
   Restarts) its key and 56 bytes.
-- With a data directory, a write of a new or changed record waits for the
-  device under the lock of its entry, so that memory and disk never
-  disagree. Such writes are rare, a first copy or a rotation; renewals,
-  expiries and the daily flush run on the blocking pool.
+- With a data directory, a dedicated thread writes new and changed records
+  (ADR 0009). A writer reserves one key and releases the shard before I/O.
+  Up to 64 writes wait behind the active one. Their keys and records,
+  including the active write, fit in 2 MiB. A full queue leaves a STORE
+  unanswered. Identical confirmed bytes renew in memory. Expiry and the
+  daily flush run on the blocking pool.
+- A GET that encounters a local write of its key waits up to one second.
+  On timeout it returns `None` without a lookup. FIND_VALUE and FIND_HASH
+  give no answer on timeout. Persistent nodes handle record writes within
+  the 256 places for STOREs and those reads in up to 256 separate tasks,
+  leaving receive workers free for other requests and replies. The bounds
+  apply separately. An excess request is dropped.
 - A node that starts asks its neighbours for its records once per start
   (section 11): at most 64 pages from each, waited for 5 s at most, four
   records fetched at once and at most two from one neighbour, and it stops

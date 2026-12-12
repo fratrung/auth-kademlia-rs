@@ -25,7 +25,7 @@ use crate::node::Node;
 use crate::protocol::client::parse_hash_hit;
 use crate::protocol::handlers::log_conflict;
 use crate::protocol::messages::StoreStatus;
-use crate::storage::{IStorage, ReplaceStatus, StorageWriteStatus};
+use crate::storage::{ReplaceStatus, StorageWriteStatus};
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
 use super::KademliaProtocol;
@@ -35,11 +35,11 @@ use super::KademliaProtocol;
 /// sender in time.
 const STORE_LOOKUP_TIMEOUT: Duration = Duration::from_millis(2000);
 
-/// STOREs waiting for that check at once. Beyond this a STORE is dropped
-/// without an answer, as an overloaded node drops datagrams.
+/// Record handlers waiting for a check or for persistent storage. Beyond
+/// this limit a request is dropped without an answer.
 pub(super) const MAX_STORE_LOOKUPS: usize = 256;
 
-/// One of the `MAX_STORE_LOOKUPS` places for a STORE waiting for a check,
+/// One of the `MAX_STORE_LOOKUPS` places for a record handler,
 /// given back when dropped, also if the task never runs.
 pub(super) struct StoreLookupSlot(Arc<AtomicUsize>);
 
@@ -88,7 +88,7 @@ impl KademliaProtocol {
         // Writes are compare-and-swap: when the stored record changes while
         // this one is decided, it is decided once more against the new one.
         for _ in 0..2 {
-            let (stored, marker) = self.storage.record_or_marker(&key);
+            let (stored, marker) = self.storage.current(&key).await?;
             let status = match decide_locally(&key, Held::of(stored.as_deref(), marker), &value) {
                 Local::Invalid(error) => {
                     log::warn!(
@@ -105,7 +105,11 @@ impl KademliaProtocol {
                 // The same bytes refresh the expiry, so that republication
                 // keeps a record alive. They were verified when stored.
                 Local::AlreadyStored => {
-                    match self.storage.replace_if(&key, &value, value.clone()) {
+                    match self
+                        .storage
+                        .replace_async(&key, &value, value.clone())
+                        .await
+                    {
                         ReplaceStatus::Replaced => StoreStatus::AlreadyStored,
                         // Held unconfirmed, and its file could not be made
                         // durable again.
@@ -135,7 +139,7 @@ impl KademliaProtocol {
                             // the sender asks for it as the proof of the
                             // refusal. The incoming record stays out
                             // whatever the write of the higher one gives.
-                            return match self.storage.insert_if_absent(key.to_vec(), newer) {
+                            return match self.storage.insert_async(key.to_vec(), newer).await {
                                 StorageWriteStatus::Stored | StorageWriteStatus::AlreadyStored => {
                                     Some(StoreStatus::Stale)
                                 }
@@ -151,7 +155,7 @@ impl KademliaProtocol {
                     if !self.verify_for_key(&key, &value).await {
                         return Some(StoreStatus::InvalidRecord);
                     }
-                    match self.storage.insert_if_absent(key.to_vec(), value.clone()) {
+                    match self.storage.insert_async(key.to_vec(), value.clone()).await {
                         StorageWriteStatus::Stored => StoreStatus::Stored,
                         StorageWriteStatus::AlreadyStored => StoreStatus::AlreadyStored,
                         StorageWriteStatus::CapacityExceeded => StoreStatus::CapacityExceeded,
@@ -166,7 +170,11 @@ impl KademliaProtocol {
                     let Some(expected) = stored else {
                         continue;
                     };
-                    match self.storage.replace_if(&key, &expected, value.clone()) {
+                    match self
+                        .storage
+                        .replace_async(&key, &expected, value.clone())
+                        .await
+                    {
                         ReplaceStatus::Replaced => StoreStatus::Stored,
                         ReplaceStatus::CapacityExceeded => StoreStatus::CapacityExceeded,
                         ReplaceStatus::Changed => continue,
@@ -211,7 +219,7 @@ impl KademliaProtocol {
             log::warn!("rpc_store: invalid status list from {}", sender_addr.0);
             return Some(StoreStatus::InvalidRecord);
         }
-        let status = StoreStatus::of_write(self.storage.insert_if_absent(key.to_vec(), value))?;
+        let status = StoreStatus::of_write(self.storage.insert_async(key.to_vec(), value).await)?;
         if matches!(status, StoreStatus::Stored | StoreStatus::AlreadyStored) {
             let source = Node::new(sender_id, Some(sender_addr.0), Some(sender_addr.1));
             self.schedule_welcome_if_new(source).await;
@@ -222,7 +230,7 @@ impl KademliaProtocol {
     /// A STORE for a DID this node does not hold, which runs the network
     /// check. The Status List has rules of its own.
     pub(super) fn store_needs_lookup(&self, key: &[u8; ID_LEN]) -> bool {
-        *key != digest(STATUS_LIST_KEY) && self.storage.get(key).is_none()
+        *key != digest(STATUS_LIST_KEY) && !self.storage.contains_live(key)
     }
 
     /// Whether a record at `seq` for `key`, sent to this replica while it
@@ -388,6 +396,7 @@ impl Fetches {
 
 #[cfg(test)]
 mod tests {
+    use crate::storage::IStorage;
     use tokio::net::UdpSocket;
 
     use crate::auth_handler::test_tree::TreeOwner;

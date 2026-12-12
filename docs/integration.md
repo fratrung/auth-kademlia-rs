@@ -503,6 +503,11 @@ if record is not None:
     position = doc["seq"]
 ```
 
+With a data directory, if this node is writing the DID when `get` checks
+it, the read waits up to one second. On timeout it returns `None` without
+asking peers. The write continues. Retry the read if needed. A timeout
+does not establish that the DID is absent.
+
 A record returned by `get` is one the owner signed: its key is the one its
 DID commits to at its position, and its signature verifies. It is not proof
 that the position is the current one: a replica can be behind, and an empty

@@ -204,7 +204,7 @@ impl Server {
     }
 
     /// Notify neighbours of departure, cancel all background tasks and wait
-    /// for them to end, write the pending renewals of a persistent store,
+    /// for them to end, drain admitted writes, flush pending renewals,
     /// and release the socket. Stored records are kept, and `listen` may be
     /// called again. The socket stays bound if the caller still holds a
     /// clone of `protocol`. The renewals are written once no task runs:
@@ -223,6 +223,7 @@ impl Server {
         )
         .await;
         proto.shutdown_tasks().await;
+        self.storage.drain_writes().await;
         let storage = Arc::clone(&self.storage);
         if let Err(error) = tokio::task::spawn_blocking(move || storage.flush_renewals()).await {
             log::error!("stop: the renewals were not written: {error}");

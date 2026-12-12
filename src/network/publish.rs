@@ -13,7 +13,7 @@ use crate::auth_handler::rules::{decide_locally, shown_against, Held, Local, Pro
 use crate::crawling::{LookupNodes, NodeSpiderCrawl, RPCFindResponse, SpiderProtocol};
 use crate::node::{select_responsible_nodes, Node};
 use crate::protocol::StoreStatus;
-use crate::storage::{IStorage, ReplaceStatus, StorageWriteStatus};
+use crate::storage::{ReplaceStatus, StorageWriteStatus};
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
 use super::{dht_key, Server};
@@ -201,7 +201,13 @@ impl Server {
         }
 
         // This node's own copy is evidence like any replica's.
-        if let Some(held) = self.storage.get(&dkey).filter(|held| *held != value) {
+        let Some((local, _)) = self.storage.current(&dkey).await else {
+            return SetOutcome::Rejected {
+                reason: SetRejection::Unavailable,
+                report: SetReport::default(),
+            };
+        };
+        if let Some(held) = local.filter(|held| *held != value) {
             match self.prove(key, &dkey, &value, &held).await {
                 Proof::Conflict(_) => {
                     log::error!(
@@ -255,23 +261,34 @@ impl Server {
     /// record. The Status List keeps its own rule, first writer wins. `None`
     /// when the stored record changed twice meanwhile, or the record could
     /// not be made durable.
-    fn store_locally(&self, dkey: &[u8; ID_LEN], value: &[u8]) -> Option<StoreStatus> {
+    async fn store_locally(&self, dkey: &[u8; ID_LEN], value: &[u8]) -> Option<StoreStatus> {
         if *dkey == digest(STATUS_LIST_KEY) {
-            let status = self.storage.insert_if_absent(dkey.to_vec(), value.to_vec());
+            let status = self
+                .storage
+                .insert_async(dkey.to_vec(), value.to_vec())
+                .await;
             return StoreStatus::of_write(status);
         }
         for _ in 0..2 {
-            let (stored, marker) = self.storage.record_or_marker(dkey);
+            let (stored, marker) = self.storage.current(dkey).await?;
             let status = match decide_locally(dkey, Held::of(stored.as_deref(), marker), value) {
                 Local::Invalid(_) => StoreStatus::InvalidRecord,
                 Local::AskNetwork(_) => {
-                    match self.storage.insert_if_absent(dkey.to_vec(), value.to_vec()) {
+                    match self
+                        .storage
+                        .insert_async(dkey.to_vec(), value.to_vec())
+                        .await
+                    {
                         StorageWriteStatus::Conflict => continue,
                         status => StoreStatus::of_write(status)?,
                     }
                 }
                 Local::AlreadyStored => {
-                    match self.storage.replace_if(dkey, value, value.to_vec()) {
+                    match self
+                        .storage
+                        .replace_async(dkey, value, value.to_vec())
+                        .await
+                    {
                         ReplaceStatus::Replaced => StoreStatus::AlreadyStored,
                         ReplaceStatus::CapacityExceeded => StoreStatus::CapacityExceeded,
                         ReplaceStatus::WriteFailed => return None,
@@ -282,7 +299,11 @@ impl Server {
                     let Some(expected) = stored else {
                         continue;
                     };
-                    match self.storage.replace_if(dkey, &expected, value.to_vec()) {
+                    match self
+                        .storage
+                        .replace_async(dkey, &expected, value.to_vec())
+                        .await
+                    {
                         ReplaceStatus::Replaced => StoreStatus::Stored,
                         ReplaceStatus::CapacityExceeded => StoreStatus::CapacityExceeded,
                         ReplaceStatus::Changed => continue,
@@ -347,10 +368,15 @@ impl Server {
         // others' fetched by `FindValue`, all at once.
         let mut shown: Vec<Option<Vec<u8>>> = vec![];
         if store_local {
-            let status = self.store_locally(&dkey, &value);
+            let status = self.store_locally(&dkey, &value).await;
             report.record_status(status);
             if is_refusal(status) {
-                shown.push(self.storage.get(&dkey));
+                shown.push(
+                    self.storage
+                        .current(&dkey)
+                        .await
+                        .and_then(|(record, _)| record),
+                );
             }
         }
 

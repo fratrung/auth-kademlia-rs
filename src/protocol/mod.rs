@@ -61,8 +61,11 @@ pub struct KademliaProtocol {
     /// Lookup parameters, for the lookups this node makes on its own.
     ksize: usize,
     alpha: usize,
-    /// STOREs waiting for a lookup (`MAX_STORE_LOOKUPS`).
+    /// Record handlers that may wait for a lookup or disk (`MAX_STORE_LOOKUPS`).
     store_lookups: Arc<AtomicUsize>,
+    /// Persistent reads can wait for a write. Bound these tasks separately
+    /// so a wave of STOREs cannot consume all the read permits.
+    disk_reads: Arc<Semaphore>,
     /// Shared with `Server` so a verification result cached in one layer is
     /// immediately reused by the other. `None` when the cache is disabled.
     sig_cache: Option<Arc<SignatureCache>>,
@@ -153,6 +156,7 @@ impl KademliaProtocol {
             ksize,
             alpha,
             store_lookups: Arc::new(AtomicUsize::new(0)),
+            disk_reads: Arc::new(Semaphore::new(256)),
             sig_cache,
             joined,
             synchronized: AtomicBool::new(false),

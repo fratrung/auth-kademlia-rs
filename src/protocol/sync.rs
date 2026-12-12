@@ -26,7 +26,7 @@ use crate::crawling::{RPCFindResponse, SpiderProtocol};
 use crate::node::Node;
 use crate::protocol::messages::{record_hash, KeyEntry, RpcMessage, RECORD_HASH_LEN};
 use crate::routing::RoutingTable;
-use crate::storage::{IStorage, ReplaceStatus, StorageWriteStatus};
+use crate::storage::{ReplaceStatus, StorageWriteStatus};
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
 use super::welcome::WELCOME_SCAN_CHUNK;
@@ -150,7 +150,11 @@ impl KademliaProtocol {
     /// The entry of the record held for `key`, if it is live and one this
     /// node serves (`rpc_find_value`).
     fn entry_of(&self, key: [u8; ID_LEN]) -> Option<KeyEntry> {
-        let value = self.storage.get(&key)?;
+        // Do not wait for a disk write under the routing table lock.
+        if self.storage.writing(&key) {
+            return None;
+        }
+        let value = self.storage.get_if_due(&key, 0)?;
         if !self.key_binding_is_valid(&key, &value) {
             return None;
         }
@@ -332,7 +336,7 @@ impl KademliaProtocol {
                     fetched
                 };
                 let what = match fetched {
-                    Fetched::Listed(record) => return self.write_pulled(&key, record),
+                    Fetched::Listed(record) => return self.write_pulled(&key, record).await,
                     Fetched::Broken => "did not show the record it listed",
                     Fetched::Moved => "showed a position above the one it listed",
                     Fetched::Silent => "did not answer for the record it listed",
@@ -348,9 +352,9 @@ impl KademliaProtocol {
     /// it. The Status List only when it holds none: first writer wins.
     fn would_take(&self, key: &[u8; ID_LEN], seq: u64) -> bool {
         if *key == digest(STATUS_LIST_KEY) {
-            return self.storage.get(key).is_none();
+            return !self.storage.contains_live(key);
         }
-        match self.storage.record_or_marker(key) {
+        match self.storage.snapshot(key) {
             // Only verified records are stored, so one without this form
             // predates it: any valid record replaces it.
             (Some(held), _) => tree_form(key, &held).map_or(true, |form| seq > form.seq),
@@ -392,15 +396,21 @@ impl KademliaProtocol {
     /// over nothing, a remembered position or a lower one, never over a
     /// higher position or another record at its own. A concurrent writer may
     /// store a record meanwhile: the write is decided once more.
-    fn write_pulled(&self, key: &[u8; ID_LEN], record: Vec<u8>) -> Taken {
+    async fn write_pulled(&self, key: &[u8; ID_LEN], record: Vec<u8>) -> Taken {
         if *key == digest(STATUS_LIST_KEY) {
-            return Taken::of(self.storage.insert_if_absent(key.to_vec(), record));
+            return Taken::of(self.storage.insert_async(key.to_vec(), record).await);
         }
         for _ in 0..2 {
-            let (held, marker) = self.storage.record_or_marker(key);
+            let Some((held, marker)) = self.storage.current(key).await else {
+                return Taken::Failed;
+            };
             match decide_locally(key, Held::of(held.as_deref(), marker), &record) {
                 Local::AskNetwork(_) => {
-                    match self.storage.insert_if_absent(key.to_vec(), record.clone()) {
+                    match self
+                        .storage
+                        .insert_async(key.to_vec(), record.clone())
+                        .await
+                    {
                         StorageWriteStatus::Conflict => continue,
                         status => return Taken::of(status),
                     }
@@ -409,7 +419,7 @@ impl KademliaProtocol {
                     let Some(held) = held else {
                         continue;
                     };
-                    match self.storage.replace_if(key, &held, record.clone()) {
+                    match self.storage.replace_async(key, &held, record.clone()).await {
                         ReplaceStatus::Replaced => return Taken::Written,
                         ReplaceStatus::Changed => continue,
                         ReplaceStatus::CapacityExceeded => return Taken::Full,
@@ -706,6 +716,7 @@ struct Progress {
 
 #[cfg(test)]
 mod tests {
+    use crate::storage::IStorage;
     use std::collections::HashMap;
     use std::sync::atomic::AtomicUsize;
 

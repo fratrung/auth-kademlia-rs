@@ -8,7 +8,7 @@ use crate::auth_handler::verify_issuer_signed;
 use crate::crawling::NodeSpiderCrawl;
 use crate::node::{select_responsible_nodes, Node};
 use crate::protocol::KademliaProtocol;
-use crate::storage::{IStorage, StorageWriteStatus};
+use crate::storage::StorageWriteStatus;
 use crate::utils::{ID_LEN, STATUS_LIST_KEY};
 
 use super::{dht_key, Server};
@@ -59,7 +59,7 @@ impl Server {
         }
         if store_local
             && matches!(
-                self.storage.set(dkey.to_vec(), value),
+                self.storage.set_async(dkey.to_vec(), value).await,
                 StorageWriteStatus::CapacityExceeded | StorageWriteStatus::WriteFailed
             )
         {

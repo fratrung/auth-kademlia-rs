@@ -12,7 +12,7 @@ use crate::auth_handler::tree::tree_form;
 use crate::auth_handler::{is_bound_to_key, verify_issuer_signed, verify_record};
 use crate::node::Node;
 use crate::protocol::messages::{record_hash, RpcMessage, WireNode};
-use crate::storage::{IStorage, StorageWriteStatus};
+use crate::storage::StorageWriteStatus;
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
 use super::KademliaProtocol;
@@ -87,7 +87,7 @@ impl KademliaProtocol {
                 })
             }
             RpcMessage::FindValue { sender_id, key } => {
-                let result = self.rpc_find_value(sender_id, sender_addr, key).await;
+                let result = self.find_current(sender_id, sender_addr, key).await?;
                 Some(match result {
                     FindValueResult::Value(v) => RpcMessage::FindValueHit { value: v },
                     FindValueResult::Nodes(ns) => RpcMessage::FindValueNodes {
@@ -96,7 +96,7 @@ impl KademliaProtocol {
                 })
             }
             RpcMessage::FindHash { sender_id, key } => {
-                Some(self.rpc_find_hash(sender_id, sender_addr, key).await)
+                self.rpc_find_hash(sender_id, sender_addr, key).await
             }
             RpcMessage::ListKeys { sender_id, after } => {
                 self.rpc_list_keys(sender_id, sender_addr, after).await
@@ -144,7 +144,7 @@ impl KademliaProtocol {
             );
             return false;
         }
-        if self.storage.get(&key).is_none() {
+        if !self.storage.contains_live(&key) {
             log::error!(
                 "rpc_update_status_list: record {} not found",
                 hex::encode(key)
@@ -159,7 +159,7 @@ impl KademliaProtocol {
         let source = Node::new(sender_id, Some(sender_addr.0), Some(sender_addr.1));
         self.schedule_welcome_if_new(source).await;
         if matches!(
-            self.storage.set(key.to_vec(), value),
+            self.storage.set_async(key.to_vec(), value).await,
             StorageWriteStatus::CapacityExceeded | StorageWriteStatus::WriteFailed
         ) {
             log::warn!(
@@ -186,17 +186,31 @@ impl KademliaProtocol {
             .find_neighbors_to_advertise(&target, Some(&source))
     }
 
+    /// A local write timeout returns an empty list to direct callers.
+    /// The wire handler leaves such requests unanswered.
     pub async fn rpc_find_value(
         self: &Arc<Self>,
         sender_id: [u8; ID_LEN],
         sender_addr: (String, u16),
         key: [u8; ID_LEN],
     ) -> FindValueResult {
+        self.find_current(sender_id, sender_addr, key)
+            .await
+            .unwrap_or_else(|| FindValueResult::Nodes(Vec::new()))
+    }
+
+    // A write timeout receives no wire answer. It is not a cache miss.
+    async fn find_current(
+        self: &Arc<Self>,
+        sender_id: [u8; ID_LEN],
+        sender_addr: (String, u16),
+        key: [u8; ID_LEN],
+    ) -> Option<FindValueResult> {
         let source = Node::new(sender_id, Some(sender_addr.0.clone()), Some(sender_addr.1));
         self.schedule_welcome_if_new(source.clone()).await;
-        if let Some(value) = self.storage.get(&key) {
+        if let Some(value) = self.storage.current(&key).await?.0 {
             if self.key_binding_is_valid(&key, &value) {
-                return FindValueResult::Value(value);
+                return Some(FindValueResult::Value(value));
             }
 
             log::warn!(
@@ -211,7 +225,7 @@ impl KademliaProtocol {
             .read()
             .await
             .find_neighbors_to_advertise(&target, Some(&source));
-        FindValueResult::Nodes(neighbors)
+        Some(FindValueResult::Nodes(neighbors))
     }
 
     /// Answer `FindHash`: the position and SHA-256 of the record held for
@@ -222,25 +236,25 @@ impl KademliaProtocol {
         sender_id: [u8; ID_LEN],
         sender_addr: (String, u16),
         key: [u8; ID_LEN],
-    ) -> RpcMessage {
-        let found = self.rpc_find_value(sender_id, sender_addr, key).await;
+    ) -> Option<RpcMessage> {
+        let found = self.find_current(sender_id, sender_addr, key).await?;
         #[cfg(feature = "testbed")]
         match self.lie() {
             super::Lie::Honest | super::Lie::MadeUpKeys => {}
             super::Lie::LaterVersion => {
-                return RpcMessage::FindHashHit {
+                return Some(RpcMessage::FindHashHit {
                     seq: crate::auth_handler::did::MAX_INTEGER,
                     hash: rand::random(),
-                };
+                });
             }
             super::Lie::OtherVersionZero => {
-                return RpcMessage::FindHashHit {
+                return Some(RpcMessage::FindHashHit {
                     seq: 0,
                     hash: rand::random(),
-                };
+                });
             }
         }
-        match found {
+        Some(match found {
             // The Status List has no position: it answers 0.
             FindValueResult::Value(v) => RpcMessage::FindHashHit {
                 seq: tree_form(&key, &v).map_or(0, |form| form.seq),
@@ -249,7 +263,7 @@ impl KademliaProtocol {
             FindValueResult::Nodes(ns) => RpcMessage::FindValueNodes {
                 nodes: ns.iter().map(WireNode::from).collect(),
             },
-        }
+        })
     }
 
     pub async fn rpc_leave(&self, sender_id: [u8; ID_LEN], sender_addr: (String, u16)) {
@@ -289,6 +303,7 @@ impl KademliaProtocol {
 
 #[cfg(test)]
 mod tests {
+    use crate::storage::IStorage;
     use std::sync::atomic::Ordering;
 
     use crate::fragmentation::FRAG_CHUNK_SIZE;
@@ -298,6 +313,124 @@ mod tests {
     use crate::storage::ForgetfulStorage;
 
     use super::*;
+
+    /// One receive worker processes all the datagrams in order. A STORE
+    /// on disk must let it process the two reads and the following ping.
+    #[tokio::test]
+    async fn a_persistent_store_releases_the_worker_and_both_reads_see_the_rotation() {
+        use crate::auth_handler::{test_tree::TreeOwner, DIDSignatureVerifierHandler};
+        use crate::durable::test_dir::TestDir;
+        use crate::fragmentation::encode_fragments;
+        use crate::protocol::StoreStatus;
+        use std::time::Duration;
+
+        let dir = TestDir::new();
+        let storage = Arc::new(ForgetfulStorage::persistent(dir.path(), -1, 1024 * 1024).unwrap());
+        let owner = TreeOwner::new(1);
+        let key = owner.key;
+        let v6 = owner.record(6, Some(b"5"));
+        let v7 = owner.record(7, Some(&v6));
+        storage.set(key.to_vec(), v6);
+        let protocol = test_protocol_with_storage(
+            Arc::new(DIDSignatureVerifierHandler::new("unused")),
+            false,
+            storage.clone(),
+        )
+        .await;
+        let sender_id = [2; ID_LEN];
+        let (peer, _) = raw_peer(sender_id).await;
+        let addr = peer.local_addr().unwrap();
+        let deliver = |msg_id, message| {
+            let handler = protocol.clone();
+            async move {
+                let frame = Frame {
+                    msg_id,
+                    is_request: true,
+                    message,
+                };
+                for part in encode_fragments(msg_id, &bincode::serialize(&frame).unwrap()) {
+                    handler.handle_datagram(part, addr).await;
+                }
+            }
+        };
+        let (entered, release) = storage.pause_write();
+        deliver(
+            1,
+            RpcMessage::Store {
+                sender_id,
+                key,
+                value: v7.clone(),
+            },
+        )
+        .await;
+        assert!(matches!(
+            read_frame(&peer).await.0.message,
+            RpcMessage::Received
+        ));
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        deliver(2, RpcMessage::FindValue { sender_id, key }).await;
+        deliver(3, RpcMessage::FindHash { sender_id, key }).await;
+        deliver(4, RpcMessage::Ping { sender_id }).await;
+        assert!(matches!(
+            read_frame(&peer).await.0.message,
+            RpcMessage::Pong { .. }
+        ));
+        assert!(storage.writing(&key));
+        release.send(()).unwrap();
+        let mut ids = Vec::new();
+        for _ in 0..3 {
+            let (answer, _) = try_read_message(&peer, Duration::from_secs(2))
+                .await
+                .unwrap();
+            ids.push(answer.msg_id);
+            match (answer.msg_id, answer.message) {
+                (
+                    1,
+                    RpcMessage::StoreResult {
+                        status: StoreStatus::Stored,
+                    },
+                ) => {}
+                (2, RpcMessage::FindValueHit { value }) => assert_eq!(value, v7),
+                (3, RpcMessage::FindHashHit { seq: 7, hash }) => assert_eq!(hash, record_hash(&v7)),
+                other => panic!("unexpected answer {other:?}"),
+            }
+        }
+        ids.sort_unstable();
+        assert_eq!(ids, [1, 2, 3]);
+        protocol.shutdown_tasks().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_persistent_read_timeout_sends_neither_old_bytes_nor_a_referral() {
+        use crate::durable::test_dir::TestDir;
+        let dir = TestDir::new();
+        let storage = Arc::new(ForgetfulStorage::persistent(dir.path(), -1, 1024 * 1024).unwrap());
+        let protocol = test_protocol_with_storage(
+            Arc::new(TestHandler::new(true, true)),
+            false,
+            storage.clone(),
+        )
+        .await;
+        let sender_id = [2; ID_LEN];
+        let key = [3; ID_LEN];
+        let peer = "127.0.0.1:9014".parse().unwrap();
+        let (entered, release) = storage.pause_write();
+        let mut write = Box::pin(storage.insert_async(key.to_vec(), vec![7]));
+        assert!(futures::poll!(&mut write).is_pending());
+        entered.await.unwrap();
+        for message in [
+            RpcMessage::FindValue { sender_id, key },
+            RpcMessage::FindHash { sender_id, key },
+        ] {
+            assert!(protocol.dispatch_request(message, peer).await.is_none());
+        }
+        release.send(()).unwrap();
+        assert_eq!(write.await, StorageWriteStatus::Stored);
+        protocol.shutdown_tasks().await;
+    }
 
     /// The testbed switch: a lying node claims a position far ahead, or
     /// position 0, for a key it does not hold, and answers honestly again
@@ -309,19 +442,25 @@ mod tests {
         let protocol = test_protocol(Arc::new(TestHandler::new(true, true)), false).await;
         let ask = || protocol.rpc_find_hash([2; ID_LEN], ("127.0.0.1".into(), 9000), [7; ID_LEN]);
 
-        assert!(matches!(ask().await, RpcMessage::FindValueNodes { .. }));
+        assert!(matches!(
+            ask().await.unwrap(),
+            RpcMessage::FindValueNodes { .. }
+        ));
         protocol.set_lying(Lie::LaterVersion);
         assert!(matches!(
-            ask().await,
+            ask().await.unwrap(),
             RpcMessage::FindHashHit { seq, .. } if seq == crate::auth_handler::did::MAX_INTEGER
         ));
         protocol.set_lying(Lie::OtherVersionZero);
         assert!(matches!(
-            ask().await,
+            ask().await.unwrap(),
             RpcMessage::FindHashHit { seq: 0, .. }
         ));
         protocol.set_lying(Lie::Honest);
-        assert!(matches!(ask().await, RpcMessage::FindValueNodes { .. }));
+        assert!(matches!(
+            ask().await.unwrap(),
+            RpcMessage::FindValueNodes { .. }
+        ));
     }
 
     #[tokio::test]

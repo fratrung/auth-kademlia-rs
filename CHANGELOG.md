@@ -168,6 +168,12 @@ application.
 
 ### Changed
 
+- With a data directory, a replica writes new and changed records on a
+  dedicated thread. Other keys in the same shard remain readable. A GET
+  that encounters a write of its own key waits up to one second and
+  returns `None` on timeout. A full write queue leaves the STORE
+  unacknowledged. The record and message formats are unchanged (ADR 0009).
+
 - A replica queues only 32-byte keys for daily republication and for nodes
   that join or return. It reads the current record when ready to send.
   Previously a queued copy could be sent even after a rotation or expiry.

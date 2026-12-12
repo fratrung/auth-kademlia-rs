@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 484 tests
-cargo test --features counters       # 489: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 493: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 491 tests
+cargo test --features counters       # 496: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 500: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
 python3 testbed/test_measure.py      # the testbed's measurement driver, no Docker
@@ -109,6 +109,7 @@ says where to look.
 | `src/routing.rs` | Routing table, k-buckets with replacement lists (§4.1), the health of contacts; `find_neighbors` (exact local top-k), `healthy_closest`, `holds` |
 | `src/node.rs` | `Node` (256-bit `long_id`, `socket_addr`); `NodeHeap`, a lookup's shortlist of triples; `select_responsible_nodes`, the `k` closest to a key with this node among them, shared by publication, the Status List and republication |
 | `src/storage.rs` | `ForgetfulStorage`: sharded TTL store (`DashMap`), 14-day TTL, byte budget (512 MiB default), `insert_if_absent`, `replace_if`, `live_count`, optional persistence, markers of expired records |
+| `src/storage/writer.rs` | Persistent writer, per-key serialization, bounded waits and shutdown (ADR 0009) |
 | `src/durable.rs` | The files of a persistent store (`write_durably`, `load_each`, the file of renewals) and the lock of a directory (`lock_dir`), shared with the custody |
 | `src/custody/mod.rs` | The owner's custody of a DID: `Custody`, `Calendar`, `Activation`, `ActivationVerifier`, templates (`draft_of`, `template_of`) |
 | `src/custody/file.rs` | `FileCustody`: `tree`, `secrets`, `state` in an owner-only directory |
@@ -224,18 +225,26 @@ All RPCs are serialised with `bincode` and framed with a
 
 ## Concurrency model
 - **Storage**: `Arc<ForgetfulStorage>`, no outer `RwLock`; `IStorage` methods
-  take `&self` over `DashMap` shards. `rpc_store` uses `insert_if_absent` with
+  take `&self` over `DashMap` shards. `rpc_store` uses `insert_async` with
   an atomic byte reservation; identical bytes are idempotent, and active
   records are never evicted for capacity. A verified higher position replaces
-  the record through `replace_if`, a compare and swap under the entry: if the
+  the record through `replace_async`, a compare and swap under the entry: if the
   record changed since the rules read it, the handler decides again, and after
   a second change it sends no answer.
-- **Persistent store**: a new or changed record reaches its file, flushed to
-  the device, before memory and before the write returns, under the entry's
-  lock. A renewal of the same bytes changes memory only; `flush_renewals` and
-  `prune_expired` run on the blocking pool. `Server::stop` flushes the
-  renewals once its tasks have ended, and one flush runs at a time
-  (`flushing`, taken before `renewed` is cleared).
+- **Persistent store** (ADR 0009). Protocol paths use `current` and the
+  async writes. A per-key lease covers the conditional check through
+  installation. Release the shard before I/O. GET, FIND_VALUE and FIND_HASH
+  wait for a writer on their key for at most one second. Never turn timeout
+  into a miss. The dedicated writer owns an admitted write through
+  cancellation, up to 64 queued plus one active and 2 MiB total key and
+  value capacity. Confirm only after the file and directory are flushed.
+  A rename with a failed directory flush installs unconfirmed bytes that
+  require a full rewrite. Identical confirmed bytes renew in memory.
+  `flush_renewals` and `prune_expired` run on the blocking pool.
+  `Server::stop` drains admitted writes before the final renewal flush.
+  One flush runs at a time (`flushing`, taken before clearing `renewed`).
+  Persistent nodes dispatch all record writes within `MAX_STORE_LOOKUPS`
+  and FIND_VALUE and FIND_HASH in up to 256 separate tasks.
 - **A STORE for a key the node does not hold** waits for a lookup whose
   answers come through the receive workers, so `handle_datagram` runs it in
   its own task (`spawn_task`), at most `MAX_STORE_LOOKUPS` (256) at once,
@@ -653,7 +662,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 358 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 365 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.

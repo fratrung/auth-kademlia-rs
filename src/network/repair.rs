@@ -13,7 +13,7 @@ use crate::auth_handler::tree::{tree_form, Hash};
 use crate::crawling::{SpiderProtocol, ValueSearch, ValueSpiderCrawl};
 use crate::node::Node;
 use crate::protocol::KademliaProtocol;
-use crate::storage::{IStorage, ReplaceStatus, StorageWriteStatus};
+use crate::storage::{ReplaceStatus, StorageWriteStatus};
 
 use super::Server;
 
@@ -75,7 +75,7 @@ impl Server {
             seq,
             key_hash: *key_hash,
         };
-        let (held, marker) = self.storage.record_or_marker(&key);
+        let (held, marker) = self.storage.current(&key).await?;
         let highest = match held {
             Some(held) if expected.matches(&key, &held) => return Some(held),
             Some(held) => tree_form(&key, &held).ok().map(|form| form.seq),
@@ -89,7 +89,7 @@ impl Server {
             return None;
         }
         let found = self.look_for(did, key, expected).await?;
-        self.install(did, key, expected, found)
+        self.install(did, key, expected, found).await
     }
 
     /// The first record of the lookup that is the expected one and verifies,
@@ -142,15 +142,21 @@ impl Server {
     /// Write `found`, the expected record, verified, by the rules of a
     /// replica. A concurrent writer may have stored it, or a record that
     /// supersedes it, meanwhile.
-    fn install(&self, did: &str, key: Hash, expected: Expected, found: Vec<u8>) -> Option<Vec<u8>> {
+    async fn install(
+        &self,
+        did: &str,
+        key: Hash,
+        expected: Expected,
+        found: Vec<u8>,
+    ) -> Option<Vec<u8>> {
         for _ in 0..2 {
-            let (held, marker) = self.storage.record_or_marker(&key);
+            let (held, marker) = self.storage.current(&key).await?;
             if let Some(held) = held.as_ref().filter(|held| expected.matches(&key, held)) {
                 return Some(held.clone());
             }
             match decide_locally(&key, Held::of(held.as_deref(), marker), &found) {
                 Local::AskNetwork(_) => {
-                    match self.storage.insert_if_absent(key.to_vec(), found.clone()) {
+                    match self.storage.insert_async(key.to_vec(), found.clone()).await {
                         StorageWriteStatus::Stored | StorageWriteStatus::AlreadyStored => {
                             return Some(found)
                         }
@@ -164,7 +170,7 @@ impl Server {
                     let Some(held) = held else {
                         continue;
                     };
-                    match self.storage.replace_if(&key, &held, found.clone()) {
+                    match self.storage.replace_async(&key, &held, found.clone()).await {
                         ReplaceStatus::Replaced => return Some(found),
                         ReplaceStatus::Changed => continue,
                         ReplaceStatus::CapacityExceeded | ReplaceStatus::WriteFailed => {
@@ -189,6 +195,7 @@ impl Server {
 mod tests {
     use crate::auth_handler::test_tree::{sha256, TreeOwner};
     use crate::auth_handler::DIDSignatureVerifierHandler;
+    use crate::storage::IStorage;
 
     use super::*;
 
@@ -210,8 +217,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_expected_record_replaces_a_lower_one_or_fills_an_empty_store() {
+    #[tokio::test]
+    async fn the_expected_record_replaces_a_lower_one_or_fills_an_empty_store() {
         let owner = TreeOwner::new(1);
         let v5 = owner.record(5, Some(b"4"));
         let v6 = owner.record(6, Some(&v5));
@@ -221,7 +228,9 @@ mod tests {
                 server.storage.set(owner.key.to_vec(), held);
             }
             assert_eq!(
-                server.install(&owner.did, owner.key, expected(&owner, 6), v6.clone()),
+                server
+                    .install(&owner.did, owner.key, expected(&owner, 6), v6.clone())
+                    .await,
                 Some(v6.clone())
             );
             assert_eq!(server.storage.get(&owner.key), Some(v6.clone()));
@@ -230,8 +239,8 @@ mod tests {
 
     /// A writer stored 7, or another record at 6, while the repair of 5
     /// looked for 6.
-    #[test]
-    fn what_a_concurrent_writer_stored_decides() {
+    #[tokio::test]
+    async fn what_a_concurrent_writer_stored_decides() {
         let owner = TreeOwner::new(1);
         let v5 = owner.record(5, Some(b"4"));
         let v6 = owner.record(6, Some(&v5));
@@ -239,7 +248,9 @@ mod tests {
         let server = server();
         server.storage.set(owner.key.to_vec(), v7.clone());
         assert_eq!(
-            server.install(&owner.did, owner.key, expected(&owner, 6), v6.clone()),
+            server
+                .install(&owner.did, owner.key, expected(&owner, 6), v6.clone())
+                .await,
             None
         );
         assert_eq!(server.storage.get(&owner.key), Some(v7));
@@ -247,7 +258,9 @@ mod tests {
         let signed_again = owner.record(6, Some(&v5));
         server.storage.set(owner.key.to_vec(), signed_again.clone());
         assert_eq!(
-            server.install(&owner.did, owner.key, expected(&owner, 6), v6),
+            server
+                .install(&owner.did, owner.key, expected(&owner, 6), v6)
+                .await,
             Some(signed_again.clone()),
             "the expected position and key, signed by the owner"
         );
@@ -331,7 +344,9 @@ mod tests {
         let key_hash = sha256(owner.keys[6].public_key());
         assert_eq!(server.repair(&owner.did, &v5, 6, &key_hash).await, None);
         assert_eq!(
-            server.install(&owner.did, owner.key, expected(&owner, 6), v6.clone()),
+            server
+                .install(&owner.did, owner.key, expected(&owner, 6), v6.clone())
+                .await,
             Some(v6.clone())
         );
         assert_eq!(server.storage.get(&owner.key), Some(v6));
@@ -368,7 +383,9 @@ mod tests {
         let key_hash = sha256(owner.keys[6].public_key());
         assert_eq!(server.repair(&owner.did, &v5, 6, &key_hash).await, None);
         assert_eq!(
-            server.install(&owner.did, owner.key, expected(&owner, 6), v6),
+            server
+                .install(&owner.did, owner.key, expected(&owner, 6), v6)
+                .await,
             None
         );
     }

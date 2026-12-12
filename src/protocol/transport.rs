@@ -433,6 +433,25 @@ impl KademliaProtocol {
             return;
         }
 
+        // Persistent reads may await a writer. Keep receive workers free
+        // for unrelated requests, receipts and replies during that wait.
+        if self.storage.is_persistent()
+            && matches!(
+                frame.message,
+                RpcMessage::FindValue { .. } | RpcMessage::FindHash { .. }
+            )
+        {
+            let Ok(permit) = self.disk_reads.clone().try_acquire_owned() else {
+                return;
+            };
+            let protocol = Arc::clone(self);
+            self.spawn_task(async move {
+                let _permit = permit;
+                let response = protocol.dispatch_request(frame.message, peer).await;
+                protocol.answer(peer, frame.msg_id, response).await;
+            });
+            return;
+        }
         if carried_record(&frame.message).is_none() {
             let response = self.dispatch_request(frame.message, peer).await;
             self.answer(peer, frame.msg_id, response).await;
@@ -454,19 +473,21 @@ impl KademliaProtocol {
         // this node through these same workers: handled here, it could leave
         // every worker waiting for answers queued behind it. It runs apart,
         // and its answer leaves when the lookup is over.
-        let slot = match &frame.message {
-            RpcMessage::Store { key, .. } if self.store_needs_lookup(key) => {
-                let Some(slot) = StoreLookupSlot::take(&self.store_lookups) else {
-                    log::warn!(
-                        "Dropped STORE from {}: {} STOREs already waiting for a lookup",
-                        peer,
-                        MAX_STORE_LOOKUPS
-                    );
-                    return;
-                };
-                Some(slot)
-            }
-            _ => None,
+        // A persistent STORE may also wait for disk even on a hit.
+        let slot = if self.storage.is_persistent()
+            || matches!(&frame.message, RpcMessage::Store { key, .. } if self.store_needs_lookup(key))
+        {
+            let Some(slot) = StoreLookupSlot::take(&self.store_lookups) else {
+                log::warn!(
+                    "Dropped record from {}: {} record handlers busy",
+                    peer,
+                    MAX_STORE_LOOKUPS
+                );
+                return;
+            };
+            Some(slot)
+        } else {
+            None
         };
 
         // The receipt tells the sender the request arrived, so it does not

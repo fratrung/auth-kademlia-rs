@@ -6,7 +6,6 @@ use std::sync::Arc;
 use crate::auth_handler::tree::tree_form;
 use crate::crawling::ValueSpiderCrawl;
 use crate::node::Node;
-use crate::storage::IStorage;
 use crate::utils::STATUS_LIST_KEY;
 
 use super::{dht_key, Server};
@@ -24,12 +23,14 @@ impl Server {
     /// current position: the caller compares its key with the credential, and
     /// `repair` fetches the one the credential names. The Status List is read
     /// through a quorum. Returns `None` if no record is found or none passes
-    /// verification.
+    /// verification. Also returns `None` if a local write of the key has
+    /// not settled within one second. In that case no lookup runs.
     pub async fn get(&self, key: &str) -> Option<Vec<u8>> {
         log::info!("get({})", key);
         let dkey = dht_key(key)?;
         let is_status_list = key == STATUS_LIST_KEY;
-        let local_value = self.storage.get(&dkey);
+        // A timed-out write must never turn into a lookup for an older copy.
+        let (local_value, floor) = self.storage.current(&dkey).await?;
 
         // DID Documents keep the low-latency local fast path. The frequently
         // updated status list instead uses the local copy as one quorum vote.
@@ -65,7 +66,6 @@ impl Server {
 
         if !is_status_list {
             // A position below one this node remembers is superseded.
-            let floor = self.storage.marker(&dkey);
             return crawl
                 .find_first_valid(|value| async move {
                     let above_floor = floor.is_none_or(|floor| {
@@ -98,6 +98,43 @@ mod tests {
     use crate::utils::ID_LEN;
 
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_persistent_get_waits_for_the_rotation_and_stop_drains_it() {
+        use crate::durable::test_dir::TestDir;
+        let dir = TestDir::new();
+        let store = Arc::new(
+            ForgetfulStorage::persistent(dir.path(), -1, DEFAULT_MAX_STORAGE_BYTES).unwrap(),
+        );
+        let owner = TreeOwner::new(1);
+        let v6 = owner.record(6, Some(b"5"));
+        let v7 = owner.record(7, Some(&v6));
+        store.set(owner.key.to_vec(), v6.clone());
+        let mut node = Server::new(
+            Arc::new(DIDSignatureVerifierHandler::new("unused")),
+            20,
+            3,
+            Some([1; ID_LEN]),
+            Some(store.clone()),
+            false,
+        );
+        node.listen(0, "127.0.0.1").await.unwrap();
+        assert_eq!(node.get(&owner.did).await, Some(v6.clone()));
+        let (entered, release) = store.pause_write();
+        let mut write = Box::pin(store.replace_async(&owner.key, &v6, v7.clone()));
+        assert!(futures::poll!(&mut write).is_pending());
+        entered.await.unwrap();
+        drop(write);
+        let mut read = Box::pin(node.get(&owner.did));
+        assert!(futures::poll!(&mut read).is_pending());
+        assert_eq!(read.await, None);
+        let mut stop = Box::pin(node.stop());
+        assert!(futures::poll!(&mut stop).is_pending());
+        release.send(()).unwrap();
+        stop.await;
+        assert!(!store.writing(&owner.key));
+        assert_eq!(node.get(&owner.did).await, Some(v7));
+    }
 
     /// A reader whose 6 expired returns nothing for the 5 a node serves, and
     /// the 7 it serves next. Ports 16040-16041.

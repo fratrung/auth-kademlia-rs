@@ -1,6 +1,6 @@
 //! Key-value storage with TTL expiry, in memory or also on disk.
 //!
-//! `IStorage` is the interface the protocol uses. `ForgetfulStorage` keeps
+//! `IStorage` is synchronous. Network paths use `writer` (ADR 0009). `ForgetfulStorage` keeps
 //! its entries in a `DashMap`. Given a data directory it also keeps each one
 //! in a file (`durable`): a new or changed record is on the device before the
 //! write returns. A renewal of the same bytes only moves the expiry, in
@@ -24,7 +24,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use dashmap::mapref::entry::{Entry, VacantEntry};
+mod writer;
+
+use dashmap::mapref::entry::Entry;
 use dashmap::DashMap;
 
 use crate::auth_handler::tree::tree_form;
@@ -57,7 +59,7 @@ pub enum StorageWriteStatus {
     AlreadyStored,
     Conflict,
     CapacityExceeded,
-    /// The record could not be made durable: nothing was written.
+    /// Durability could not be confirmed. A rename may have succeeded.
     WriteFailed,
 }
 
@@ -70,11 +72,13 @@ pub enum ReplaceStatus {
     Changed,
     /// The new value does not fit in the storage budget: nothing written.
     CapacityExceeded,
-    /// The new value could not be made durable: nothing written.
+    /// Durability could not be confirmed. A rename may have succeeded.
     WriteFailed,
 }
 
-/// Abstract key-value store interface.
+/// Synchronous key-value store interface. With persistent storage, single-key
+/// operations can block on disk for this key. Iterators see installed values.
+/// The server uses the asynchronous methods in `storage::writer`.
 ///
 /// All methods take `&self` — implementations must be internally synchronized
 /// (e.g. via `DashMap` or `Mutex`) so they can be shared across async tasks.
@@ -132,7 +136,7 @@ enum Slot {
     /// the time its file was written, the renewal that file holds; a later
     /// renewal reaches the disk in the file of renewals. `unconfirmed` when
     /// its file was renamed into place but the directory could not be
-    /// flushed, so that a power cut may still lose it (`renew_held`).
+    /// flushed, so that a power cut may still lose it (`prepare`).
     Record {
         value: Vec<u8>,
         renewed_at: u64,
@@ -178,6 +182,37 @@ enum Settled {
     Gone,
 }
 
+enum Condition<'a> {
+    Any,
+    Absent,
+    Matches(&'a [u8]),
+}
+
+impl ReplaceStatus {
+    fn from_write(status: StorageWriteStatus) -> Self {
+        match status {
+            StorageWriteStatus::Stored | StorageWriteStatus::AlreadyStored => Self::Replaced,
+            StorageWriteStatus::Conflict => Self::Changed,
+            StorageWriteStatus::CapacityExceeded => Self::CapacityExceeded,
+            StorageWriteStatus::WriteFailed => Self::WriteFailed,
+        }
+    }
+}
+
+enum Prepared {
+    Finished(StorageWriteStatus),
+    Persist(Write),
+}
+
+struct Write {
+    key: Vec<u8>,
+    value: Vec<u8>,
+    at: u64,
+    renewal: bool,
+    extra: usize,
+    freed: usize,
+}
+
 /// A concurrent store backed by `DashMap` with lazy TTL expiry, optionally
 /// mirrored in a data directory.
 ///
@@ -189,6 +224,7 @@ pub struct ForgetfulStorage {
     max_storage_bytes: usize,
     clock: Clock,
     durable: Option<DurableDir>,
+    writer: Option<writer::Writer>,
     flush_interval: Duration,
     /// A record was renewed since the last `flush_renewals`.
     renewed: AtomicBool,
@@ -221,6 +257,7 @@ impl ForgetfulStorage {
             max_storage_bytes,
             clock,
             durable: None,
+            writer: None,
             flush_interval: DEFAULT_FLUSH_INTERVAL,
             renewed: AtomicBool::new(false),
             flushing: Mutex::new(()),
@@ -271,6 +308,7 @@ impl ForgetfulStorage {
                 loading.left
             );
         }
+        store.writer = Some(writer::Writer::start()?);
         store.durable = Some(durable);
         Ok(store)
     }
@@ -425,6 +463,12 @@ impl ForgetfulStorage {
             .count()
     }
 
+    pub(crate) fn contains_live(&self, key: &[u8]) -> bool {
+        self.data
+            .get(key)
+            .is_some_and(|slot| self.live_value(&slot, self.now()).is_some())
+    }
+
     /// The keys of the live records, without copying the records.
     pub fn live_keys(&self) -> Vec<Vec<u8>> {
         let now = self.now();
@@ -477,6 +521,9 @@ impl ForgetfulStorage {
     /// `get` does not return. `None` while the record is live in memory, as
     /// `get` returns it.
     pub fn marker(&self, key: &[u8]) -> Option<u64> {
+        if let Some(writer) = &self.writer {
+            writer.blocking_wait(key);
+        }
         let slot = self.data.get(key)?;
         self.marker_of(key, &slot, self.now())
     }
@@ -484,6 +531,14 @@ impl ForgetfulStorage {
     /// The live record of `key`, or else the position remembered for it,
     /// read under one lock.
     pub fn record_or_marker(&self, key: &[u8]) -> (Option<Vec<u8>>, Option<u64>) {
+        if let Some(writer) = &self.writer {
+            writer.blocking_wait(key);
+        }
+        self.snapshot(key)
+    }
+
+    /// The last installed value, also used for advisory checks without waiting.
+    pub(crate) fn snapshot(&self, key: &[u8]) -> (Option<Vec<u8>>, Option<u64>) {
         let now = self.now();
         let Some(slot) = self.data.get(key) else {
             return (None, None);
@@ -585,31 +640,34 @@ impl ForgetfulStorage {
             .collect();
         let mut changed = 0;
         for key in expired {
-            // Settled again under the entry: it may have been written since.
-            let Entry::Occupied(mut entry) = self.data.entry(key) else {
+            // A persistent writer cannot take this key between the second
+            // expiry check and the file operation. Other keys stay readable.
+            let _lease = self.writer.as_ref().map(|w| w.blocking_lease(&key));
+            let Entry::Occupied(mut entry) = self.data.entry(key.clone()) else {
                 continue;
             };
-            match self.settle(entry.key(), entry.get(), now) {
+            let old = charge(&key, entry.get());
+            let next = match self.settle(&key, entry.get(), self.now()) {
                 Settled::Live => continue,
-                Settled::Marker { seq, until } => {
-                    let marker = Slot::Marker { seq, until };
-                    self.release_bytes(
-                        charge(entry.key(), entry.get())
-                            .saturating_sub(charge(entry.key(), &marker)),
-                    );
-                    if let Some(durable) = &self.durable {
-                        report(entry.key(), durable.write_marker(entry.key(), seq, until));
-                    }
-                    *entry.get_mut() = marker;
+                Settled::Marker { seq, until } => Some(Slot::Marker { seq, until }),
+                Settled::Gone => None,
+            };
+            let freed = old.saturating_sub(next.as_ref().map_or(0, |slot| charge(&key, slot)));
+            if let Some(durable) = &self.durable {
+                drop(entry);
+                if let Some(Slot::Marker { seq, until }) = next {
+                    report(&key, durable.write_marker(&key, seq, until));
+                    self.data.insert(key, Slot::Marker { seq, until });
+                } else {
+                    report(&key, durable.remove(&key));
+                    self.data.remove(&key);
                 }
-                Settled::Gone => {
-                    self.release_bytes(charge(entry.key(), entry.get()));
-                    if let Some(durable) = &self.durable {
-                        report(entry.key(), durable.remove(entry.key()));
-                    }
-                    entry.remove();
-                }
+            } else if let Some(marker) = next {
+                *entry.get_mut() = marker;
+            } else {
+                entry.remove();
             }
+            self.release_bytes(freed);
             changed += 1;
         }
         changed
@@ -683,6 +741,10 @@ impl ForgetfulStorage {
         let Some(durable) = &self.durable else {
             return Persisted::Durably;
         };
+        #[cfg(test)]
+        if let Some(writer) = &self.writer {
+            writer.run_hook();
+        }
         match durable.write_record(key, value, self.expires(now)) {
             Ok(Written::Durably) => Persisted::Durably,
             Ok(Written::NotFlushed(error)) => {
@@ -699,68 +761,133 @@ impl ForgetfulStorage {
         }
     }
 
-    /// Insert the record `value`, written at `now`, under a vacant key:
-    /// first on disk, then in memory, within the budget.
-    fn insert_new(
-        &self,
-        entry: VacantEntry<'_, Vec<u8>, Slot>,
-        value: Vec<u8>,
-        now: u64,
-    ) -> StorageWriteStatus {
-        let cost = entry.key().len() + value.len();
-        if !self.reserve_bytes(cost) {
-            return StorageWriteStatus::CapacityExceeded;
+    /// A persistent writer already owns this key. Check the CAS under the
+    /// entry lock, reserve growth, then release the shard before any I/O.
+    /// Memory-only writes and ordinary renewals finish under this lock.
+    fn prepare(&self, key: Vec<u8>, value: Vec<u8>, condition: Condition<'_>) -> Prepared {
+        use StorageWriteStatus::*;
+        let mut entry = self.data.entry(key);
+        let now = self.now();
+        let mut at = now;
+        let mut renewal = false;
+        let old = match &mut entry {
+            Entry::Vacant(_) => {
+                if matches!(condition, Condition::Matches(_)) {
+                    return Prepared::Finished(Conflict);
+                }
+                0
+            }
+            Entry::Occupied(occupied) => {
+                let held = self.live_value(occupied.get(), now);
+                match condition {
+                    Condition::Matches(expected) if held.map(Vec::as_slice) != Some(expected) => {
+                        return Prepared::Finished(Conflict)
+                    }
+                    Condition::Absent if held.is_some_and(|v| v != &value) => {
+                        return Prepared::Finished(Conflict)
+                    }
+                    _ => {}
+                }
+                if held == Some(&value) {
+                    if let Slot::Record {
+                        renewed_at,
+                        unconfirmed: true,
+                        ..
+                    } = occupied.get()
+                    {
+                        // A failed directory flush needs another full write.
+                        at = now.max(*renewed_at);
+                        renewal = true;
+                    } else {
+                        self.renew(occupied.get_mut(), now);
+                        return Prepared::Finished(AlreadyStored);
+                    }
+                }
+                let key = occupied.key();
+                let cost = charge(key, occupied.get());
+                if let Slot::OnDisk {
+                    digest, renewed_at, ..
+                } = occupied.get()
+                {
+                    if now < self.expires(*renewed_at) && *digest == digest_bytes(&value) {
+                        return Prepared::Finished(self.take_back(
+                            cost,
+                            key.len() + value.len(),
+                            occupied.get_mut(),
+                            value,
+                            now,
+                        ));
+                    }
+                }
+                cost
+            }
+        };
+        let new = entry.key().len() + value.len();
+        let extra = new.saturating_sub(old);
+        if extra != 0 && !self.reserve_bytes(extra) {
+            return Prepared::Finished(CapacityExceeded);
         }
-        let persisted = self.persist_record(entry.key(), &value, now);
-        if persisted == Persisted::Failed {
-            self.release_bytes(cost);
-            return StorageWriteStatus::WriteFailed;
+        let freed = old.saturating_sub(new);
+        if self.durable.is_none() {
+            entry.insert(Slot::Record {
+                value,
+                renewed_at: at,
+                written_at: at,
+                unconfirmed: false,
+            });
+            self.release_bytes(freed);
+            return Prepared::Finished(Stored);
         }
-        entry.insert(Slot::Record {
+        Prepared::Persist(Write {
+            key: entry.key().clone(),
             value,
-            renewed_at: now,
-            written_at: now,
-            unconfirmed: persisted == Persisted::NotFlushed,
-        });
-        persisted.status()
+            at,
+            renewal,
+            extra,
+            freed,
+        })
     }
 
-    /// Make `slot`, of `key`, the record `value` written at `now`: first on
-    /// disk, then in memory, within the budget. Only a live record on disk
-    /// can be taken back without a write. After expiry the new deadline
-    /// must reach disk even if pruning has yet to replace the old file.
-    fn write_slot(
-        &self,
-        key: &[u8],
-        slot: &mut Slot,
-        value: Vec<u8>,
-        now: u64,
-    ) -> StorageWriteStatus {
-        if let Slot::OnDisk {
-            digest, renewed_at, ..
-        } = slot
-        {
-            if now < self.expires(*renewed_at) && *digest == digest_bytes(&value) {
-                return self.take_back(key, slot, value, now);
-            }
-        }
-        let (old, new) = (charge(key, slot), key.len() + value.len());
-        if new > old && !self.reserve_bytes(new - old) {
-            return StorageWriteStatus::CapacityExceeded;
-        }
-        let persisted = self.persist_record(key, &value, now);
+    /// The key stays reserved across the write and the short RAM update.
+    /// After rename even a failed directory flush changes what a restart
+    /// would see. Keep those bytes unconfirmed until a full rewrite.
+    fn commit(&self, plan: Write) -> StorageWriteStatus {
+        let Write {
+            key,
+            value,
+            at,
+            renewal,
+            extra,
+            freed,
+        } = plan;
+        let persisted = self.persist_record(&key, &value, at);
         if persisted == Persisted::Failed {
-            self.release_bytes(new.saturating_sub(old));
+            self.release_bytes(extra);
             return StorageWriteStatus::WriteFailed;
         }
-        self.release_bytes(old.saturating_sub(new));
-        *slot = Slot::Record {
-            value,
-            renewed_at: now,
-            written_at: now,
-            unconfirmed: persisted == Persisted::NotFlushed,
-        };
-        persisted.status()
+        self.data.insert(
+            key,
+            Slot::Record {
+                value,
+                renewed_at: at,
+                written_at: at,
+                unconfirmed: persisted == Persisted::NotFlushed,
+            },
+        );
+        self.release_bytes(freed);
+        if renewal && persisted == Persisted::Durably {
+            StorageWriteStatus::AlreadyStored
+        } else {
+            persisted.status()
+        }
+    }
+
+    fn write(&self, key: Vec<u8>, value: Vec<u8>, condition: Condition<'_>) -> StorageWriteStatus {
+        let _lease = self.writer.as_ref().map(|w| w.blocking_lease(&key));
+        match self.prepare(key, value, condition) {
+            Prepared::Persist(plan) => self.commit(plan),
+            Prepared::Finished(status) => status,
+        }
     }
 
     /// Take back into memory the record `slot` holds on disk, for `key`,
@@ -770,7 +897,8 @@ impl ForgetfulStorage {
     /// the same bytes are.
     fn take_back(
         &self,
-        key: &[u8],
+        old: usize,
+        new: usize,
         slot: &mut Slot,
         value: Vec<u8>,
         now: u64,
@@ -783,7 +911,6 @@ impl ForgetfulStorage {
         else {
             return StorageWriteStatus::Conflict;
         };
-        let (old, new) = (charge(key, slot), key.len() + value.len());
         if new > old && !self.reserve_bytes(new - old) {
             return StorageWriteStatus::CapacityExceeded;
         }
@@ -837,48 +964,8 @@ impl ForgetfulStorage {
             }
         }
     }
-
-    /// A write of the bytes that `slot`, a live record of `key`, holds: a
-    /// renewal, `AlreadyStored`. A record whose file was renamed into place
-    /// without its directory flushed is written whole again instead, and
-    /// confirmed only once that write is durable: a flush that succeeds
-    /// after a failed one does not prove that the earlier rename reached
-    /// the device (PostgreSQL wiki, "Fsync Errors"); confirmed at once, it
-    /// counted for its sender as a copy that a power cut could still lose.
-    /// Its file is written with the later of its renewal and `now`, as
-    /// `renew` keeps it.
-    fn renew_held(&self, key: &[u8], slot: &mut Slot, now: u64) -> StorageWriteStatus {
-        match slot {
-            Slot::Record {
-                value,
-                renewed_at,
-                written_at,
-                unconfirmed,
-            } if *unconfirmed => {
-                let at = (*renewed_at).max(now);
-                match self.persist_record(key, value, at) {
-                    Persisted::Failed => StorageWriteStatus::WriteFailed,
-                    persisted => {
-                        (*renewed_at, *written_at) = (at, at);
-                        *unconfirmed = persisted == Persisted::NotFlushed;
-                        if *unconfirmed {
-                            StorageWriteStatus::WriteFailed
-                        } else {
-                            StorageWriteStatus::AlreadyStored
-                        }
-                    }
-                }
-            }
-            _ => {
-                self.renew(slot, now);
-                StorageWriteStatus::AlreadyStored
-            }
-        }
-    }
 }
 
-/// `true` when `result`, a file operation for `key`, succeeded; a failure
-/// is logged.
 /// Whether the record of a write is in its file.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Persisted {
@@ -920,62 +1007,21 @@ fn charge(key: &[u8], slot: &Slot) -> usize {
 
 impl IStorage for ForgetfulStorage {
     fn set(&self, key: Vec<u8>, value: Vec<u8>) -> StorageWriteStatus {
-        let now = self.now();
-        match self.data.entry(key) {
-            Entry::Vacant(entry) => self.insert_new(entry, value, now),
-            Entry::Occupied(mut entry) => {
-                let key = entry.key().clone();
-                if self.live_value(entry.get(), now) == Some(&value) {
-                    return self.renew_held(&key, entry.get_mut(), now);
-                }
-                self.write_slot(&key, entry.get_mut(), value, now)
-            }
-        }
+        self.write(key, value, Condition::Any)
     }
 
     fn insert_if_absent(&self, key: Vec<u8>, value: Vec<u8>) -> StorageWriteStatus {
-        let now = self.now();
-        match self.data.entry(key) {
-            Entry::Vacant(entry) => self.insert_new(entry, value, now),
-            Entry::Occupied(mut entry) => match self.live_value(entry.get(), now) {
-                Some(held) if *held == value => {
-                    let key = entry.key().clone();
-                    self.renew_held(&key, entry.get_mut(), now)
-                }
-                Some(_) => StorageWriteStatus::Conflict,
-                // An expired record, or a marker, is as good as absent.
-                None => {
-                    let key = entry.key().clone();
-                    self.write_slot(&key, entry.get_mut(), value, now)
-                }
-            },
-        }
+        self.write(key, value, Condition::Absent)
     }
 
     fn replace_if(&self, key: &[u8], expected: &[u8], new: Vec<u8>) -> ReplaceStatus {
-        // Under the lock of this one entry, with no `.await`, as
-        // `insert_if_absent`: nothing else writes the key in between.
-        let now = self.now();
-        let Some(mut entry) = self.data.get_mut(key) else {
-            return ReplaceStatus::Changed;
-        };
-        if self.live_value(&entry, now).map(Vec::as_slice) != Some(expected) {
-            return ReplaceStatus::Changed;
-        }
-        if new == expected {
-            return match self.renew_held(key, &mut entry, now) {
-                StorageWriteStatus::AlreadyStored => ReplaceStatus::Replaced,
-                _ => ReplaceStatus::WriteFailed,
-            };
-        }
-        match self.write_slot(key, &mut entry, new, now) {
-            StorageWriteStatus::CapacityExceeded => ReplaceStatus::CapacityExceeded,
-            StorageWriteStatus::WriteFailed => ReplaceStatus::WriteFailed,
-            _ => ReplaceStatus::Replaced,
-        }
+        ReplaceStatus::from_write(self.write(key.to_vec(), new, Condition::Matches(expected)))
     }
 
     fn get_default(&self, key: &[u8], default: Option<Vec<u8>>) -> Option<Vec<u8>> {
+        if let Some(writer) = &self.writer {
+            writer.blocking_wait(key);
+        }
         let now = self.now();
         self.data
             .get(key)

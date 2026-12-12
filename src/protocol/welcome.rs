@@ -161,7 +161,7 @@ impl KademliaProtocol {
         keys.truncate(selected);
         stream::iter(keys)
             .for_each_concurrent(REPLICATION_CONCURRENCY, |key| async move {
-                if let Some(value) = self.storage.get_if_due(&key, 0) {
+                if let Some(value) = self.storage.current_due(&key, 0).await {
                     self.call_store_rpc(node, key, value).await;
                 }
             })

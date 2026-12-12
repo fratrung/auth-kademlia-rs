@@ -10,7 +10,7 @@ use crate::auth_handler::rules::{decide_locally, Held, Local};
 use crate::crawling::{NodeSpiderCrawl, RPCFindResponse, SpiderProtocol};
 use crate::node::{select_responsible_nodes, Node};
 use crate::protocol::messages::StoreStatus;
-use crate::storage::{IStorage, ReplaceStatus};
+use crate::storage::ReplaceStatus;
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
 use super::KademliaProtocol;
@@ -27,7 +27,7 @@ impl KademliaProtocol {
             if nodes.is_empty() {
                 continue;
             }
-            if let Some(value) = self.storage.get_if_due(&key, age_secs) {
+            if let Some(value) = self.storage.current_due(&key, age_secs).await {
                 self.republish_to(key, value, &nodes).await;
             }
         }
@@ -122,12 +122,13 @@ impl KademliaProtocol {
         if !self.verify_for_key(key, &record).await {
             return false;
         }
-        self.storage.replace_if(key, held, record) == ReplaceStatus::Replaced
+        self.storage.replace_async(key, held, record).await == ReplaceStatus::Replaced
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::storage::IStorage;
     use std::collections::HashSet;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
