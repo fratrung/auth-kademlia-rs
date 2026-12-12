@@ -19,6 +19,8 @@ pub(super) struct Writer {
     jobs: mpsc::Sender<Job>,
     #[cfg(test)]
     before_write: Mutex<Option<Job>>,
+    #[cfg(test)]
+    record_writes: AtomicUsize,
     bytes: Arc<Semaphore>,
     active: Arc<Active>,
 }
@@ -52,6 +54,7 @@ impl Drop for Lease {
 impl Writer {
     #[cfg(test)]
     pub(super) fn run_hook(&self) {
+        self.record_writes.fetch_add(1, Ordering::Relaxed);
         let hook = self.before_write.lock().unwrap().take();
         if let Some(hook) = hook {
             hook();
@@ -73,6 +76,8 @@ impl Writer {
             jobs,
             #[cfg(test)]
             before_write: Mutex::new(None),
+            #[cfg(test)]
+            record_writes: AtomicUsize::new(0),
             bytes: Arc::new(Semaphore::new(MAX_WRITE_BYTES)),
             active: Arc::default(),
         })
@@ -271,6 +276,15 @@ impl ForgetfulStorage {
 
 #[cfg(test)]
 impl ForgetfulStorage {
+    /// Attempts to write a record file, excluding the file of renewals.
+    pub(crate) fn record_writes(&self) -> usize {
+        self.writer
+            .as_ref()
+            .unwrap()
+            .record_writes
+            .load(Ordering::Relaxed)
+    }
+
     /// Pause the next write at the point where it enters the filesystem.
     /// Dropping the release handle also lets the writer finish.
     pub(crate) fn pause_write(&self) -> (oneshot::Receiver<()>, std::sync::mpsc::Sender<()>) {
