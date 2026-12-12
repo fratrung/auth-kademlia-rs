@@ -242,7 +242,7 @@ AuthKademlia was introduced in:
 
 ## AI assistance
 
-Developed with the assistance of Opus 5.5 (xhigh) and GPT Astra 6.2.
+Developed with the assistance of GPT Astra 6.3, Opus 5.5, and GPT Sol 6.2.
 
 ## License
 
