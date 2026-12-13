@@ -1,0 +1,309 @@
+=== 2026-12-13 17:10:22 start (pilot: compare attacks check sync outage data) on auth-kademlia-testbed:full-7053285, swap 906 MiB
+=== auth-kademlia-testbed:full-7053285 sha256:31ce15311ace43fd9cee3a1ac23d2c901e71553a32b2034ee72d20a0a4cab11e 705328553ce42d39080f6cbe5d887139a51ebf97
+=== testbed/ at 705328553ce42d39080f6cbe5d887139a51ebf97
+Mem:           15398        2306        1003           4       12190       13091
+Swap:          39098         906       38192
+=== 2026-12-13 17:10:22 compare-lan-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile lan --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:10:45 compare-lan-up: exit 0, host drops 0, host CPU 23%, load 5.47 1.62 0.74, swap 906 MiB
+=== 2026-12-13 17:10:45 compare-lan-e1: testbed/measure.py publish --rounds 2
+=== 2026-12-13 17:10:50 compare-lan-e1: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 67%, load 10.00 2.63 1.07, swap 906 MiB
+=== 2026-12-13 17:10:50 compare-lan-update: testbed/measure.py update --rounds 2 --restart 1
+=== 2026-12-13 17:10:57 compare-lan-update: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 51%, load 15.53 3.89 1.48, swap 906 MiB
+=== 2026-12-13 17:10:57 compare-lan-e2: testbed/measure.py publish --rounds 2 --watchers 0 --counters
+=== 2026-12-13 17:11:10 compare-lan-e2: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 78%, load 24.17 6.30 2.31, swap 906 MiB
+=== 2026-12-13 17:11:10 compare-lan-update-counters: testbed/measure.py update --rounds 2 --restart 1 --counters
+=== 2026-12-13 17:11:22 compare-lan-update-counters: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 66%, load 27.53 8.01 2.93, swap 906 MiB
+=== 2026-12-13 17:11:25 compare-lan-logs: no error or panic
+=== 2026-12-13 17:11:26 compare-lan-down: testbed/testbed.py down
+=== 2026-12-13 17:11:34 compare-lan-down: exit 0, host drops 0, host CPU 34%, load 26.43 8.43 3.13, swap 906 MiB
+=== 2026-12-13 17:11:34 compare-wan-eu-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-eu --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:12:00 compare-wan-eu-up: exit 0, host drops 0, host CPU 24%, load 18.55 8.04 3.14, swap 905 MiB
+=== 2026-12-13 17:12:00 compare-wan-eu-e1: testbed/measure.py publish --rounds 2
+=== 2026-12-13 17:12:05 compare-wan-eu-e1: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 60%, load 22.59 9.05 3.49, swap 905 MiB
+=== 2026-12-13 17:12:05 compare-wan-eu-update: testbed/measure.py update --rounds 2 --restart 1
+=== 2026-12-13 17:12:13 compare-wan-eu-update: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 47%, load 21.26 9.23 3.61, swap 905 MiB
+=== 2026-12-13 17:12:13 compare-wan-eu-e2: testbed/measure.py publish --rounds 2 --watchers 0 --counters
+=== 2026-12-13 17:12:26 compare-wan-eu-e2: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 78%, load 29.92 11.48 4.40, swap 905 MiB
+=== 2026-12-13 17:12:26 compare-wan-eu-update-counters: testbed/measure.py update --rounds 2 --restart 1 --counters
+=== 2026-12-13 17:12:39 compare-wan-eu-update-counters: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 64%, load 26.20 11.58 4.55, swap 905 MiB
+=== 2026-12-13 17:12:42 compare-wan-eu-logs: no error or panic
+=== 2026-12-13 17:12:42 compare-wan-eu-down: testbed/testbed.py down
+=== 2026-12-13 17:12:50 compare-wan-eu-down: exit 0, host drops 0, host CPU 34%, load 22.97 11.36 4.56, swap 905 MiB
+=== 2026-12-13 17:12:50 compare-wan-atlantic-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-atlantic --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:13:16 compare-wan-atlantic-up: exit 0, host drops 0, host CPU 24%, load 18.82 11.24 4.69, swap 905 MiB
+=== 2026-12-13 17:13:17 compare-wan-atlantic-e1: testbed/measure.py publish --rounds 2
+=== 2026-12-13 17:13:22 compare-wan-atlantic-e1: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 50%, load 17.31 11.05 4.67, swap 905 MiB
+=== 2026-12-13 17:13:22 compare-wan-atlantic-update: testbed/measure.py update --rounds 2 --restart 1
+=== 2026-12-13 17:13:32 compare-wan-atlantic-update: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 35%, load 13.84 10.59 4.62, swap 905 MiB
+=== 2026-12-13 17:13:33 compare-wan-atlantic-update-counters: testbed/measure.py update --rounds 2 --restart 1 --counters
+=== 2026-12-13 17:13:48 compare-wan-atlantic-update-counters: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 53%, load 21.57 12.45 5.32, swap 905 MiB
+=== 2026-12-13 17:13:51 compare-wan-atlantic-logs: no error or panic
+=== 2026-12-13 17:13:52 compare-wan-atlantic-down: testbed/testbed.py down
+=== 2026-12-13 17:14:00 compare-wan-atlantic-down: exit 0, host drops 0, host CPU 34%, load 34.64 15.65 6.45, swap 905 MiB
+=== 2026-12-13 17:14:00 compare-wan-eu-loss0.5-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-eu --loss 0.5 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:14:23 compare-wan-eu-loss0.5-up: exit 0, host drops 0, host CPU 23%, load 25.11 14.88 6.43, swap 905 MiB
+=== 2026-12-13 17:14:23 compare-wan-eu-loss0.5-e1: testbed/measure.py publish --rounds 4
+=== 2026-12-13 17:14:33 compare-wan-eu-loss0.5-e1: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 51%, load 32.04 16.69 7.11, swap 905 MiB
+=== 2026-12-13 17:14:33 compare-wan-eu-loss0.5-update: testbed/measure.py update --rounds 2 --restart 1
+=== 2026-12-13 17:14:43 compare-wan-eu-loss0.5-update: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 36%, load 32.88 17.33 7.42, swap 905 MiB
+=== 2026-12-13 17:14:43 compare-wan-eu-loss0.5-e2: testbed/measure.py publish --rounds 4 --watchers 0 --counters
+=== 2026-12-13 17:15:10 compare-wan-eu-loss0.5-e2: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 73%, load 31.01 18.08 7.93, swap 905 MiB
+=== 2026-12-13 17:15:11 compare-wan-eu-loss0.5-update-counters: testbed/measure.py update --rounds 2 --restart 1 --counters
+=== 2026-12-13 17:15:25 compare-wan-eu-loss0.5-update-counters: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 58%, load 35.48 19.63 8.59, swap 904 MiB
+=== 2026-12-13 17:15:28 compare-wan-eu-loss0.5-logs: no error or panic
+=== 2026-12-13 17:15:28 compare-wan-eu-loss0.5-down: testbed/testbed.py down
+=== 2026-12-13 17:15:36 compare-wan-eu-loss0.5-down: exit 0, host drops 0, host CPU 34%, load 36.42 20.31 8.93, swap 904 MiB
+=== 2026-12-13 17:15:36 attacks-k3-lan-up: testbed/testbed.py up --nodes 10 --k 3 --alpha 3 --profile lan --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:15:38 attacks-k3-lan-up: exit 0, host drops 0, host CPU 17%, load 33.58 19.99 8.89, swap 904 MiB
+=== 2026-12-13 17:15:38 attacks-k3-lan-race-start: testbed/attack.py start --mode race
+=== 2026-12-13 17:15:40 attacks-k3-lan-race-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 3%, load 33.58 19.99 8.89, swap 904 MiB
+=== 2026-12-13 17:15:40 attacks-k3-lan-race: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:15:44 attacks-k3-lan-race: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 9%, load 30.97 19.67 8.85, swap 904 MiB
+=== 2026-12-13 17:15:45 attacks-k3-lan-race-stop: testbed/attack.py stop
+=== 2026-12-13 17:15:45 attacks-k3-lan-race-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 8%, load 30.97 19.67 8.85, swap 904 MiB
+=== 2026-12-13 17:15:45 attacks-k3-lan-logs: no error or panic
+=== 2026-12-13 17:15:45 attacks-k3-lan-down: testbed/testbed.py down
+=== 2026-12-13 17:15:46 attacks-k3-lan-down: exit 0, host drops 0, host CPU 18%, load 30.97 19.67 8.85, swap 904 MiB
+=== 2026-12-13 17:15:46 attacks-k3-wan-eu-up: testbed/testbed.py up --nodes 10 --k 3 --alpha 3 --profile wan-eu --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:15:51 attacks-k3-wan-eu-up: exit 0, host drops 0, host CPU 10%, load 28.49 19.34 8.80, swap 904 MiB
+=== 2026-12-13 17:15:51 attacks-k3-wan-eu-race-start: testbed/attack.py start --mode race
+=== 2026-12-13 17:15:52 attacks-k3-wan-eu-race-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 3%, load 28.49 19.34 8.80, swap 904 MiB
+=== 2026-12-13 17:15:52 attacks-k3-wan-eu-race: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:15:57 attacks-k3-wan-eu-race: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 8%, load 26.29 19.04 8.76, swap 904 MiB
+=== 2026-12-13 17:15:57 attacks-k3-wan-eu-race-stop: testbed/attack.py stop
+=== 2026-12-13 17:15:58 attacks-k3-wan-eu-race-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 7%, load 24.26 18.74 8.71, swap 904 MiB
+=== 2026-12-13 17:15:58 attacks-k3-wan-eu-burst-start: testbed/attack.py start --mode burst
+=== 2026-12-13 17:15:59 attacks-k3-wan-eu-burst-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 2%, load 24.26 18.74 8.71, swap 904 MiB
+=== 2026-12-13 17:15:59 attacks-k3-wan-eu-burst: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:16:04 attacks-k3-wan-eu-burst: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 9%, load 22.40 18.45 8.67, swap 904 MiB
+=== 2026-12-13 17:16:04 attacks-k3-wan-eu-burst-stop: testbed/attack.py stop
+=== 2026-12-13 17:16:05 attacks-k3-wan-eu-burst-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 8%, load 22.40 18.45 8.67, swap 904 MiB
+=== 2026-12-13 17:16:05 attacks-k3-wan-eu-restart-control: testbed/attack.py restart --rounds 2
+=== 2026-12-13 17:16:14 attacks-k3-wan-eu-restart-control: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 5%, load 18.95 17.84 8.58, swap 904 MiB
+=== 2026-12-13 17:16:14 attacks-k3-wan-eu-persist-start: testbed/attack.py start --mode persist
+=== 2026-12-13 17:16:16 attacks-k3-wan-eu-persist-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 2%, load 18.95 17.84 8.58, swap 904 MiB
+=== 2026-12-13 17:16:16 attacks-k3-wan-eu-persist: testbed/attack.py restart --rounds 2
+=== 2026-12-13 17:16:25 attacks-k3-wan-eu-persist: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 6%, load 16.04 17.25 8.49, swap 904 MiB
+=== 2026-12-13 17:16:25 attacks-k3-wan-eu-persist-stop: testbed/attack.py stop
+=== 2026-12-13 17:16:26 attacks-k3-wan-eu-persist-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 9%, load 16.04 17.25 8.49, swap 904 MiB
+=== 2026-12-13 17:16:26 attacks-k3-wan-eu-successor-start: testbed/attack.py start --mode successor
+=== 2026-12-13 17:16:27 attacks-k3-wan-eu-successor-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 2%, load 16.04 17.25 8.49, swap 904 MiB
+=== 2026-12-13 17:16:27 attacks-k3-wan-eu-successor: testbed/attack.py restart --rounds 2 --no-crash
+=== 2026-12-13 17:16:36 attacks-k3-wan-eu-successor: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 4%, load 13.65 16.70 8.40, swap 904 MiB
+=== 2026-12-13 17:16:36 attacks-k3-wan-eu-successor-stop: testbed/attack.py stop
+=== 2026-12-13 17:16:36 attacks-k3-wan-eu-successor-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 8%, load 13.65 16.70 8.40, swap 904 MiB
+=== 2026-12-13 17:16:36 attacks-k3-wan-eu-logs: no error or panic
+=== 2026-12-13 17:16:37 attacks-k3-wan-eu-down: testbed/testbed.py down
+=== 2026-12-13 17:16:38 attacks-k3-wan-eu-down: exit 0, host drops 0, host CPU 16%, load 13.52 16.62 8.42, swap 904 MiB
+=== 2026-12-13 17:16:38 attacks-k3-wan-atlantic-up: testbed/testbed.py up --nodes 10 --k 3 --alpha 3 --profile wan-atlantic --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:16:42 attacks-k3-wan-atlantic-up: exit 0, host drops 0, host CPU 10%, load 13.52 16.62 8.42, swap 904 MiB
+=== 2026-12-13 17:16:42 attacks-k3-wan-atlantic-race-start: testbed/attack.py start --mode race
+=== 2026-12-13 17:16:44 attacks-k3-wan-atlantic-race-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 3%, load 12.43 16.34 8.37, swap 904 MiB
+=== 2026-12-13 17:16:44 attacks-k3-wan-atlantic-race: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:16:50 attacks-k3-wan-atlantic-race: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 7%, load 11.60 16.10 8.34, swap 904 MiB
+=== 2026-12-13 17:16:50 attacks-k3-wan-atlantic-race-stop: testbed/attack.py stop
+=== 2026-12-13 17:16:50 attacks-k3-wan-atlantic-race-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 9%, load 11.60 16.10 8.34, swap 904 MiB
+=== 2026-12-13 17:16:51 attacks-k3-wan-atlantic-logs: no error or panic
+=== 2026-12-13 17:16:51 attacks-k3-wan-atlantic-down: testbed/testbed.py down
+=== 2026-12-13 17:16:52 attacks-k3-wan-atlantic-down: exit 0, host drops 0, host CPU 18%, load 11.60 16.10 8.34, swap 904 MiB
+=== 2026-12-13 17:16:52 attacks-k20-wan-eu-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-eu --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:17:15 attacks-k20-wan-eu-up: exit 0, host drops 0, host CPU 23%, load 8.44 15.00 8.18, swap 904 MiB
+=== 2026-12-13 17:17:15 attacks-k20-wan-eu-race-start: testbed/attack.py start --mode race
+=== 2026-12-13 17:17:17 attacks-k20-wan-eu-race-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 5%, load 8.44 15.00 8.18, swap 904 MiB
+=== 2026-12-13 17:17:17 attacks-k20-wan-eu-race: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:17:25 attacks-k20-wan-eu-race: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 39%, load 9.15 14.95 8.24, swap 904 MiB
+=== 2026-12-13 17:17:25 attacks-k20-wan-eu-race-stop: testbed/attack.py stop
+=== 2026-12-13 17:17:26 attacks-k20-wan-eu-race-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 10%, load 9.15 14.95 8.24, swap 904 MiB
+=== 2026-12-13 17:17:26 attacks-k20-wan-eu-burst-start: testbed/attack.py start --mode burst
+=== 2026-12-13 17:17:28 attacks-k20-wan-eu-burst-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 3%, load 8.50 14.72 8.20, swap 904 MiB
+=== 2026-12-13 17:17:28 attacks-k20-wan-eu-burst: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:17:36 attacks-k20-wan-eu-burst: exit 0, host drops 0, UDP RcvbufErrors +450 (max tb-node-65 +97) under attack, host CPU 40%, load 10.14 14.95 8.31, swap 904 MiB
+=== 2026-12-13 17:17:36 attacks-k20-wan-eu-burst-stop: testbed/attack.py stop
+=== 2026-12-13 17:17:36 attacks-k20-wan-eu-burst-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 9%, load 10.14 14.95 8.31, swap 904 MiB
+=== 2026-12-13 17:17:37 attacks-k20-wan-eu-restart-control: testbed/attack.py restart --rounds 2
+=== 2026-12-13 17:17:51 attacks-k20-wan-eu-restart-control: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 34%, load 8.33 14.32 8.21, swap 904 MiB
+=== 2026-12-13 17:17:51 attacks-k20-wan-eu-persist-start: testbed/attack.py start --mode persist
+=== 2026-12-13 17:17:53 attacks-k20-wan-eu-persist-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 3%, load 7.67 14.08 8.16, swap 904 MiB
+=== 2026-12-13 17:17:53 attacks-k20-wan-eu-persist: testbed/attack.py restart --rounds 2
+=== 2026-12-13 17:18:08 attacks-k20-wan-eu-persist: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 42%, load 9.23 14.07 8.25, swap 904 MiB
+=== 2026-12-13 17:18:08 attacks-k20-wan-eu-persist-stop: testbed/attack.py stop
+=== 2026-12-13 17:18:08 attacks-k20-wan-eu-persist-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 10%, load 9.23 14.07 8.25, swap 904 MiB
+=== 2026-12-13 17:18:09 attacks-k20-wan-eu-successor-start: testbed/attack.py start --mode successor
+=== 2026-12-13 17:18:10 attacks-k20-wan-eu-successor-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 4%, load 9.23 14.07 8.25, swap 904 MiB
+=== 2026-12-13 17:18:11 attacks-k20-wan-eu-successor: testbed/attack.py restart --rounds 2 --no-crash
+=== 2026-12-13 17:18:24 attacks-k20-wan-eu-successor: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 35%, load 13.17 14.69 8.55, swap 904 MiB
+=== 2026-12-13 17:18:24 attacks-k20-wan-eu-successor-stop: testbed/attack.py stop
+=== 2026-12-13 17:18:25 attacks-k20-wan-eu-successor-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 11%, load 13.17 14.69 8.55, swap 904 MiB
+=== 2026-12-13 17:18:25 attacks-k20-wan-eu-liars0: testbed/measure.py update --rounds 2 --restart 1 --counters --liars 0
+=== 2026-12-13 17:18:38 attacks-k20-wan-eu-liars0: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 63%, load 21.30 16.43 9.22, swap 904 MiB
+=== 2026-12-13 17:18:39 attacks-k20-wan-eu-liars1: testbed/measure.py update --rounds 2 --restart 1 --counters --liars 1
+=== 2026-12-13 17:18:52 attacks-k20-wan-eu-liars1: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 62%, load 29.18 18.27 9.89, swap 904 MiB
+=== 2026-12-13 17:18:52 attacks-k20-wan-eu-liars12: testbed/measure.py update --rounds 2 --restart 1 --counters --liars 12
+=== 2026-12-13 17:19:09 attacks-k20-wan-eu-liars12: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 53%, load 32.33 19.61 10.51, swap 904 MiB
+=== 2026-12-13 17:19:09 attacks-k20-wan-eu-liars13: testbed/measure.py update --rounds 2 --restart 1 --counters --liars 13
+=== 2026-12-13 17:19:26 attacks-k20-wan-eu-liars13: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 52%, load 31.56 20.16 10.84, swap 904 MiB
+=== 2026-12-13 17:19:26 attacks-k20-wan-eu-liars18: testbed/measure.py update --rounds 2 --restart 1 --counters --liars 18
+=== 2026-12-13 17:19:44 attacks-k20-wan-eu-liars18: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 48%, load 30.19 20.50 11.14, swap 904 MiB
+=== 2026-12-13 17:19:44 attacks-k20-wan-eu-spoof-guessed-start: testbed/attack.py start --mode spoof --spoof-ids guessed
+=== 2026-12-13 17:19:46 attacks-k20-wan-eu-spoof-guessed-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 4%, load 30.19 20.50 11.14, swap 904 MiB
+=== 2026-12-13 17:19:46 attacks-k20-wan-eu-spoof-guessed: testbed/measure.py update --rounds 2 --restart 1 --counters
+=== 2026-12-13 17:19:59 attacks-k20-wan-eu-spoof-guessed: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 64%, load 27.39 20.36 11.25, swap 904 MiB
+=== 2026-12-13 17:20:00 attacks-k20-wan-eu-spoof-guessed-stop: testbed/attack.py stop
+=== 2026-12-13 17:20:00 attacks-k20-wan-eu-spoof-guessed-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 10%, load 27.39 20.36 11.25, swap 904 MiB
+=== 2026-12-13 17:20:00 attacks-k20-wan-eu-spoof-observed-start: testbed/attack.py start --mode spoof --spoof-ids observed
+=== 2026-12-13 17:20:02 attacks-k20-wan-eu-spoof-observed-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 4%, load 27.39 20.36 11.25, swap 904 MiB
+=== 2026-12-13 17:20:02 attacks-k20-wan-eu-spoof-observed: testbed/measure.py update --rounds 2 --restart 1 --counters
+=== 2026-12-13 17:20:16 attacks-k20-wan-eu-spoof-observed: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 64%, load 25.75 20.29 11.37, swap 904 MiB
+=== 2026-12-13 17:20:16 attacks-k20-wan-eu-spoof-observed-stop: testbed/attack.py stop
+=== 2026-12-13 17:20:17 attacks-k20-wan-eu-spoof-observed-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 10%, load 25.75 20.29 11.37, swap 904 MiB
+=== 2026-12-13 17:20:17 attacks-k20-wan-eu-churn-liars0: testbed/measure.py churn --duration 60 --liars 0
+=== 2026-12-13 17:21:18 attacks-k20-wan-eu-churn-liars0: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 4%, load 8.70 16.32 10.60, swap 904 MiB
+=== 2026-12-13 17:21:19 attacks-k20-wan-eu-churn-liars1: testbed/measure.py churn --duration 60 --liars 1
+=== 2026-12-13 17:22:20 attacks-k20-wan-eu-churn-liars1: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 4%, load 3.26 13.37 9.94, swap 904 MiB
+=== 2026-12-13 17:22:21 attacks-k20-wan-eu-churn-liars13: testbed/measure.py churn --duration 60 --liars 13
+=== 2026-12-13 17:23:24 attacks-k20-wan-eu-churn-liars13: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 4%, load 1.10 10.75 9.26, swap 904 MiB
+=== 2026-12-13 17:23:27 attacks-k20-wan-eu-logs: no error or panic
+=== 2026-12-13 17:23:27 attacks-k20-wan-eu-down: testbed/testbed.py down
+=== 2026-12-13 17:23:36 attacks-k20-wan-eu-down: exit 0, host drops 0, host CPU 32%, load 2.28 10.68 9.26, swap 904 MiB
+=== 2026-12-13 17:23:36 check-k3-lan-up: testbed/testbed.py up --nodes 10 --k 3 --alpha 3 --profile lan --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build --no-sync
+=== 2026-12-13 17:23:38 check-k3-lan-up: exit 0, host drops 0, host CPU 17%, load 2.58 10.60 9.24, swap 904 MiB
+=== 2026-12-13 17:23:38 check-k3-lan-race-start: testbed/attack.py start --mode race
+=== 2026-12-13 17:23:39 check-k3-lan-race-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 3%, load 2.58 10.60 9.24, swap 904 MiB
+=== 2026-12-13 17:23:39 check-k3-lan-race: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:23:44 check-k3-lan-race: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 9%, load 2.38 10.43 9.19, swap 904 MiB
+=== 2026-12-13 17:23:44 check-k3-lan-race-stop: testbed/attack.py stop
+=== 2026-12-13 17:23:44 check-k3-lan-race-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 7%, load 2.38 10.43 9.19, swap 904 MiB
+=== 2026-12-13 17:23:45 check-k3-lan-logs: no error or panic
+=== 2026-12-13 17:23:45 check-k3-lan-down: testbed/testbed.py down
+=== 2026-12-13 17:23:46 check-k3-lan-down: exit 0, host drops 0, host CPU 16%, load 2.38 10.43 9.19, swap 904 MiB
+=== 2026-12-13 17:23:46 check-k3-wan-eu-up: testbed/testbed.py up --nodes 10 --k 3 --alpha 3 --profile wan-eu --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build --no-sync
+=== 2026-12-13 17:23:50 check-k3-wan-eu-up: exit 0, host drops 0, host CPU 10%, load 2.35 10.29 9.15, swap 904 MiB
+=== 2026-12-13 17:23:50 check-k3-wan-eu-race-start: testbed/attack.py start --mode race
+=== 2026-12-13 17:23:52 check-k3-wan-eu-race-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 4%, load 2.35 10.29 9.15, swap 904 MiB
+=== 2026-12-13 17:23:52 check-k3-wan-eu-race: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:23:57 check-k3-wan-eu-race: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 8%, load 2.24 10.13 9.11, swap 904 MiB
+=== 2026-12-13 17:23:57 check-k3-wan-eu-race-stop: testbed/attack.py stop
+=== 2026-12-13 17:23:57 check-k3-wan-eu-race-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 7%, load 2.24 10.13 9.11, swap 904 MiB
+=== 2026-12-13 17:23:57 check-k3-wan-eu-burst-start: testbed/attack.py start --mode burst
+=== 2026-12-13 17:23:59 check-k3-wan-eu-burst-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 2%, load 2.06 9.96 9.06, swap 904 MiB
+=== 2026-12-13 17:23:59 check-k3-wan-eu-burst: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:24:04 check-k3-wan-eu-burst: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 8%, load 1.89 9.80 9.01, swap 904 MiB
+=== 2026-12-13 17:24:04 check-k3-wan-eu-burst-stop: testbed/attack.py stop
+=== 2026-12-13 17:24:04 check-k3-wan-eu-burst-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 7%, load 1.89 9.80 9.01, swap 904 MiB
+=== 2026-12-13 17:24:04 check-k3-wan-eu-logs: no error or panic
+=== 2026-12-13 17:24:04 check-k3-wan-eu-down: testbed/testbed.py down
+=== 2026-12-13 17:24:06 check-k3-wan-eu-down: exit 0, host drops 0, host CPU 17%, load 1.89 9.80 9.01, swap 904 MiB
+=== 2026-12-13 17:24:06 check-k3-wan-atlantic-up: testbed/testbed.py up --nodes 10 --k 3 --alpha 3 --profile wan-atlantic --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build --no-sync
+=== 2026-12-13 17:24:10 check-k3-wan-atlantic-up: exit 0, host drops 0, host CPU 10%, load 4.78 10.27 9.16, swap 903 MiB
+=== 2026-12-13 17:24:10 check-k3-wan-atlantic-race-start: testbed/attack.py start --mode race
+=== 2026-12-13 17:24:12 check-k3-wan-atlantic-race-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 3%, load 4.78 10.27 9.16, swap 903 MiB
+=== 2026-12-13 17:24:12 check-k3-wan-atlantic-race: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:24:18 check-k3-wan-atlantic-race: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 6%, load 4.27 9.98 9.08, swap 903 MiB
+=== 2026-12-13 17:24:18 check-k3-wan-atlantic-race-stop: testbed/attack.py stop
+=== 2026-12-13 17:24:19 check-k3-wan-atlantic-race-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 7%, load 4.27 9.98 9.08, swap 903 MiB
+=== 2026-12-13 17:24:19 check-k3-wan-atlantic-logs: no error or panic
+=== 2026-12-13 17:24:19 check-k3-wan-atlantic-down: testbed/testbed.py down
+=== 2026-12-13 17:24:20 check-k3-wan-atlantic-down: exit 0, host drops 0, host CPU 18%, load 4.27 9.98 9.08, swap 903 MiB
+=== 2026-12-13 17:24:20 check-k20-wan-eu-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-eu --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build --no-sync
+=== 2026-12-13 17:24:43 check-k20-wan-eu-up: exit 0, host drops 0, host CPU 23%, load 5.67 9.78 9.04, swap 903 MiB
+=== 2026-12-13 17:24:43 check-k20-wan-eu-race-start: testbed/attack.py start --mode race
+=== 2026-12-13 17:24:45 check-k20-wan-eu-race-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 4%, load 5.67 9.78 9.04, swap 903 MiB
+=== 2026-12-13 17:24:45 check-k20-wan-eu-race: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:24:53 check-k20-wan-eu-race: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 38%, load 4.95 9.49 8.95, swap 903 MiB
+=== 2026-12-13 17:24:53 check-k20-wan-eu-race-stop: testbed/attack.py stop
+=== 2026-12-13 17:24:54 check-k20-wan-eu-race-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 10%, load 4.95 9.49 8.95, swap 903 MiB
+=== 2026-12-13 17:24:54 check-k20-wan-eu-burst-start: testbed/attack.py start --mode burst
+=== 2026-12-13 17:24:56 check-k20-wan-eu-burst-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 4%, load 4.95 9.49 8.95, swap 903 MiB
+=== 2026-12-13 17:24:56 check-k20-wan-eu-burst: testbed/attack.py race --rounds 2
+=== 2026-12-13 17:25:04 check-k20-wan-eu-burst: exit 0, host drops 0, UDP RcvbufErrors +804 (max tb-node-110 +167) under attack, host CPU 39%, load 7.58 9.93 9.10, swap 903 MiB
+=== 2026-12-13 17:25:04 check-k20-wan-eu-burst-stop: testbed/attack.py stop
+=== 2026-12-13 17:25:05 check-k20-wan-eu-burst-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 10%, load 7.58 9.93 9.10, swap 903 MiB
+=== 2026-12-13 17:25:05 check-k20-wan-eu-liars0: testbed/measure.py update --rounds 2 --restart 1 --counters --liars 0
+=== 2026-12-13 17:25:18 check-k20-wan-eu-liars0: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 63%, load 16.76 11.85 9.74, swap 903 MiB
+=== 2026-12-13 17:25:18 check-k20-wan-eu-liars1: testbed/measure.py update --rounds 2 --restart 1 --counters --liars 1
+=== 2026-12-13 17:25:32 check-k20-wan-eu-liars1: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 62%, load 26.82 14.14 10.51, swap 903 MiB
+=== 2026-12-13 17:25:32 check-k20-wan-eu-liars12: testbed/measure.py update --rounds 2 --restart 1 --counters --liars 12
+=== 2026-12-13 17:25:49 check-k20-wan-eu-liars12: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 53%, load 23.82 14.19 10.60, swap 903 MiB
+=== 2026-12-13 17:25:49 check-k20-wan-eu-liars13: testbed/measure.py update --rounds 2 --restart 1 --counters --liars 13
+=== 2026-12-13 17:26:06 check-k20-wan-eu-liars13: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 52%, load 21.67 14.23 10.67, swap 903 MiB
+=== 2026-12-13 17:26:06 check-k20-wan-eu-liars18: testbed/measure.py update --rounds 2 --restart 1 --counters --liars 18
+=== 2026-12-13 17:26:24 check-k20-wan-eu-liars18: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 48%, load 15.99 13.41 10.47, swap 903 MiB
+=== 2026-12-13 17:26:24 check-k20-wan-eu-spoof-guessed-start: testbed/attack.py start --mode spoof --spoof-ids guessed
+=== 2026-12-13 17:26:26 check-k20-wan-eu-spoof-guessed-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 4%, load 15.99 13.41 10.47, swap 903 MiB
+=== 2026-12-13 17:26:26 check-k20-wan-eu-spoof-guessed: testbed/measure.py update --rounds 2 --restart 1 --counters
+=== 2026-12-13 17:26:40 check-k20-wan-eu-spoof-guessed: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 64%, load 19.28 14.27 10.80, swap 903 MiB
+=== 2026-12-13 17:26:40 check-k20-wan-eu-spoof-guessed-stop: testbed/attack.py stop
+=== 2026-12-13 17:26:40 check-k20-wan-eu-spoof-guessed-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 11%, load 19.28 14.27 10.80, swap 903 MiB
+=== 2026-12-13 17:26:41 check-k20-wan-eu-spoof-observed-start: testbed/attack.py start --mode spoof --spoof-ids observed
+=== 2026-12-13 17:26:42 check-k20-wan-eu-spoof-observed-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 3%, load 19.28 14.27 10.80, swap 903 MiB
+=== 2026-12-13 17:26:43 check-k20-wan-eu-spoof-observed: testbed/measure.py update --rounds 2 --restart 1 --counters
+=== 2026-12-13 17:26:56 check-k20-wan-eu-spoof-observed: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 64%, load 21.82 14.98 11.09, swap 903 MiB
+=== 2026-12-13 17:26:56 check-k20-wan-eu-spoof-observed-stop: testbed/attack.py stop
+=== 2026-12-13 17:26:57 check-k20-wan-eu-spoof-observed-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 10%, load 21.82 14.98 11.09, swap 903 MiB
+=== 2026-12-13 17:27:00 check-k20-wan-eu-logs: no error or panic
+=== 2026-12-13 17:27:00 check-k20-wan-eu-down: testbed/testbed.py down
+=== 2026-12-13 17:27:09 check-k20-wan-eu-down: exit 0, host drops 0, host CPU 34%, load 20.02 14.90 11.12, swap 903 MiB
+=== 2026-12-13 17:27:09 sync-wan-eu-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-eu --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:27:32 sync-wan-eu-up: exit 0, host drops 0, host CPU 23%, load 14.78 14.04 10.92, swap 903 MiB
+=== 2026-12-13 17:27:32 sync-wan-eu-liars0: testbed/measure.py sync --rounds 2 --liars 0 --counters
+=== 2026-12-13 17:27:42 sync-wan-eu-liars0: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 54%, load 12.50 13.57 10.80, swap 903 MiB
+=== 2026-12-13 17:27:43 sync-wan-eu-liars1: testbed/measure.py sync --rounds 2 --liars 1 --counters
+=== 2026-12-13 17:27:55 sync-wan-eu-liars1: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 46%, load 18.39 14.83 11.26, swap 903 MiB
+=== 2026-12-13 17:27:55 sync-wan-eu-liars5: testbed/measure.py sync --rounds 2 --liars 5 --counters
+=== 2026-12-13 17:28:09 sync-wan-eu-liars5: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 43%, load 24.84 16.44 11.84, swap 903 MiB
+=== 2026-12-13 17:28:09 sync-wan-eu-liars10: testbed/measure.py sync --rounds 2 --liars 10 --counters
+=== 2026-12-13 17:28:23 sync-wan-eu-liars10: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 40%, load 19.56 15.68 11.67, swap 903 MiB
+=== 2026-12-13 17:28:24 sync-wan-eu-liars19: testbed/measure.py sync --rounds 2 --liars 19 --counters
+=== 2026-12-13 17:29:49 sync-wan-eu-liars19: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 10%, load 6.03 12.43 10.88, swap 903 MiB
+=== 2026-12-13 17:29:52 sync-wan-eu-logs: no error or panic
+=== 2026-12-13 17:29:52 sync-wan-eu-down: testbed/testbed.py down
+=== 2026-12-13 17:30:00 sync-wan-eu-down: exit 0, host drops 0, host CPU 33%, load 5.57 12.12 10.80, swap 903 MiB
+=== 2026-12-13 17:30:01 sync-k3-wan-eu-up: testbed/testbed.py up --nodes 10 --k 3 --alpha 3 --profile wan-eu --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:30:05 sync-k3-wan-eu-up: exit 0, host drops 0, host CPU 10%, load 5.13 11.91 10.74, swap 903 MiB
+=== 2026-12-13 17:30:05 sync-k3-wan-eu-liars0: testbed/measure.py sync --rounds 2 --liars 0 --counters
+=== 2026-12-13 17:30:10 sync-k3-wan-eu-liars0: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 11%, load 4.80 11.73 10.68, swap 903 MiB
+=== 2026-12-13 17:30:10 sync-k3-wan-eu-liars2: testbed/measure.py sync --rounds 2 --liars 2 --counters
+=== 2026-12-13 17:30:51 sync-k3-wan-eu-liars2: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 5%, load 2.70 10.32 10.25, swap 903 MiB
+=== 2026-12-13 17:30:52 sync-k3-wan-eu-logs: no error or panic
+=== 2026-12-13 17:30:52 sync-k3-wan-eu-down: testbed/testbed.py down
+=== 2026-12-13 17:30:53 sync-k3-wan-eu-down: exit 0, host drops 0, host CPU 18%, load 3.12 10.28 10.24, swap 903 MiB
+=== 2026-12-13 17:30:53 outage-wan-eu-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-eu --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:31:20 outage-wan-eu-up: exit 0, host drops 0, host CPU 25%, load 4.89 10.08 10.17, swap 903 MiB
+=== 2026-12-13 17:31:20 outage-wan-eu-outage: testbed/measure.py outage --lost 4 16 --rounds 1 --owner-returns
+=== 2026-12-13 17:31:52 outage-wan-eu-outage: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 12%, load 5.63 9.79 10.08, swap 903 MiB
+=== 2026-12-13 17:31:55 outage-wan-eu-logs: no error or panic
+=== 2026-12-13 17:31:55 outage-wan-eu-down: testbed/testbed.py down
+=== 2026-12-13 17:32:03 outage-wan-eu-down: exit 0, host drops 0, host CPU 34%, load 11.33 10.83 10.41, swap 903 MiB
+=== 2026-12-13 17:32:03 reads-wan-eu-up: testbed/testbed.py up --nodes 130 --k 20 --alpha 3 --profile wan-eu --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build
+=== 2026-12-13 17:32:27 reads-wan-eu-up: exit 0, host drops 0, host CPU 23%, load 8.44 10.19 10.20, swap 903 MiB
+=== 2026-12-13 17:32:27 reads-wan-eu-attacker-start: testbed/attack.py start --mode persist --period 1000 --did-ttl 60
+=== 2026-12-13 17:32:29 reads-wan-eu-attacker-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 5%, load 8.44 10.19 10.20, swap 903 MiB
+=== 2026-12-13 17:32:29 reads-wan-eu-outage-reads: testbed/measure.py outage --lost 8 20 --rounds 1 --reads --joiners 3 --owner-returns
+=== 2026-12-13 17:34:28 reads-wan-eu-outage-reads: exit 0, host drops 0, UDP RcvbufErrors +2019 (max tb-node-1 +2019) under attack, host CPU 10%, load 11.36 9.73 9.96, swap 903 MiB
+=== 2026-12-13 17:34:28 reads-wan-eu-attacker-log: testbed/attack.py logs
+=== 2026-12-13 17:34:29 reads-wan-eu-attacker-log: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 13%, load 10.61 9.60 9.92, swap 903 MiB
+=== 2026-12-13 17:34:29 reads-wan-eu-attacker-stop: testbed/attack.py stop
+=== 2026-12-13 17:34:30 reads-wan-eu-attacker-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 9%, load 10.61 9.60 9.92, swap 903 MiB
+=== 2026-12-13 17:34:33 reads-wan-eu-logs: no error or panic
+=== 2026-12-13 17:34:33 reads-wan-eu-down: testbed/testbed.py down
+=== 2026-12-13 17:34:41 reads-wan-eu-down: exit 0, host drops 0, host CPU 34%, load 9.37 9.37 9.84, swap 903 MiB
+=== 2026-12-13 17:34:41 data-wan-eu-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-eu --loss 0 --image auth-kademlia-testbed:full-7053285 --no-build --data-dir
+=== 2026-12-13 17:35:04 data-wan-eu-up: exit 0, host drops 0, host CPU 23%, load 10.04 9.44 9.85, swap 903 MiB
+=== 2026-12-13 17:35:04 data-wan-eu-restart-control: testbed/attack.py restart --rounds 2
+=== 2026-12-13 17:35:19 data-wan-eu-restart-control: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 33%, load 8.35 9.09 9.73, swap 903 MiB
+=== 2026-12-13 17:35:19 data-wan-eu-persist-start: testbed/attack.py start --mode persist
+=== 2026-12-13 17:35:21 data-wan-eu-persist-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 4%, load 8.35 9.09 9.73, swap 903 MiB
+=== 2026-12-13 17:35:21 data-wan-eu-persist: testbed/attack.py restart --rounds 2
+=== 2026-12-13 17:35:36 data-wan-eu-persist: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 40%, load 6.56 8.66 9.58, swap 903 MiB
+=== 2026-12-13 17:35:36 data-wan-eu-persist-stop: testbed/attack.py stop
+=== 2026-12-13 17:35:36 data-wan-eu-persist-stop: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 12%, load 6.56 8.66 9.58, swap 903 MiB
+=== 2026-12-13 17:35:37 data-wan-eu-update: testbed/measure.py update --rounds 2 --restart 1
+=== 2026-12-13 17:35:44 data-wan-eu-update: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 46%, load 9.48 9.19 9.74, swap 903 MiB
+=== 2026-12-13 17:35:44 data-wan-eu-churn: testbed/measure.py churn --duration 60 --liars 0
+=== 2026-12-13 17:36:46 data-wan-eu-churn: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 4%, load 3.66 7.57 9.14, swap 903 MiB
+=== 2026-12-13 17:36:46 data-wan-eu-outage: testbed/measure.py outage --lost 4 20 --rounds 1 --owner-returns
+=== 2026-12-13 17:37:16 data-wan-eu-outage: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 13%, load 3.17 7.09 8.93, swap 903 MiB
+=== 2026-12-13 17:37:19 data-wan-eu-logs: no error or panic
+=== 2026-12-13 17:37:20 data-wan-eu-down: testbed/testbed.py down
+=== 2026-12-13 17:37:28 data-wan-eu-down: exit 0, host drops 0, host CPU 33%, load 8.11 7.98 9.20, swap 903 MiB
+=== 2026-12-13 17:37:28 done

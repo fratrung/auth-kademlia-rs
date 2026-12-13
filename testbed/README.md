@@ -533,6 +533,14 @@ fewer held the current position (with `k` = 20 the owner may be one of the
 20 closest, leaving 19 replicas), and the summary counts the rounds with
 fewer under each `M`.
 
+A frozen owner's socket still receives: what the other nodes and an
+attacker send it while it is paused waits in its receive buffer, and once
+the buffer is full the kernel drops the rest, counted in the owner's
+`RcvbufErrors`. These are the testbed's, not the node's: in L3 of
+2026-12-13 (`--reads`, a persistent attacker sending to every node it has
+seen) node-1 dropped 37 960 datagrams while every read was as on
+2026-11-26 (`EXPERIMENTS.md`, section 20).
+
 ```
 testbed/testbed.py up --nodes 130 --k 20 --alpha 3 --profile wan-eu
 testbed/attack.py start --mode persist --period 500 --did-ttl 120

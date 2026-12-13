@@ -940,7 +940,12 @@ any list the issuer signed, an older one included.
   DIDs keeps a few reads in flight (the gateway test keeps eight),
   regulating the bursts it causes [RFC 8085, §3.1.6]. The node sets no
   limit of its own on the requests it keeps waiting: the measurements did
-  not call for one (ADR 0008).
+  not call for one (ADR 0008). The check of an empty replica is such a
+  node when the nodes it asks claim higher records: it fetches every claim
+  at once, up to `k − 1` records, and no application regulates it. With 18
+  liars of 19 replicas on the testbed, in one run of two three of 20
+  restarted replicas dropped 6 datagrams each and a rotation took up to
+  239 ms; every one took the right record (`EXPERIMENTS.md`, section 20).
 - **A stolen key of a published position** can sign another document at
   that position, which holders refuse and an empty replica that sees no
   higher position may store. The owner's next position supersedes it.

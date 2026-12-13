@@ -22,7 +22,9 @@ measures the synchronization itself. A replica restarted empty now refills
 itself within about 65 ms in WAN Europe, before the rotation or the attack
 that followed its restart in E4, A1, A4 and A5: those runs no longer
 exercise the check of an empty replica at a later position, and the results
-of that check under attack are those of ADR 0006 (section 1).
+of that check under attack were those of ADR 0006 (section 1) until the
+whole campaign ran again on `7053285` (2026-12-13, section 20), with those
+attacks on a replica that does not synchronize at start.
 
 Each experiment states the question it answers, how it is run, what is
 measured, the results and how to read them. The raw data of the current runs
@@ -34,7 +36,8 @@ on the testbed; its code, data and images are in
 `experiments/2026-12-04-lookup-bounds/`. P1 compares a publication
 before and after its second STORE to a replica that sent only a receipt
 (ADR 0012), with the driver of K1; its scripts and data are in
-`experiments/2026-12-13-publication-retry/`.
+`experiments/2026-12-13-publication-retry/`. The whole campaign of
+2026-12-13 is in `experiments/2026-12-13-full-campaign/`.
 
 ## Contents
 
@@ -57,8 +60,9 @@ before and after its second STORE to a replica that sent only a receipt
 17. [S1. Synchronization of a node that starts](#17-s1-synchronization-of-a-node-that-starts)
 18. [K1. Lookups within their bounds](#18-k1-lookups-within-their-bounds)
 19. [P1. A second STORE after a receipt](#19-p1-a-second-store-after-a-receipt)
-20. [Summary](#20-summary)
-21. [How to reproduce](#21-how-to-reproduce)
+20. [The campaign again on `7053285`](#20-the-campaign-again-on-7053285)
+21. [Summary](#21-summary)
+22. [How to reproduce](#22-how-to-reproduce)
 
 ## 1. Environment
 
@@ -82,7 +86,13 @@ the custody and the storage (`e399e63`, `1593353`, `f183e76`, R1). On ADR
 0007 the check of `644d205` ran in the first publications: without liars in
 E2 and E3, and against the liars of A4 and the spoofed answers of A5, where
 every publication stored 20 replicas. At a replica restarted empty, sent a
-later position while a liar holds a real record, it has not run in Docker.
+later position while a liar holds a real record, it ran on 2026-12-13.
+
+The whole campaign again, on 2026-12-13 (section 20): the same branch at
+`7053285`, image `auth-kademlia-testbed:full-7053285` built from a clean
+clone of that commit, every step of the ADR 0007 runs and the attacks on a
+replica restarted empty with no node synchronizing at start, with the
+host's receive backlog at 65536.
 
 **Records.** ML-DSA-65 (ADR 0003), 256-bit ids and keys (ADR 0004). A record
 of ADR 0006 carries the proof of its key: the activation code (32 bytes), the
@@ -583,8 +593,8 @@ when the rotation came. The liars were asked by the checks of the first
 publications, where they hold nothing and claim a position far ahead: every
 publication of position 0 stored 20 replicas, with up to 18 liars, under
 the check of `644d205`. At a later position, where a liar holds and serves
-a real record, the check has not run against liars in Docker since
-`644d205`.
+a real record, the check had not run against liars in Docker since
+`644d205` until 2026-12-13, with the same results (section 20).
 
 **Reading.**
 - **Liars block nothing**, up to every replica but the one checking: the
@@ -623,7 +633,9 @@ Every first publication was `complete`. These are the runs of ADR 0006. On
 ADR 0007 the restarted replica was not empty when the rotation came (S1)
 and ran no check; the attacker answered the checks of the first
 publications, every one of which stored 20 replicas, and the restarted
-replica held the new position 20/20 in both runs.
+replica held the new position 20/20 in both runs. On 2026-12-13, with no
+node synchronizing at start, the replica was empty again and its check ran
+under both (section 20).
 
 **Reading.**
 - Under random ids no spoofed answer was taken.
@@ -1042,7 +1054,11 @@ and 787 KiB.
   hour later; Kademlia's join refreshes "all k-buckets further away than its
   closest neighbor" at once (Maymounkov and Mazières, "Kademlia: A
   Peer-to-peer Information System Based on the XOR Metric", IPTPS 2002,
-  section 2.3). Open.
+  section 2.3). Since `42aa05c` a join also looks up a random id in each
+  of those buckets. On 2026-12-13, 3 of 20 restarts stayed empty: in 2
+  the liars were the other two replicas, in 1 an honest replica was one
+  of them and the restarted node did not get the record from it (section
+  20). Open.
 
 ## 18. K1. Lookups within their bounds
 
@@ -1355,10 +1371,135 @@ Over all ten networks, before and then with the retry:
   - The `cpu` condition limits containers on a desktop host. A device of
     the target class was not measured.
 
-## 20. Summary
+## 20. The campaign again on `7053285`
 
-Validated on the code of ADR 0006, and again with the synchronization at
-start of ADR 0007:
+**Question.** The last whole campaign ran on `9faef5c` (2026-11-26, ADR
+0007). Since then 80 commits changed how a lookup asks (without rounds,
+a contact taken as its id, address and port, bounds in time and
+requests), the reassembly, the depth of buckets, the join and the
+synchronization at start, the storage (records held on disk beyond the
+budget, markers that keep the SHA-256 of an expired record) and the
+publication (a second STORE after a receipt). K1 and P1 measured lookups
+and publications on that code; the attacks, the outages, the
+synchronization and the crashes with records on disk had not run on it.
+Do they still give the results of 2026-11-26? And what does the check of
+an empty replica at a later position do under attack, which had not run
+since `644d205` (sections 1, 10 and 11)?
+
+**Setup.** `experiments/2026-12-13-full-campaign/` holds the scripts, the
+raw data and a README.
+- **One image**, built by `build.sh` from a clean clone of `7053285` and
+  labelled with it; `run_experiments.sh` checks the label.
+- **The steps of 2026-11-26**, with the same networks and rounds: E1 to
+  E4, A1 to A5 and L1 with every node synchronizing at start, S1, L2 and
+  L3, D1.
+- **The attacks on a replica restarted empty.** With no node
+  synchronizing at start (`up --no-sync`) the replica restarted before a
+  rotation is still empty when the rotation and the attack reach it, and
+  its check of the later position runs under them, as in the runs of ADR
+  0006: A1 (race and burst) at 10 nodes with `k` = 3 in LAN, WAN Europe
+  and WAN Trans-Atlantic, and at 127 nodes with `k` = 20 in WAN Europe;
+  A4 and A5 at 127 nodes.
+- **The checks of the run.** It stops, leaving the network up, on a step
+  that fails, a measurement that leaves no data, drops at the host, drops
+  at a node's UDP receive buffer while no adversary acts, or swap growth.
+  The host's backlog was 65536 (section 19). A pilot with 2 rounds per
+  step ran first.
+- **The run**, from 17:38 to 21:07 on 2026-12-13, stopped once: with 18
+  liars around an empty replica, restarted replicas dropped datagrams at
+  their socket (Reading). Liars then counted as an adversary, and the
+  attacks on a replica restarted empty ran again from their start,
+  followed by the rest. Every step exited 0, the host dropped no
+  datagram, and no node logged an error or a panic.
+
+**Results.** Next to those of 2026-11-26:
+
+| | 2026-12-13 | 2026-11-26 |
+|---|---|---|
+| E1, publications `complete` | 100 of 100 | 100 of 100 |
+| E1, reads right after, found | 12 600 of 12 600 | 12 600 of 12 600 |
+| E1, publication, median: LAN, Europe, Atlantic | 10.2, 90.0, 420 ms | 9.1, 91.2, 434 ms |
+| E1, under 0.5% loss: median, p95, slowest | 198 ms, 1.10 s, 1.29 s | 156 ms, 1.08 s, 1.56 s |
+| E2, traffic per publication: LAN, Europe, loss | 622, 642, 637 KiB | 615, 642, 639 KiB |
+| E3, checks of first publications `accepted` | 1 587 of 1 587 | 1 589 of 1 589 |
+| E4, rotation after a restart, median: LAN, Europe, Atlantic, loss | 3.8, 46.5, 220, 93 ms | 3.8, 46.2, 219, 92 ms |
+| E4, traffic per rotation: Europe, loss | 166, 170 KiB | 166, 173 KiB |
+| A1 to A3, forged records held or read | none | none |
+| A4, A5, restarted replica with the new position | 20 of 20 in every step | 20 of 20 in every step |
+| L1, copies under churn, fewest | 19 of 20 (18 of 19 with 13 liars, the owner a replica) | 19 of 20 |
+| L2, rounds fully restored by the holders | 25 of 25 | 25 of 25 |
+| L3, reads of a forged record | none | none |
+| S1, `k` = 20, 0 to 10 liars, restarted replica refilled | 80 of 80 | 80 of 80 |
+| S1, `k` = 20, 19 liars | 7 of 20 | 7 of 20 |
+| S1, `k` = 3, 2 liars | 17 of 20 | 14 of 20 |
+| D1, forged records, copies lost | none | none |
+
+- **Under 0.5% loss** 16 of 40 publications took more than 0.5 s,
+  against 10 of 40: Fisher's exact test gives p ≈ 0.23.
+- **Across the Atlantic** 3 of 20 rotations took two round trips (292,
+  440 and 442 ms), against none; every restarted replica held the new
+  position. The step does not record whether the replica was still
+  empty when the rotation came, whose check adds a round trip; in A1
+  across the Atlantic it was, in 19 of 20 rounds (20 of 20 on
+  2026-11-26).
+- **S1 with `k` = 3 and 2 liars**: of the 3 restarts that stayed empty,
+  in 2 the liars were the other two replicas of the key; in 1 an honest
+  replica was one of them, and the restarted node did not get the record
+  from it (2 of 6 on 2026-11-26).
+
+The attacks on a replica restarted empty, in the two runs: in every
+race and burst step, at 10 and 127 nodes, the restarted replica was
+empty before the rotation and held the owner's new position after it in
+20 of 20 rounds, every other replica held the owner's record, every
+forged STORE got `InvalidRecord`, and no read returned a forged record.
+The liars of A4, 127 nodes, WAN Europe, 20 rounds each,
+the two runs and then ADR 0006 (section 10):
+
+| Liars | Rotation, median | Check, mean | Traffic per rotation | Claims not shown |
+|---|---|---|---|---|
+| 0 | 91, 92 ms (92.5) | 33, 38 ms (45) | 170, 171 KiB (175) | 0 |
+| 1 | 86, 92 ms (108) | 39, 41 ms (55) | 177, 177 KiB (182) | 20 |
+| 12 | 95, 94 ms (110) | 49, 44 ms (64) | 262, 255 KiB (262) | 240 |
+| 13 | 94, 102 ms (110) | 47, 51 ms (64) | 268, 269 KiB (270) | 260 |
+| 18 | 112, 111 ms (116) | 75, 53 ms (111) | 306, 306 KiB (310) | 360 |
+
+Every check ended `accepted`, the restarted replica held the new
+position 20 of 20 and every other node read it, 2520 of 2520. Under the
+spoofed answers of A5, run once: under random ids no claim, under the
+ids read on the wire 23 claims not shown (53 on ADR 0006); every check
+`accepted`, and the restarted replica held the new position 20 of 20.
+
+**Reading.**
+- **The 80 commits changed none of these results.** Each experiment
+  gives those of 2026-11-26 within what 20 rounds can tell apart: what a
+  publication, a rotation and a read cost, and what an attack achieves.
+- **The check of an empty replica at a later position holds under
+  attack on the current code.** No forged record, and every restarted
+  replica took the new position, with up to 18 liars of 19 and under
+  spoofed answers, as on ADR 0006. The check is faster than there (53
+  to 75 ms against 111 with 18 liars): each claimed record is fetched as
+  soon as it is claimed (`644d205`).
+- **Liars make an empty replica fetch at once.** With 18 liars it fetches
+  18 records together, about 108 datagrams, which can overflow its
+  socket (`DESIGN.md`, section 13). In the first run three of 20
+  restarted replicas dropped 6 datagrams each, the step counted 10
+  resends, and the slowest rotation took 239 ms; in the second, none.
+  No result changed. With 12 or 13 liars nothing was dropped. With the
+  synchronization at start the replica is refilled before the rotation,
+  and fetches nothing.
+- **Drops at the owner in L3** (37 960 datagrams, all at node-1) are the
+  testbed's: it takes the owner offline with `docker pause`, and the
+  paused node's socket fills (`testbed/README.md`). The reads were those
+  of 2026-11-26.
+- **How far these numbers hold.** One run per step, two for the attacks
+  on a replica restarted empty. Every container shares one desktop host,
+  the signature cache was off, and the comparison with ADR 0006 is with
+  older code and another day.
+
+## 21. Summary
+
+Validated on the code of ADR 0006, again with the synchronization at
+start of ADR 0007, and once more on `7053285` (section 20):
 - **Publication and availability.** 100 first publications in a network of
   127 nodes (`k` = 20), in LAN, WAN Europe, WAN Trans-Atlantic and WAN Europe
   with 0.5% loss: 99 `complete` and one `degraded` under loss (a replica of
@@ -1406,6 +1547,11 @@ start of ADR 0007:
   nodes gone, no publication of 400 was `degraded`, against 8 without
   it, each of which had its copies in place: p ≈ 0.008 over all 1000
   of each version. Traffic and latency did not change.
+- **The campaign again on `7053285`** (section 20). Every experiment gave
+  the results of 2026-11-26, 80 commits later. The check of an empty
+  replica at a later position ran under attack for the first time since
+  `644d205`: no forged record, and every restarted replica took the new
+  position, with up to 18 liars of 19 and under spoofed answers.
 
 Measured costs and limits:
 - **A replica that restarts empty without a rotation** stayed empty until a
@@ -1416,12 +1562,14 @@ Measured costs and limits:
   until a republication: 13 of 20 restarts with 19 liars at `k` = 20.
 - **A node's table right after its join** (S1): with `k` = 3 a restarted
   node knew 4 or 5 of 9 nodes and asked only those, and 2 of 20 restarts
-  missed an honest replica. The join refreshes no bucket until an hour
-  later, unlike Kademlia's. Open.
-- **The check of an empty replica at a later position**, under liars and
-  spoofed answers, has not run on the check of `644d205`: on ADR 0007 a
-  restarted replica is refilled before the rotation reaches it. Its results
-  are those of ADR 0006. Open.
+  missed an honest replica. Since `42aa05c` a join looks up a random id
+  in each bucket further away than its closest neighbour, as Kademlia's;
+  on 2026-12-13 1 of 20 restarts still missed one (section 20). Open.
+- **Liars around an empty replica** make its check fetch up to `k − 1`
+  records at once, about 108 datagrams with 18 liars, which can overflow
+  its socket: in one of two runs three of 20 restarted replicas dropped
+  6 datagrams each, with 10 resends and a rotation of up to 239 ms
+  (section 20). Every result was still right.
 - **An attacker that reads the traffic** can answer for other nodes, with the
   power of a liar: it can hide a higher record from an empty replica, not
   refuse the current one.
@@ -1447,7 +1595,7 @@ Measured costs and limits:
   republication costs about 167 KiB per record in the network, once a day
   instead of every hour.
 
-## 21. How to reproduce
+## 22. How to reproduce
 
 Host limits, once per boot:
 
@@ -1457,7 +1605,8 @@ sudo sysctl -w net.core.netdev_max_backlog=16384
 ```
 
 P1 reads every node's counters around each publication and needs a
-backlog of 65536 (`testbed/README.md`).
+backlog of 65536 (`testbed/README.md`), and so does the campaign of
+2026-12-13.
 
 The images, from commit `b4b8ef0`, and for D1 from `9e9b72e`, which adds
 `--data-dir` to the testbed (the first run), or from `03336ab`, its fix:
@@ -1518,6 +1667,16 @@ bash experiments/2026-12-13-publication-retry/build.sh
 OUT=<new folder> bash experiments/2026-12-13-publication-retry/run.sh full   # or: pilot
 python3 experiments/2026-12-13-publication-retry/summarize.py <new folder>   # --pilot for a pilot
 python3 experiments/2026-12-04-lookup-bounds/summarize_testbed.py <new folder>
+```
+
+The campaign of 2026-12-13 builds its image from a clean clone of
+`7053285`, then runs a pilot and every step, the whole in about three and
+a half hours; its README says how the run stopped once and went on:
+
+```bash
+bash experiments/2026-12-13-full-campaign/build.sh
+OUT=<new folder> experiments/2026-12-13-full-campaign/run_experiments.sh pilot
+OUT=<new folder> experiments/2026-12-13-full-campaign/run_experiments.sh   # or some of: compare attacks check sync outage data
 ```
 
 One step by hand, for example E1 on WAN Europe:
