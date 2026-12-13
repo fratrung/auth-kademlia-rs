@@ -704,9 +704,10 @@ async fn a_remembered_position_refuses_a_lower_one_without_asking() {
 }
 
 /// A replica restarted with a budget lowered below the 6 it holds keeps 6
-/// in its file and holds its position, as a marker: position 0, which would
+/// in its file and holds its position and SHA-256: position 0, which would
 /// fit, is stale without asking anyone, and the file of 6 stays as it is.
-/// The same 6 goes through the check, as at a marker, and finds no room.
+/// The same 6 is already stored, without asking anyone either, as it would
+/// be in memory: it renews 6 on disk.
 /// Left out of memory with nothing in its place, the key was empty: 0 was
 /// checked, stored over the file of 6 when no neighbour showed it, and
 /// served.
@@ -733,9 +734,9 @@ async fn a_position_held_on_disk_refuses_a_lower_one_without_asking() {
     assert!(asked(&seen).is_empty());
     assert_eq!(
         store(&protocol, owner.key, &v6).await,
-        Some(StoreStatus::CapacityExceeded)
+        Some(StoreStatus::AlreadyStored)
     );
-    assert!(asked(&seen).contains(&"FindHash"));
+    assert!(asked(&seen).is_empty());
     assert_eq!(
         protocol.storage.record_or_marker(&owner.key),
         (None, Some(6))

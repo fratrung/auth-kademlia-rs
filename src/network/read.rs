@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::auth_handler::tree::tree_form;
 use crate::crawling::ValueSpiderCrawl;
 use crate::node::Node;
+use crate::storage::Turn;
 use crate::utils::{digest_bytes, STATUS_LIST_KEY};
 
 use super::{dht_key, Server};
@@ -17,7 +18,8 @@ pub(super) fn read_quorum(alpha: usize) -> usize {
 
 impl Server {
     /// Look up `key` in the DHT. A DID record comes from local storage if
-    /// this node holds one, without asking the network, otherwise from the
+    /// this node holds one, without asking the network, read from its file
+    /// when it is held on disk beyond the storage budget; otherwise from the
     /// first remote record whose key is the tree's at its position and whose
     /// signature verifies. It is the owner's record, not necessarily its
     /// current position: the caller compares its key with the credential, and
@@ -30,7 +32,7 @@ impl Server {
         let dkey = dht_key(key)?;
         let is_status_list = key == STATUS_LIST_KEY;
         // A timed-out write must never turn into a lookup for an older copy.
-        let (local_value, floor) = self.storage.current(&dkey).await?;
+        let (local_value, floor) = self.storage.current_served(&dkey, Turn::Wait).await?;
 
         // DID Documents keep the low-latency local fast path. The frequently
         // updated status list instead uses the local copy as one quorum vote.

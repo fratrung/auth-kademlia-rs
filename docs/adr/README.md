@@ -20,10 +20,11 @@ still holds; superseded, that the later ADR replaces all of it.
 | [0007](0007-pull-records-when-a-node-starts.md) | A node asks its neighbours for its records when it starts | Accepted |
 | [0008](0008-bound-every-lookup.md) | Lookups without rounds, within a bound of time and requests | Accepted |
 | [0009](0009-persistent-writes-by-key.md) | Wait for a persistent write by key | Accepted |
-| [0010](0010-preserve-replica-state-on-restart.md) | Preserve replica state across renewals and a smaller storage budget | Accepted |
+| [0010](0010-preserve-replica-state-on-restart.md) | Preserve replica state across renewals and a smaller storage budget | Accepted, amended by [0014](0014-serve-records-held-on-disk.md) |
 | [0011](0011-read-replicated-records-at-send-time.md) | Read a replicated record when its turn to send comes | Accepted |
 | [0012](0012-retry-an-unconfirmed-publication.md) | Retry a publication once after a receipt without a final answer | Accepted |
 | [0013](0013-validate-time-before-opening-files.md) | Validate time before opening persistent storage or custody | Accepted |
+| [0014](0014-serve-records-held-on-disk.md) | Serve records held on disk beyond the storage budget | Accepted |
 
 ## Review of replica storage, replication and recovery
 
@@ -33,7 +34,7 @@ are implemented. Some deployment measurements remain open.
 | Review item | Decision | Evidence and remaining work |
 |---|---|---|
 | 1. Renewal with the clock set back | [0010](0010-preserve-replica-state-on-restart.md) | `bfb52d8` preserves the previous expiry. Item 7 covers time at boot. |
-| 2. Lower storage budget at restart | [0010](0010-preserve-replica-state-on-restart.md) | `a94122b` preserves positions. `9aef7e1` covers an expired disk-only record. The digest of a live disk-only record refuses another record at its position. |
+| 2. Lower storage budget at restart | [0010](0010-preserve-replica-state-on-restart.md) | `a94122b` preserves positions. `9aef7e1` covers an expired disk-only record. The digest of a live disk-only record refuses another record at its position. [0014](0014-serve-records-held-on-disk.md) serves, lists, sends and renews such a record from its file. |
 | 3. Queued records | [0011](0011-read-replicated-records-at-send-time.md) | `9aef7e1` checks the current bytes when ready to send. |
 | 4. Persistent writes | [0009](0009-persistent-writes-by-key.md) | `c918582` isolates the key. Queue limits and GET latency still need measurements on the target board and flash. |
 | 5. STORE after a lost answer | [0012](0012-retry-an-unconfirmed-publication.md) | Local checks A and B passed. The paired testbed comparison C remains open. |

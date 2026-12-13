@@ -25,7 +25,7 @@ use crate::node::Node;
 use crate::protocol::client::parse_hash_hit;
 use crate::protocol::handlers::log_conflict;
 use crate::protocol::messages::StoreStatus;
-use crate::storage::{ReplaceStatus, StorageWriteStatus};
+use crate::storage::{ReplaceStatus, StorageWriteStatus, Turn};
 use crate::utils::{digest, digest_bytes, ID_LEN, STATUS_LIST_KEY};
 
 use super::KademliaProtocol;
@@ -117,6 +117,22 @@ impl KademliaProtocol {
                         ReplaceStatus::Replaced => StoreStatus::AlreadyStored,
                         // Held unconfirmed, and its file could not be made
                         // durable again.
+                        ReplaceStatus::WriteFailed => return None,
+                        _ => continue,
+                    }
+                }
+                // The same bytes as a live record held on disk beyond the
+                // budget: already stored, as they would be in memory, so
+                // the network check does not run for every republication.
+                Local::AskNetwork(ref form)
+                    if marker.is_some_and(|r| r.holds(form.seq, || digest_bytes(&value))) =>
+                {
+                    match self
+                        .storage
+                        .replace_async(&key, &value, value.clone())
+                        .await
+                    {
+                        ReplaceStatus::Replaced => StoreStatus::AlreadyStored,
                         ReplaceStatus::WriteFailed => return None,
                         _ => continue,
                     }
@@ -241,7 +257,9 @@ impl KademliaProtocol {
     /// record of `key` held on disk, makes with that record, read from its
     /// file, and the record: the same document signed again, or another
     /// document signed by the key of that position. `None` when the file no
-    /// longer holds that record. It decides nothing: the stored record stays
+    /// longer holds that record, or every read of a file is taken (a STORE
+    /// comes from another node, so it does not wait for one). It decides
+    /// nothing: the stored record stays
     /// either way, and only the log tells the two apart, as with the record
     /// in memory.
     pub(super) async fn conflict_on_disk(
@@ -249,7 +267,7 @@ impl KademliaProtocol {
         key: &[u8; ID_LEN],
         incoming: &[u8],
     ) -> Option<(Conflict, Vec<u8>)> {
-        let stored = self.storage.read_held_on_disk_async(key).await?;
+        let stored = self.storage.read_held_on_disk_async(key, Turn::Now).await?;
         match decide_locally(key, Held::Record(&stored), incoming) {
             Local::VerifyConflict(kind) => Some((kind, stored)),
             _ => None,

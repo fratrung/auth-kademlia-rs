@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 512 tests on Linux
-cargo test --features counters       # 517: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 521: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 516 tests on Linux
+cargo test --features counters       # 521: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 525: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 cargo test --lib retry_tests -- --nocapture  # STORE requests, receipts and copies after a fixed lookup
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
@@ -243,7 +243,9 @@ All RPCs are serialised with `bincode` and framed with a
   value capacity. Confirm only after the file and directory are flushed.
   A rename with a failed directory flush installs unconfirmed bytes that
   require a full rewrite. Identical confirmed bytes renew in memory.
-  `flush_renewals` and `prune_expired` run on the blocking pool.
+  `flush_renewals`, `prune_expired` and the reads of records held on
+  disk (`read_held_on_disk_async`, at most `MAX_DISK_READS`) run on the
+  blocking pool.
   `Server::stop` drains admitted writes before the final renewal flush.
   One flush runs at a time (`flushing`, taken before clearing `renewed`).
   Persistent nodes dispatch all record writes within `MAX_STORE_LOOKUPS`
@@ -582,12 +584,20 @@ All RPCs are serialised with `bincode` and framed with a
   - A store opens its directory one file at a time (`load_each`), within
     its budget: it holds what the budget keeps, the names of the files, the
     file of renewals and one record at a time. A live DID
-    record beyond the budget stays in its file and is held as the marker of
-    its position (`Slot::OnDisk`, its key and 56 bytes), its renewal kept in
-    the file of renewals; its own bytes take it back once they fit
-    (`take_back`), and a record loaded whole gives its room to a position
-    that does not fit. When even the positions do not fit, `open` fails
-    with `InvalidInput`. Do not leave a record out of memory with nothing in
+    record beyond the budget stays in its file and is held by its position
+    and SHA-256 (`Slot::OnDisk`, its key and 56 bytes), its renewal kept in
+    the file of renewals; its own bytes take it back once they fit, and
+    renew it on disk otherwise (`take_back`, `AlreadyStored`, no network
+    check), and a record loaded whole gives its room to a position that
+    does not fit. It is served, listed and sent like a record in memory
+    (ADR 0014): `FindValue` reads its file within `MAX_DISK_READS` (8) at
+    once (`Turn::Now`; beyond, the closest nodes), the republication, the
+    replication to a new node, a local GET and a repair wait for a read
+    (`Turn::Wait`, `current_due`, `current_served`), and `FindHash` and
+    `KeyList` answer from memory without a read. A replacement matches it
+    by its SHA-256 (`Condition::Matches`). Do not leave it unrenewed:
+    holders kept republishing it, and it expired on a replica without room.
+    When even the positions do not fit, `open` fails with `InvalidInput`. Do not leave a record out of memory with nothing in
     its place: its key was empty, and a lower position was stored over its
     file (`a_position_held_on_disk_refuses_a_lower_one_without_asking`).
   - A live record held on disk also keeps the SHA-256 of its bytes in
@@ -696,7 +706,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 386 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 390 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.

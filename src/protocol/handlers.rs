@@ -12,7 +12,7 @@ use crate::auth_handler::tree::tree_form;
 use crate::auth_handler::{is_bound_to_key, verify_issuer_signed, verify_record};
 use crate::node::Node;
 use crate::protocol::messages::{record_hash, RpcMessage, WireNode};
-use crate::storage::StorageWriteStatus;
+use crate::storage::{Remembered, StorageWriteStatus, Turn};
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
 use super::KademliaProtocol;
@@ -20,6 +20,19 @@ use super::KademliaProtocol;
 pub enum FindValueResult {
     Nodes(Vec<Node>),
     Value(Vec<u8>),
+}
+
+/// What this node holds for a key it is asked for.
+enum Found {
+    /// A live record in memory, whose key binding holds.
+    Value(Vec<u8>),
+    /// A live record held on disk beyond the storage budget: its position
+    /// and SHA-256, in memory, and its bytes in its file.
+    OnDisk {
+        seq: u64,
+        hash: [u8; ID_LEN],
+    },
+    Nothing,
 }
 
 /// Log a valid record refused at the position of the stored one, with both
@@ -87,7 +100,7 @@ impl KademliaProtocol {
                 })
             }
             RpcMessage::FindValue { sender_id, key } => {
-                let result = self.find_current(sender_id, sender_addr, key).await?;
+                let result = self.find_value(sender_id, sender_addr, key).await?;
                 Some(match result {
                     FindValueResult::Value(v) => RpcMessage::FindValueHit { value: v },
                     FindValueResult::Nodes(ns) => RpcMessage::FindValueNodes {
@@ -194,9 +207,35 @@ impl KademliaProtocol {
         sender_addr: (String, u16),
         key: [u8; ID_LEN],
     ) -> FindValueResult {
-        self.find_current(sender_id, sender_addr, key)
+        self.find_value(sender_id, sender_addr, key)
             .await
             .unwrap_or_else(|| FindValueResult::Nodes(Vec::new()))
+    }
+
+    /// The record of `key`, or else the nodes closest to it. A record held
+    /// on disk beyond the budget is read from its file, without waiting for
+    /// a read (`Turn::Now`): when they are all taken, or the file no longer
+    /// holds it, the nodes, as if it were not held.
+    async fn find_value(
+        self: &Arc<Self>,
+        sender_id: [u8; ID_LEN],
+        sender_addr: (String, u16),
+        key: [u8; ID_LEN],
+    ) -> Option<FindValueResult> {
+        let (found, source) = self.find_current(sender_id, sender_addr, key).await?;
+        let value = match found {
+            Found::Value(value) => Some(value),
+            Found::OnDisk { .. } => self
+                .storage
+                .read_held_on_disk_async(&key, Turn::Now)
+                .await
+                .filter(|value| self.key_binding_is_valid(&key, value)),
+            Found::Nothing => None,
+        };
+        Some(match value {
+            Some(value) => FindValueResult::Value(value),
+            None => FindValueResult::Nodes(self.advertised(key, &source).await),
+        })
     }
 
     // A write timeout receives no wire answer. It is not a cache miss.
@@ -205,39 +244,49 @@ impl KademliaProtocol {
         sender_id: [u8; ID_LEN],
         sender_addr: (String, u16),
         key: [u8; ID_LEN],
-    ) -> Option<FindValueResult> {
+    ) -> Option<(Found, Node)> {
         let source = Node::new(sender_id, Some(sender_addr.0.clone()), Some(sender_addr.1));
         self.schedule_welcome_if_new(source.clone()).await;
-        if let Some(value) = self.storage.current(&key).await?.0 {
-            if self.key_binding_is_valid(&key, &value) {
-                return Some(FindValueResult::Value(value));
+        let found = match self.storage.current(&key).await? {
+            (Some(value), _) if self.key_binding_is_valid(&key, &value) => Found::Value(value),
+            (Some(_), _) => {
+                log::warn!(
+                    "rpc_find_value: refusing invalid stored record for {}",
+                    hex::encode(key)
+                );
+                Found::Nothing
             }
+            (
+                None,
+                Some(Remembered {
+                    seq,
+                    digest: Some(hash),
+                }),
+            ) => Found::OnDisk { seq, hash },
+            (None, _) => Found::Nothing,
+        };
+        Some((found, source))
+    }
 
-            log::warn!(
-                "rpc_find_value: refusing invalid stored record for {}",
-                hex::encode(key)
-            );
-        }
-
-        let target = Node::from_id(key);
-        let neighbors = self
-            .router
+    /// The nodes closest to `key` that this node tells `source` about.
+    async fn advertised(&self, key: [u8; ID_LEN], source: &Node) -> Vec<Node> {
+        self.router
             .read()
             .await
-            .find_neighbors_to_advertise(&target, Some(&source));
-        Some(FindValueResult::Nodes(neighbors))
+            .find_neighbors_to_advertise(&Node::from_id(key), Some(source))
     }
 
     /// Answer `FindHash`: the position and SHA-256 of the record held for
     /// `key` (`FindHashHit`), or else the nodes closest to it, as
-    /// `rpc_find_value` chooses them.
+    /// `rpc_find_value` chooses them. A record held on disk beyond the
+    /// budget answers from memory, without reading its file.
     async fn rpc_find_hash(
         self: &Arc<Self>,
         sender_id: [u8; ID_LEN],
         sender_addr: (String, u16),
         key: [u8; ID_LEN],
     ) -> Option<RpcMessage> {
-        let found = self.find_current(sender_id, sender_addr, key).await?;
+        let (found, source) = self.find_current(sender_id, sender_addr, key).await?;
         #[cfg(feature = "testbed")]
         match self.lie() {
             super::Lie::Honest | super::Lie::MadeUpKeys => {}
@@ -256,12 +305,18 @@ impl KademliaProtocol {
         }
         Some(match found {
             // The Status List has no position: it answers 0.
-            FindValueResult::Value(v) => RpcMessage::FindHashHit {
+            Found::Value(v) => RpcMessage::FindHashHit {
                 seq: tree_form(&key, &v).map_or(0, |form| form.seq),
                 hash: record_hash(&v),
             },
-            FindValueResult::Nodes(ns) => RpcMessage::FindValueNodes {
-                nodes: ns.iter().map(WireNode::from).collect(),
+            Found::OnDisk { seq, hash } => RpcMessage::FindHashHit { seq, hash },
+            Found::Nothing => RpcMessage::FindValueNodes {
+                nodes: self
+                    .advertised(key, &source)
+                    .await
+                    .iter()
+                    .map(WireNode::from)
+                    .collect(),
             },
         })
     }
@@ -400,6 +455,58 @@ mod tests {
         }
         ids.sort_unstable();
         assert_eq!(ids, [1, 2, 3]);
+        protocol.shutdown_tasks().await;
+    }
+
+    /// A record held on disk beyond the budget is served to `FindValue`
+    /// from its file, and answers `FindHash` from memory, its position and
+    /// SHA-256, without reading the file: also once the file no longer
+    /// holds it. With every read of a file taken, or a file that no longer
+    /// holds it, `FindValue` answers with the nodes, as if the record were
+    /// not held.
+    #[tokio::test]
+    async fn a_record_held_on_disk_is_served_from_its_file() {
+        use crate::auth_handler::{test_tree::TreeOwner, DIDSignatureVerifierHandler};
+        use crate::durable::test_dir::TestDir;
+        use crate::storage::{DEFAULT_MAX_STORAGE_BYTES, DEFAULT_TTL};
+
+        let owner = TreeOwner::new(1);
+        let v6 = owner.large_record(6, b"5");
+        let dir = TestDir::new();
+        ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, DEFAULT_MAX_STORAGE_BYTES)
+            .unwrap()
+            .set(owner.key.to_vec(), v6.clone());
+        let storage = Arc::new(
+            ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, owner.key.len() + 100).unwrap(),
+        );
+        assert_eq!(storage.record_or_marker(&owner.key), (None, Some(6)));
+        let protocol = test_protocol_with_storage(
+            Arc::new(DIDSignatureVerifierHandler::new("unused")),
+            false,
+            storage.clone(),
+        )
+        .await;
+        let find_value =
+            || protocol.rpc_find_value([2; ID_LEN], ("127.0.0.1".into(), 9000), owner.key);
+        let find_hash =
+            || protocol.rpc_find_hash([2; ID_LEN], ("127.0.0.1".into(), 9000), owner.key);
+        let hit = |answer: Option<RpcMessage>| match answer {
+            Some(RpcMessage::FindHashHit { seq, hash }) => Some((seq, hash)),
+            _ => None,
+        };
+
+        assert!(matches!(find_value().await, FindValueResult::Value(value) if value == v6));
+        assert_eq!(hit(find_hash().await), Some((6, record_hash(&v6))));
+        let all = storage.take_disk_reads();
+        assert!(matches!(find_value().await, FindValueResult::Nodes(_)));
+        drop(all);
+
+        let path = dir.path().join(format!("{}.rec", hex::encode(owner.key)));
+        let mut damaged = std::fs::read(&path).unwrap();
+        *damaged.last_mut().unwrap() ^= 1;
+        std::fs::write(&path, damaged).unwrap();
+        assert!(matches!(find_value().await, FindValueResult::Nodes(_)));
+        assert_eq!(hit(find_hash().await), Some((6, record_hash(&v6))));
         protocol.shutdown_tasks().await;
     }
 

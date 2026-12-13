@@ -1,7 +1,8 @@
 # 0010. Preserve replica state across renewals and a smaller storage budget
 
-Status: Accepted, 2026-12-12. Amends [ADR 0006](0006-merkle-committed-rotation-keys.md),
-points 5 and 6, for a replica reopened with a smaller budget.
+Status: Accepted, 2026-12-12, amended by [ADR 0014](0014-serve-records-held-on-disk.md).
+Amends [ADR 0006](0006-merkle-committed-rotation-keys.md), points 5 and 6,
+for a replica reopened with a smaller budget.
 
 ## Context
 
@@ -24,7 +25,8 @@ position 6, and served that record from then on.
   records in memory if needed to fit the positions. Refuse to open the store
   if even the positions and expiry markers do not fit.
 - A disk-only record is unavailable to GET but still protects its position
-  and its content. A lower position is stale. Another record at its
+  and its content. [ADR 0014](0014-serve-records-held-on-disk.md) amends
+  this: it is served, listed, sent and renewed from its file. A lower position is stale. Another record at its
   position, told apart by the digest already in memory without reading the
   file, is a conflict once its signature verifies, as against a record in
   memory; the write itself checks this again under the key's lease. The

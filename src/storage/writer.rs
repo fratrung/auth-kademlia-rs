@@ -236,8 +236,18 @@ impl ForgetfulStorage {
         Some(self.snapshot(key))
     }
 
-    /// `read_held_on_disk` on the blocking pool.
-    pub(crate) async fn read_held_on_disk_async(self: &Arc<Self>, key: &[u8]) -> Option<Vec<u8>> {
+    /// `read_held_on_disk` on the blocking pool, within `MAX_DISK_READS`
+    /// at once: `Turn::Now` gives up when they are all taken, `Turn::Wait`
+    /// waits for one.
+    pub(crate) async fn read_held_on_disk_async(
+        self: &Arc<Self>,
+        key: &[u8],
+        turn: Turn,
+    ) -> Option<Vec<u8>> {
+        let _permit = match turn {
+            Turn::Now => self.disk_reads.try_acquire().ok()?,
+            Turn::Wait => self.disk_reads.acquire().await.ok()?,
+        };
         let store = Arc::clone(self);
         let key = key.to_vec();
         tokio::task::spawn_blocking(move || store.read_held_on_disk(&key))
@@ -246,11 +256,45 @@ impl ForgetfulStorage {
             .flatten()
     }
 
-    pub(crate) async fn current_due(&self, key: &[u8], age_secs: u64) -> Option<Vec<u8>> {
+    /// `current`, with a live record held on disk beyond the budget read
+    /// from its file (`read_held_on_disk_async`), for a read that serves
+    /// it: the record, then, and its position and SHA-256 both. When the
+    /// file cannot be read, or no read is free with `Turn::Now`, the
+    /// position alone, as `current` gives it.
+    pub(crate) async fn current_served(
+        self: &Arc<Self>,
+        key: &[u8],
+        turn: Turn,
+    ) -> Option<(Option<Vec<u8>>, Option<Remembered>)> {
+        let (value, remembered) = self.current(key).await?;
+        if value.is_none() && remembered.is_some_and(|r| r.digest.is_some()) {
+            return Some((self.read_held_on_disk_async(key, turn).await, remembered));
+        }
+        Some((value, remembered))
+    }
+
+    /// The record of `key` if it is due, renewed at least `age_secs` ago,
+    /// for a republication or a new node: a record held on disk beyond the
+    /// budget is read from its file when its turn comes, after the other
+    /// reads (`Turn::Wait`).
+    pub(crate) async fn current_due(
+        self: &Arc<Self>,
+        key: &[u8],
+        age_secs: u64,
+    ) -> Option<Vec<u8>> {
         if let Some(writer) = &self.writer {
             writer.wait(key, false).await.ok()?;
         }
-        self.get_if_due(key, age_secs)
+        if let Some(value) = self.get_if_due(key, age_secs) {
+            return Some(value);
+        }
+        if !self.is_due(key, age_secs) {
+            return None;
+        }
+        // Taken back into memory meanwhile, it is no longer on disk.
+        self.read_held_on_disk_async(key, Turn::Wait)
+            .await
+            .or_else(|| self.get_if_due(key, age_secs))
     }
 
     async fn write_async(

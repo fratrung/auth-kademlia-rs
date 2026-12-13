@@ -390,6 +390,15 @@ application.
   signature verifies, the replica reads its own from the file, only to log
   whether the other is the same document signed again or another document
   signed by the key of that position, as it does with the record in memory.
+- A record held on disk beyond a lowered storage budget is served, listed,
+  sent and renewed again, read from its file when a request or its turn
+  needs it, at most eight files at once for other nodes. The replica
+  answered as if it did not hold the record: readers went elsewhere, it
+  gave no position to an empty replica checking the network, and its
+  holders' republications found no room and left it unrenewed, so that it
+  expired within a TTL although the replica was still among the closest
+  nodes to its key. Its own bytes received again now renew it on disk,
+  without the network check.
 - `MlDsaKeyManager.store_private_key` writes the private key readable by its
   owner only (`0600`), through a new file renamed over the old one: it was
   created with the permissions of the umask, usually readable by every user

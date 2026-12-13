@@ -27,7 +27,7 @@ use crate::crawling::{RPCFindResponse, SpiderProtocol};
 use crate::node::Node;
 use crate::protocol::messages::{record_hash, KeyEntry, RpcMessage, RECORD_HASH_LEN};
 use crate::routing::RoutingTable;
-use crate::storage::StorageWriteStatus;
+use crate::storage::{Remembered, StorageWriteStatus};
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
 use super::welcome::WELCOME_SCAN_CHUNK;
@@ -117,11 +117,11 @@ impl KademliaProtocol {
         requester: &Node,
         after: Option<[u8; ID_LEN]>,
     ) -> (Vec<KeyEntry>, bool) {
+        // Every live record, also those held on disk beyond the budget.
         let mut keys: Vec<[u8; ID_LEN]> = self
             .storage
-            .live_keys()
-            .iter()
-            .filter_map(|key| <[u8; ID_LEN]>::try_from(key.as_slice()).ok())
+            .replication_keys(0)
+            .into_iter()
             .filter(|key| after.is_none_or(|after| *key > after))
             .collect();
         keys.sort_unstable();
@@ -148,13 +148,26 @@ impl KademliaProtocol {
     }
 
     /// The entry of the record held for `key`, if it is live and one this
-    /// node serves (`rpc_find_value`).
+    /// node serves (`rpc_find_value`). A record held on disk beyond the
+    /// budget is listed from memory, its position and SHA-256: its file is
+    /// read when the requester fetches it.
     fn entry_of(&self, key: [u8; ID_LEN]) -> Option<KeyEntry> {
         // Do not wait for a disk write under the routing table lock.
         if self.storage.writing(&key) {
             return None;
         }
-        let value = self.storage.get_if_due(&key, 0)?;
+        let Some(value) = self.storage.get_if_due(&key, 0) else {
+            return match self.storage.snapshot(&key) {
+                (
+                    None,
+                    Some(Remembered {
+                        seq,
+                        digest: Some(hash),
+                    }),
+                ) => Some(KeyEntry { key, seq, hash }),
+                _ => None,
+            };
+        };
         if !self.key_binding_is_valid(&key, &value) {
             return None;
         }
@@ -377,7 +390,9 @@ impl KademliaProtocol {
 
     /// Whether this node would take a record of `key` at `seq`, by what it
     /// holds: nothing, a lower position, or a remembered position not above
-    /// it. The Status List only when it holds none: first writer wins.
+    /// it. A record held on disk beyond the budget is held: neither its own
+    /// bytes nor another record at its position are fetched. The Status
+    /// List only when it holds none: first writer wins.
     fn would_take(&self, key: &[u8; ID_LEN], claim: &Claim) -> bool {
         if *key == digest(STATUS_LIST_KEY) {
             return !self.storage.contains_live(key);
@@ -386,7 +401,10 @@ impl KademliaProtocol {
             // Only verified records are stored, so one without this form
             // predates it: any valid record replaces it.
             (Some(held), _) => tree_form(key, &held).map_or(true, |form| claim.seq > form.seq),
-            (None, Some(remembered)) => remembered.accepts(claim.seq, || claim.hash),
+            (None, Some(remembered)) => {
+                !remembered.holds(claim.seq, || claim.hash)
+                    && remembered.accepts(claim.seq, || claim.hash)
+            }
             (None, None) => true,
         }
     }
@@ -1226,6 +1244,43 @@ mod tests {
             replica.storage.record_or_marker(&owner.key),
             (None, Some(5))
         );
+    }
+
+    /// A record held on disk beyond the budget is listed from memory, its
+    /// position and SHA-256, and its own bytes, listed by a neighbour, are
+    /// not fetched again: the replica holds them.
+    #[tokio::test]
+    async fn a_record_held_on_disk_is_listed_and_not_fetched_again() {
+        use crate::durable::test_dir::TestDir;
+        use crate::storage::{DEFAULT_MAX_STORAGE_BYTES, DEFAULT_TTL};
+
+        let owner = TreeOwner::new(1);
+        let first = owner.large_record(5, b"4");
+        let dir = TestDir::new();
+        let open = |limit| ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, limit).unwrap();
+        open(DEFAULT_MAX_STORAGE_BYTES).set(owner.key.to_vec(), first.clone());
+        let replica = node_with_storage([1; ID_LEN], &[], open(owner.key.len() + 100)).await;
+        assert_eq!(replica.storage.marker(&owner.key), Some(5));
+        let answer = replica
+            .rpc_list_keys([0x80; ID_LEN], ("127.0.0.1".into(), 9100), None)
+            .await;
+        let Some(RpcMessage::KeyList { entries, more }) = answer else {
+            panic!("no page: {answer:?}");
+        };
+        assert_eq!(entries, vec![entry(owner.key, 5, &first)]);
+        assert!(!more);
+
+        let (socket, peer) = raw_peer([2; ID_LEN]).await;
+        let fetches = Arc::new(AtomicUsize::new(0));
+        scripted_neighbour(
+            socket,
+            vec![entry(owner.key, 5, &first)],
+            HashMap::from([(owner.key, first.clone())]),
+            fetches.clone(),
+        );
+        assert_eq!(replica.pull_once(&[peer]).await, End::Complete);
+        assert_eq!(fetches.load(Ordering::Relaxed), 0);
+        assert_eq!(replica.storage.record_writes(), 0);
     }
 
     #[tokio::test]

@@ -13,7 +13,7 @@ use crate::auth_handler::tree::{tree_form, Hash};
 use crate::crawling::{SpiderProtocol, ValueSearch, ValueSpiderCrawl};
 use crate::node::Node;
 use crate::protocol::KademliaProtocol;
-use crate::storage::{Remembered, ReplaceStatus, StorageWriteStatus};
+use crate::storage::{Remembered, ReplaceStatus, StorageWriteStatus, Turn};
 use crate::utils::digest_bytes;
 
 use super::Server;
@@ -76,7 +76,9 @@ impl Server {
             seq,
             key_hash: *key_hash,
         };
-        let (held, marker) = self.storage.current(&key).await?;
+        // A record held on disk beyond the budget is read from its file: it
+        // may be the expected one.
+        let (held, marker) = self.storage.current_served(&key, Turn::Wait).await?;
         let highest = match held {
             Some(held) if expected.matches(&key, &held) => return Some(held),
             Some(held) => tree_form(&key, &held).ok().map(|form| form.seq),

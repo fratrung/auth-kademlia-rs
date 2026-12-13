@@ -775,8 +775,13 @@ any list the issuer signed, an older one included.
   the file of renewals, and one record at a time, where it read every file
   first. When the budget was lowered below what the directory holds, a
   live DID record beyond it stays in its file and is held by its position
-  and the SHA-256 of its bytes: a lower position is stale, the record is not
-  served, listed nor sent, and its renewal is kept. Another record at its
+  and the SHA-256 of its bytes: a lower position is stale, and its renewal
+  is kept. It is still a copy of the replica (ADR 0014): a read from
+  another node gets it from its file, at most eight files at once, beyond
+  which the node answers as for a key it does not hold; `FindHash` and the
+  lists of the synchronization answer from memory; the republication and
+  the replication to a new node send it, read when its turn comes; and its
+  own bytes, received again without room, renew it on disk. Another record at its
   position is a conflict once its signature verifies, as it would be with
   the record in memory: the SHA-256 tells the two apart without reading the
   file, and the write itself checks it again. Once the signature verifies,

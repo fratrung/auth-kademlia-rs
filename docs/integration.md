@@ -66,9 +66,10 @@ async def start(port: int, seeds: list[tuple[str, int]]) -> authkademlia_py.Serv
   until the first is garbage collected or its process ends; a node not
   stopped first lets go of it a moment later, once its tasks end. A
   `max_storage_bytes` below what `data_dir` holds leaves the records beyond
-  it on disk, not served until the budget is raised, while the node still
-  refuses their lower positions; one that cannot hold even their positions
-  raises `RuntimeError`. Without `data_dir` a restarted node starts empty.
+  it on disk: the node still serves, sends and renews them, reading each
+  from its file when it is asked for it, and refuses their lower positions
+  and other records at their positions; one that cannot hold even their
+  positions raises `RuntimeError`. Without `data_dir` a restarted node starts empty.
   Either way, once it has joined, the node asks its neighbours for the
   records it should hold and takes those it lacks or holds at a lower
   position, such as a rotation published while it was down. On a device,

@@ -55,6 +55,12 @@ const MARKER_BYTES: usize = 16;
 /// its position, the SHA-256 of its bytes and its two times.
 const ON_DISK_BYTES: usize = 8 + ID_LEN + 8 + 8;
 
+/// How many records held on disk beyond the budget are read from their
+/// files at once to answer other nodes. Beyond it a request is answered as
+/// if the record were not held, so that a burst of reads costs at most this
+/// many records of memory, up to 255 KiB each, and no queue.
+pub const MAX_DISK_READS: usize = 8;
+
 /// Result of an atomic storage write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StorageWriteStatus {
@@ -140,6 +146,23 @@ impl Remembered {
     pub fn accepts(self, seq: u64, hash: impl FnOnce() -> [u8; ID_LEN]) -> bool {
         seq > self.seq || (seq == self.seq && self.digest.is_none_or(|held| held == hash()))
     }
+
+    /// Whether a record at `seq`, whose SHA-256 `hash` gives, is the live
+    /// record held on disk: a replica already holds it.
+    pub fn holds(self, seq: u64, hash: impl FnOnce() -> [u8; ID_LEN]) -> bool {
+        seq == self.seq && self.digest.is_some_and(|held| held == hash())
+    }
+}
+
+/// Whether a read of a record held on disk waits for one of the
+/// `MAX_DISK_READS`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Turn {
+    /// Give up when they are all taken: a request from another node, then
+    /// answered as if the record were not held.
+    Now,
+    /// Wait for one: this node's own reads, republications and sends.
+    Wait,
 }
 
 /// What the store holds for a key.
@@ -163,10 +186,13 @@ enum Slot {
     /// opened, left in its file: its position `seq`, the SHA-256 of its
     /// bytes, and its times as for `Record`. It is held by its position
     /// and that SHA-256: a lower position is stale, another record at its
-    /// position a conflict, and the record is not served, listed nor sent.
+    /// position a conflict. It is served, listed and sent as a record held
+    /// in memory, read from its file each time (`read_held_on_disk`), and
+    /// its position and SHA-256 answer `FindHash` and lists from memory.
     /// Its renewal stays in the file of renewals; once it expires it is a
     /// marker. Its own bytes, sent again, take it back into memory once
-    /// they fit (`take_back`); a higher position replaces it. Left out of
+    /// they fit, and renew it on disk otherwise (`take_back`); a higher
+    /// position replaces it. Left out of
     /// memory with nothing in its place, its key was empty, and a lower
     /// position overwrote its file; held by its position alone, as a
     /// marker, a smaller record at its position overwrote it.
@@ -246,6 +272,9 @@ pub struct ForgetfulStorage {
     /// Held by a `flush_renewals` from before it clears `renewed` until its
     /// file is written.
     flushing: Mutex<()>,
+    /// One permit per record held on disk being read from its file
+    /// (`MAX_DISK_READS`).
+    disk_reads: tokio::sync::Semaphore,
 }
 
 impl ForgetfulStorage {
@@ -276,6 +305,7 @@ impl ForgetfulStorage {
             flush_interval: DEFAULT_FLUSH_INTERVAL,
             renewed: AtomicBool::new(false),
             flushing: Mutex::new(()),
+            disk_reads: tokio::sync::Semaphore::new(MAX_DISK_READS),
         }
     }
 
@@ -506,16 +536,28 @@ impl ForgetfulStorage {
     }
 
     /// Only fixed-size DHT keys are sent to peers. An age of zero selects
-    /// every live record for welcome, including those just renewed.
+    /// every live record for welcome, including those just renewed. Records
+    /// held on disk beyond the budget are sent too, read from their files
+    /// when their turn comes (`current_due`).
     pub(crate) fn replication_keys(&self, age_secs: u64) -> Vec<[u8; ID_LEN]> {
         let now = self.now();
         self.data
             .iter()
-            .filter_map(|entry| {
-                self.due_value(entry.value(), now, age_secs)?;
-                entry.key().as_slice().try_into().ok()
-            })
+            .filter(|entry| self.slot_is_due(entry.value(), now, age_secs))
+            .filter_map(|entry| entry.key().as_slice().try_into().ok())
             .collect()
+    }
+
+    /// Whether `slot` holds a live record, in memory or on disk, renewed at
+    /// least `age_secs` ago.
+    fn slot_is_due(&self, slot: &Slot, now: u64, age_secs: u64) -> bool {
+        match slot {
+            Slot::OnDisk { renewed_at, .. } => {
+                now < self.expires(*renewed_at)
+                    && now.saturating_sub(*renewed_at) >= age_secs.saturating_mul(1000)
+            }
+            _ => self.due_value(slot, now, age_secs).is_some(),
+        }
     }
 
     fn due_value<'a>(&self, slot: &'a Slot, now: u64, age_secs: u64) -> Option<&'a Vec<u8>> {
@@ -532,7 +574,7 @@ impl ForgetfulStorage {
     pub(crate) fn is_due(&self, key: &[u8], age_secs: u64) -> bool {
         self.data
             .get(key)
-            .is_some_and(|slot| self.due_value(&slot, self.now(), age_secs).is_some())
+            .is_some_and(|slot| self.slot_is_due(&slot, self.now(), age_secs))
     }
 
     /// Check age and expiry and copy the current bytes under the same lock.
@@ -737,6 +779,20 @@ impl ForgetfulStorage {
         }
     }
 
+    /// Every read of a file of a record held on disk, held until dropped.
+    #[cfg(test)]
+    pub(crate) fn take_disk_reads(&self) -> tokio::sync::SemaphorePermit<'_> {
+        self.disk_reads
+            .try_acquire_many(MAX_DISK_READS as u32)
+            .expect("no read of a file is running")
+    }
+
+    /// Whether `slot` is a live record held on disk whose bytes are `value`.
+    fn held_on_disk_is(&self, slot: &Slot, value: &[u8], now: u64) -> bool {
+        matches!(slot, Slot::OnDisk { digest, renewed_at, .. }
+            if now < self.expires(*renewed_at) && *digest == digest_bytes(value))
+    }
+
     fn settle(&self, key: &[u8], slot: &Slot, now: u64) -> Settled {
         match slot {
             Slot::Record {
@@ -814,7 +870,12 @@ impl ForgetfulStorage {
             Entry::Occupied(occupied) => {
                 let held = self.live_value(occupied.get(), now);
                 match condition {
-                    Condition::Matches(expected) if held.map(Vec::as_slice) != Some(expected) => {
+                    // A live record held on disk matches by its SHA-256: the
+                    // caller read its bytes from the file.
+                    Condition::Matches(expected)
+                        if held.map(Vec::as_slice) != Some(expected)
+                            && !self.held_on_disk_is(occupied.get(), expected, now) =>
+                    {
                         return Prepared::Finished(Conflict)
                     }
                     Condition::Absent if held.is_some_and(|v| v != &value) => {
@@ -940,9 +1001,10 @@ impl ForgetfulStorage {
     /// The bytes of the live record of `key` held on disk beyond the budget
     /// (`Slot::OnDisk`), read from its file, once they hash to the SHA-256
     /// held in memory: `None` when the key holds no such record, or its file
-    /// no longer holds that record. The record stays on disk and is not
-    /// served: a replica reads it only to tell what another record at its
-    /// position is. It reads the device, so it runs on the blocking pool
+    /// no longer holds that record. The record stays on disk: a replica
+    /// reads it to serve it, to send it, or to tell what another record at
+    /// its position is, and keeps the bytes only while it needs them. It
+    /// reads the device, so it runs on the blocking pool
     /// (`read_held_on_disk_async`).
     pub(crate) fn read_held_on_disk(&self, key: &[u8]) -> Option<Vec<u8>> {
         let durable = self.durable.as_ref()?;
@@ -961,8 +1023,10 @@ impl ForgetfulStorage {
     /// Take back into memory the record `slot` holds on disk, for `key`,
     /// given its bytes `value` again, if they fit in the budget: its file
     /// already holds them, so nothing is written, and it is renewed at
-    /// `now` as a record held in memory is (`renew`). `AlreadyStored`, as
-    /// the same bytes are.
+    /// `now` as a record held in memory is (`renew`). Without room it stays
+    /// on disk, renewed all the same: it is served from its file. Either
+    /// way `AlreadyStored`, as the same bytes are. Left unrenewed, a record
+    /// its holders kept republishing expired on a replica without room.
     fn take_back(
         &self,
         old: usize,
@@ -980,7 +1044,8 @@ impl ForgetfulStorage {
             return StorageWriteStatus::Conflict;
         };
         if new > old && !self.reserve_bytes(new - old) {
-            return StorageWriteStatus::CapacityExceeded;
+            self.renew(slot, now);
+            return StorageWriteStatus::AlreadyStored;
         }
         self.release_bytes(old.saturating_sub(new));
         *slot = Slot::Record {
@@ -1025,7 +1090,7 @@ impl ForgetfulStorage {
     /// right the record and the marker of its position were gone long
     /// before their time.
     fn renew(&self, slot: &mut Slot, now: u64) {
-        if let Slot::Record { renewed_at, .. } = slot {
+        if let Slot::Record { renewed_at, .. } | Slot::OnDisk { renewed_at, .. } = slot {
             if now > *renewed_at {
                 *renewed_at = now;
                 self.renewed.store(true, Ordering::Release);
@@ -1890,12 +1955,14 @@ mod tests {
     const FIRST: [u8; 1] = [0];
 
     /// R holds 6 on disk and restarts with a budget lowered below it that
-    /// would still hold position 0. R holds 6 as the marker of its position:
-    /// it serves, lists and sends nothing of it, and charges its position
-    /// alone. Its own bytes again find no room, and the file of 6 stays as
-    /// it is: restarted with the budget it had, R serves 6. Left out of
-    /// memory with nothing in its place, the key was empty, position 0 was
-    /// stored over the file of 6, and the second restart found 0.
+    /// would still hold position 0. R keeps 6 in its file and charges its
+    /// position and SHA-256 alone: the reads of memory return nothing of it,
+    /// while the protocol serves, lists and sends it from its file, which
+    /// it reads back whole. Its own bytes again find no room: they renew it
+    /// on disk, and the file of 6 stays as it is; restarted with the budget
+    /// it had, R holds 6 in memory again. Left out of memory with nothing in
+    /// its place, the key was empty, position 0 was stored over the file of
+    /// 6, and the second restart found 0.
     #[test]
     fn a_record_beyond_a_lowered_budget_is_held_as_its_position() {
         let (_, clock) = clock();
@@ -1913,7 +1980,9 @@ mod tests {
         assert_eq!(lowered.get(&owner.key), None);
         assert_eq!(lowered.live_count(), 0);
         assert!(lowered.live_keys().is_empty());
-        assert!(lowered.replication_keys(0).is_empty());
+        assert_eq!(lowered.replication_keys(0), vec![owner.key]);
+        assert!(lowered.is_due(&owner.key, 0));
+        assert_eq!(lowered.read_held_on_disk(&owner.key), Some(v6.clone()));
         assert_eq!(lowered.get_if_due(&owner.key, 0), None);
         assert!(lowered.iter_all().is_empty());
         assert!(lowered.iter_older_than(0).is_empty());
@@ -1923,7 +1992,7 @@ mod tests {
         );
         assert_eq!(
             lowered.insert_if_absent(owner.key.to_vec(), v6.clone()),
-            StorageWriteStatus::CapacityExceeded
+            StorageWriteStatus::AlreadyStored
         );
         assert_eq!(lowered.record_or_marker(&owner.key), (None, Some(6)));
         assert_eq!(file_of(&dir, &owner.key), file);
@@ -1933,9 +2002,10 @@ mod tests {
     }
 
     /// R holds 6 on disk, beyond its budget, behind a record loaded whole.
-    /// That record expires and makes room. 6's own bytes then take it back
-    /// into memory without writing its file, renewed as any record; a
-    /// higher position replaces it and its file instead.
+    /// Without room, 6's own bytes renew it on disk, and a higher position
+    /// is refused. That record expires and makes room. 6's own bytes then
+    /// take it back into memory without writing its file, renewed as any
+    /// record; a higher position replaces it and its file instead.
     #[test]
     fn a_record_held_on_disk_is_taken_back_by_its_bytes_once_they_fit() {
         let (time, clock) = clock();
@@ -1959,7 +2029,11 @@ mod tests {
             assert_eq!(store.record_or_marker(&owner.key), (None, Some(6)));
             assert_eq!(
                 store.insert_if_absent(owner.key.to_vec(), incoming.clone()),
-                StorageWriteStatus::CapacityExceeded
+                if incoming == &v6 {
+                    StorageWriteStatus::AlreadyStored
+                } else {
+                    StorageWriteStatus::CapacityExceeded
+                }
             );
 
             time.store(T0 + TTL_MS, Ordering::Relaxed);
@@ -2043,6 +2117,89 @@ mod tests {
             );
             assert_eq!(store.get(&owner.key), Some(v7.clone()));
         }
+    }
+
+    /// Without room in memory, 6's own bytes renew it on disk: the renewal
+    /// reaches the file of renewals, and 6 outlives its first expiry, also
+    /// across a restart. Its bytes, read back from its file, are what a
+    /// replacement compares with, as with a record in memory: from another
+    /// record a replacement is refused, from 6 a higher position replaces
+    /// it. Unrenewed, a record its holders kept republishing expired on a
+    /// replica without room.
+    #[test]
+    fn a_record_held_on_disk_is_renewed_and_replaced_by_its_bytes() {
+        let (time, clock) = clock();
+        let owner = TreeOwner::new(1);
+        let v5 = owner.record(5, Some(b"4"));
+        let v6 = owner.large_record(6, &v5);
+        let other = owner.record(6, Some(&v5));
+        let v7 = owner.record(7, Some(&v6));
+        let budget = owner.key.len() + other.len().max(v7.len());
+        time.store(T0, Ordering::Relaxed);
+        let dir = TestDir::new();
+        reopen(&dir, &clock).set(owner.key.to_vec(), v6.clone());
+        let store = open_with(&dir, &clock, budget);
+
+        time.store(T0 + TTL_MS / 2, Ordering::Relaxed);
+        assert_eq!(
+            store.insert_if_absent(owner.key.to_vec(), v6.clone()),
+            StorageWriteStatus::AlreadyStored
+        );
+        assert_eq!(store.flush_renewals(), 1);
+        drop(store);
+
+        time.store(T0 + TTL_MS, Ordering::Relaxed);
+        let store = open_with(&dir, &clock, budget);
+        assert_eq!(store.record_or_marker(&owner.key), (None, Some(6)));
+        assert_eq!(store.read_held_on_disk(&owner.key), Some(v6.clone()));
+        assert_eq!(
+            store.replace_if(&owner.key, &other, v7.clone()),
+            ReplaceStatus::Changed
+        );
+        assert_eq!(
+            store.replace_if(&owner.key, &v6, v7.clone()),
+            ReplaceStatus::Replaced
+        );
+        assert_eq!(store.get(&owner.key), Some(v7));
+    }
+
+    /// A record held on disk is read back whole for a republication
+    /// (`current_due`) and for a read that serves it (`current_served`),
+    /// within `MAX_DISK_READS` at once: a request from another node gives
+    /// up when they are all taken, and is answered by the position alone;
+    /// this node's own reads wait for one.
+    #[tokio::test]
+    async fn a_record_held_on_disk_is_read_back_within_the_disk_reads() {
+        let (_, clock) = clock();
+        let owner = TreeOwner::new(1);
+        let v6 = owner.large_record(6, b"5");
+        let dir = TestDir::new();
+        reopen(&dir, &clock).set(owner.key.to_vec(), v6.clone());
+        let store = Arc::new(open_with(&dir, &clock, owner.key.len() + ON_DISK_BYTES));
+        let remembered = Remembered {
+            seq: 6,
+            digest: Some(digest_bytes(&v6)),
+        };
+        assert_eq!(store.current_due(&owner.key, 0).await, Some(v6.clone()));
+        assert_eq!(
+            store.current_served(&owner.key, Turn::Now).await,
+            Some((Some(v6.clone()), Some(remembered)))
+        );
+
+        let all = store.take_disk_reads();
+        assert_eq!(
+            store.current_served(&owner.key, Turn::Now).await,
+            Some((None, Some(remembered)))
+        );
+        let key = owner.key;
+        let waiting = tokio::spawn({
+            let store = Arc::clone(&store);
+            async move { store.current_due(&key, 0).await }
+        });
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished());
+        drop(all);
+        assert_eq!(waiting.await.unwrap(), Some(v6));
     }
 
     /// Once 6 expires on disk, accepting its bytes again must persist a
