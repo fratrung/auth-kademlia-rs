@@ -389,9 +389,13 @@ per replica:
   STORE, had no room, or refused it without showing why
   (`unproven_refusals`), or the lookup was cut short (section 5), so closer
   nodes may lack it.
-- **Rejected:** a replica showed another valid record at the same position
-  (`existing_record`) or a valid higher position (`newer_version`), the
-  record is invalid, or no replica stored it.
+- **Rejected:** a replica showed another valid record at the same position,
+  the same document signed again (`signed_again`) or another document
+  signed by the key of that position (`other_document`), or a valid higher
+  position (`newer_version`); or the record is invalid, or no replica
+  stored it. When replicas show several, another document decides, then
+  the same document signed again: a leaked key is reported even when
+  another replica holds the owner's second signature.
 
 No number of refusals that are not shown rejects a publication: one node
 answering under many made-up ids could reach any number [Douceur 2002].

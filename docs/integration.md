@@ -429,7 +429,8 @@ store the record, and is counted in `unproven_refusals`.
 | `degraded` | Some replicas did not acknowledge it, refused it without showing why, or may have been missed by a lookup cut short | Retry later with the same bytes |
 | `rejected`, `unavailable`, `no_responsible_nodes` or `capacity_exceeded` | No replica took it | Retry later with the same bytes |
 | `rejected`, `invalid_record` | The record does not verify for the DID, so it never left the node; or no replica stored it and replicas called it invalid | Fix the construction of the document |
-| `rejected`, `existing_record` | A replica showed another valid record at this position | If the application signed this position twice, publish only the saved record. Otherwise the key of this position has leaked: see [section 9](#9-key-custody) |
+| `rejected`, `signed_again` | A replica showed the same document at this position, signed again | The position was signed twice: publish only the saved record |
+| `rejected`, `other_document` | A replica showed another document at this position, signed by its key | Unless the application signed that document, the key of this position has leaked: see [section 9](#9-key-custody) |
 | `rejected`, `newer_version` | A replica showed a valid record of this DID at a higher position | If the application published it and its saved state is behind, raise the highest activated position to it and go on from there. Otherwise the keys and codes of the tree have leaked, and the device needs a new DID |
 | `rejected`, `replica_conflict` | No replica stored it, and those that refused showed nothing to back up the refusal | Retry later with the same bytes; if it persists, a node near the DID may be lying |
 
@@ -669,7 +670,7 @@ to the old one are issued again.
 | `did:iiot:<UUID>`; the DHT key is the SHA-256 of the UUID | `did:iiot:<SHA-256 of the genesis>`; the DHT key is the decoded hash |
 | Documents without `seq`, `prev` and `treeProof` | Canonical JSON, checked by every node, with `seq` (the position), `prev` after position 0, and `treeProof` |
 | `update(key, value, auth_signature)`, the new record signed again with the old key | `set(did, record)` for every position: the tree authorizes the key of each position |
-| `set_detailed` report without stale counts | `stale_rejections` and `unproven_refusals`; reason `newer_version`; `existing_record` only when a replica shows another record at the same position |
+| `set_detailed` report without stale counts | `stale_rejections` and `unproven_refusals`; reason `newer_version`; `signed_again` or `other_document` only when a replica shows another record at the same position |
 | `update("status-list", value, None)` | `update_status_list(value)` |
 | `Ed25519KeyManager` | Removed: records are signed with ML-DSA-65 only |
 | — | `Custody`: the owner's seeds, codes, calendar and records |

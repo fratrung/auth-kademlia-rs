@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 529 tests on Linux
-cargo test --features counters       # 534: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 538: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 530 tests on Linux
+cargo test --features counters       # 535: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 539: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 cargo test --lib retry_tests -- --nocapture  # STORE requests, receipts and copies after a fixed lookup
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
@@ -487,7 +487,8 @@ All RPCs are serialised with `bincode` and framed with a
   truncated to `k` (`select_responsible_nodes`); the local copy is written by
   the rules of a replica, without the network check. A refusal (`Conflict`,
   `Stale`) counts only once the replica shows its record (`FindValue`, all at
-  once; `shown_against`, then its signature): `ExistingRecord` or
+  once; `shown_against`, then its signature): `SignedAgain` or
+  `OtherDocument` by the kind of conflict, `OtherDocument` first, or
   `NewerVersion`. Any other refusal, and `InvalidRecord`, is a replica that
   did not store (`unproven_refusals`). Do not bring back a value lookup
   before the STOREs, nor a rejection on refusals that are not shown: one node
@@ -719,7 +720,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 403 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 404 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.
@@ -773,10 +774,11 @@ ranges are respected.
 | 16083–16084 | a publication whose lookup was cut short (`src/network/publish.rs`) |
 | 16085–16091 | a gateway reading 64 DIDs eight at a time from six holders (`tests/quorum_tests.rs`) |
 | 16092 | `listen` refused with an `alpha` below 3 (`src/network/mod.rs`) |
+| 16095–16097 | another document at the published position (`tests/chain_tests.rs`) |
 | OS-assigned | STORE publication retries with a persistent replica and a relay (`src/network/publish/retry_tests.rs`) |
 | OS-assigned | GET, repair and STORE with expired records and mock neighbours (`src/protocol/acceptance_tests.rs`) |
 
-When adding a new integration test use ports **16095+** and document them here (15900 is reserved below).
+When adding a new integration test use ports **16098+** and document them here (15900 is reserved below).
 
 | 15900 | resilience test: Node A victim (host-exposed UDP, Docker only) |
 

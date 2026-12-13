@@ -527,7 +527,7 @@ async fn test_outage_keeps_contacts_and_nodes_recover_on_their_own() {
         matches!(
             outcome,
             SetOutcome::Rejected {
-                reason: SetRejection::ExistingRecord,
+                reason: SetRejection::SignedAgain,
                 ..
             }
         ),

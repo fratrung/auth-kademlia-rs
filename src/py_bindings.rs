@@ -100,7 +100,8 @@ fn configure_runtime() {
 
 fn rejection_name(reason: SetRejection) -> &'static str {
     match reason {
-        SetRejection::ExistingRecord => "existing_record",
+        SetRejection::SignedAgain => "signed_again",
+        SetRejection::OtherDocument => "other_document",
         SetRejection::InvalidRecord => "invalid_record",
         SetRejection::ReplicaConflict => "replica_conflict",
         SetRejection::CapacityExceeded => "capacity_exceeded",
@@ -419,9 +420,11 @@ impl PyServer {
     ///
     /// Returns:
     ///     dict: ``status`` is ``complete``, ``degraded``, or ``rejected``;
-    ///     ``reason`` is set for rejected publications (``existing_record``
-    ///     when a replica shows another valid record at the same position,
-    ///     ``newer_version`` when one shows a valid higher position,
+    ///     ``reason`` is set for rejected publications (``signed_again``
+    ///     when a replica shows the same document at this position signed
+    ///     again, ``other_document`` when one shows another document signed
+    ///     by the key of this position, ``newer_version`` when one shows a
+    ///     valid higher position,
     ///     ``replica_conflict`` when nothing was stored and replicas refused
     ///     without showing why); ``report`` contains expected, acknowledged,
     ///     unavailable, conflicting, invalid, stale and capacity-rejected

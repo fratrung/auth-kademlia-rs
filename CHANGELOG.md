@@ -51,12 +51,19 @@ application.
   - `Server::listen` refuses an `alpha` below `MIN_ALPHA` (3) with
     `InvalidInput`, before it binds. With 1, a lookup asked an id at one
     address besides the one its routing table holds, and one answer was
-    the Status List quorum.
+    the Status List quorum;
+  - `SetRejection::ExistingRecord` is split into `SignedAgain`, the same
+    document at that position signed again, and `OtherDocument`, another
+    document signed by the key of that position. The publisher knew the
+    kind and reported both alike, so an owner could not tell its own second
+    signature from a leaked key. When replicas show both, `OtherDocument`
+    decides.
 - **Python API:** `Server.update` is removed: `set` publishes every position,
   and `update_status_list(value)` replaces the Status List. The `set_detailed`
   report adds `stale_rejections` and `unproven_refusals`, and the reason
-  `newer_version`. Keys are DIDs. `Ed25519KeyManager` is removed. `listen`
-  raises `RuntimeError` with an `alpha` below 3.
+  `newer_version`; the reason `existing_record` becomes `signed_again` or
+  `other_document`, as in Rust. Keys are DIDs. `Ed25519KeyManager` is
+  removed. `listen` raises `RuntimeError` with an `alpha` below 3.
 - **Reassembly:** `fragmentation::Reassembly` and `REASSEMBLY_BUDGET`
   replace `ReassemblyEntry`, `MAX_REASSEMBLY_ENTRIES`,
   `MAX_REASSEMBLY_ENTRIES_PER_PEER` and `REASSEMBLY_GC_INTERVAL`.
@@ -255,10 +262,12 @@ application.
   repeated signing.
 - `set` and `set_detailed` read no copy first: they find the closest nodes and
   send the record. A replica that refuses it counts only once it shows a
-  record that proves the refusal: `existing_record` means a replica showed
-  another valid record at the same position, `newer_version` a valid higher
-  position. Any other refusal, or an `InvalidRecord` answer, makes the outcome
-  `degraded`, or `replica_conflict` when no replica stored the record.
+  record that proves the refusal: `signed_again` means a replica showed the
+  same document at that position signed again, `other_document` another
+  document signed by the key of that position, `newer_version` a valid
+  higher position. Any other refusal, or an `InvalidRecord` answer, makes
+  the outcome `degraded`, or `replica_conflict` when no replica stored the
+  record.
 - The Docker demonstration shares the new DID between publisher and retriever
   through a temporary volume.
 

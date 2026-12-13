@@ -5,7 +5,7 @@
 //!
 //! Each node's id is placed at a chosen distance from the DID's key, so the
 //! replicas are known, and each replica's state is written into its storage
-//! before the operation. Ports: 15954-15985.
+//! before the operation. Ports: 15954-15985, 16095-16097.
 
 mod common;
 
@@ -174,29 +174,37 @@ fn the_owner_stores_its_record_without_asking() {
 
 // ---- Refusals that count only once shown ----------------------------------------------
 
-/// A replica holding the same document signed again shows it: the
-/// publication is rejected as an existing record, and the replica keeps its
-/// copy. At position 0 this is a DID created twice by its owner.
+/// A replica holding another record at the published position shows it:
+/// the publication is rejected by its kind, and the replica keeps its copy.
+/// The same document signed again is the owner's second signature (at
+/// position 0, a DID created twice); another document is a leaked key,
+/// unless the owner signed it.
 #[test]
 fn another_record_at_the_published_position_is_shown_and_rejects() {
     runtime().block_on(async {
-        for (seq, first_port) in [(0usize, 15964u16), (2, 15967)] {
+        let cases: [(usize, u16, bool, SetRejection); 3] = [
+            (0, 15964, false, SetRejection::SignedAgain),
+            (2, 15967, false, SetRejection::SignedAgain),
+            (2, 16095, true, SetRejection::OtherDocument),
+        ];
+        for (seq, first_port, other, rejection) in cases {
             let chain = Chain::with_versions(2);
             let nodes = network(chain.key, first_port, &[200, 1, 2], 20).await;
-            let again = chain.signed_again(seq);
-            hold(&nodes[1], &chain, &again);
+            let held_record = if other {
+                chain.other_document(seq, Some(&chain.version(seq - 1)))
+            } else {
+                chain.signed_again(seq)
+            };
+            hold(&nodes[1], &chain, &held_record);
             let outcome = nodes[0].set_detailed(&chain.did, chain.version(seq)).await;
             assert!(
                 matches!(
                     outcome,
-                    SetOutcome::Rejected {
-                        reason: SetRejection::ExistingRecord,
-                        ..
-                    }
+                    SetOutcome::Rejected { reason, .. } if reason == rejection
                 ),
                 "position {seq}: {outcome:?}"
             );
-            assert_eq!(nodes[1].storage.get(&chain.key), Some(again));
+            assert_eq!(nodes[1].storage.get(&chain.key), Some(held_record));
         }
     });
 }

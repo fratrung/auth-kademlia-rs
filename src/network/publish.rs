@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use crate::auth_handler::rules::{decide_locally, shown_against, Held, Local, Proof};
+use crate::auth_handler::rules::{decide_locally, shown_against, Conflict, Held, Local, Proof};
 use crate::crawling::{LookupNodes, NodeSpiderCrawl, RPCFindResponse, SpiderProtocol};
 use crate::node::{select_responsible_nodes, Node};
 use crate::protocol::StoreStatus;
@@ -64,10 +64,43 @@ fn is_refusal(status: Option<StoreStatus>) -> bool {
     matches!(status, Some(StoreStatus::Conflict | StoreStatus::Stale))
 }
 
+/// The rejection for another record shown at the published position.
+fn rejection_of(kind: Conflict) -> SetRejection {
+    match kind {
+        Conflict::RepeatedSigning => SetRejection::SignedAgain,
+        Conflict::Duplicity => SetRejection::OtherDocument,
+    }
+}
+
+/// Which of two proofs shown by replicas decides the publication: another
+/// document at this position, then the same document signed again, then a
+/// higher position. Another record at this position is the owner's own
+/// doing, or a leaked key: it decides over a higher position, and a leaked
+/// key must not hide behind a second signature of the owner's.
+fn weightier(proven: Proof, shows: Proof) -> Proof {
+    fn weight(proof: Proof) -> u8 {
+        match proof {
+            Proof::Nothing => 0,
+            Proof::Superseded => 1,
+            Proof::Conflict(Conflict::RepeatedSigning) => 2,
+            Proof::Conflict(Conflict::Duplicity) => 3,
+        }
+    }
+    if weight(shows) > weight(proven) {
+        shows
+    } else {
+        proven
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetRejection {
-    /// A replica showed another valid record at the same position.
-    ExistingRecord,
+    /// A replica showed the same document at this position, signed again:
+    /// the position was signed twice.
+    SignedAgain,
+    /// A replica showed another document at this position, signed by its
+    /// key: unless the owner signed it, the key of this position has leaked.
+    OtherDocument,
     InvalidRecord,
     ReplicaConflict,
     CapacityExceeded,
@@ -103,9 +136,9 @@ impl SetOutcome {
 /// as replicas that did not store.
 fn classify_set_report(report: SetReport, proven: Proof) -> SetOutcome {
     match proven {
-        Proof::Conflict(_) => {
+        Proof::Conflict(kind) => {
             return SetOutcome::Rejected {
-                reason: SetRejection::ExistingRecord,
+                reason: rejection_of(kind),
                 report,
             };
         }
@@ -209,13 +242,14 @@ impl Server {
         };
         if let Some(held) = local.filter(|held| *held != value) {
             match self.prove(key, &dkey, &value, &held).await {
-                Proof::Conflict(_) => {
+                Proof::Conflict(kind) => {
                     log::error!(
-                        "set({}): this node holds another record at this position",
-                        key
+                        "set({}): this node holds another record at this position ({:?})",
+                        key,
+                        kind
                     );
                     return SetOutcome::Rejected {
-                        reason: SetRejection::ExistingRecord,
+                        reason: rejection_of(kind),
                         report: SetReport::default(),
                     };
                 }
@@ -245,7 +279,8 @@ impl Server {
             SetOutcome::Complete(_) => Some(true),
             SetOutcome::Degraded(_) => Some(false),
             SetOutcome::Rejected { reason, .. } => match reason {
-                SetRejection::ExistingRecord
+                SetRejection::SignedAgain
+                | SetRejection::OtherDocument
                 | SetRejection::InvalidRecord
                 | SetRejection::ReplicaConflict
                 | SetRejection::NewerVersion => None,
@@ -414,14 +449,10 @@ impl Server {
                 Some(record) => self.prove(key, &dkey, &value, &record).await,
                 None => Proof::Nothing,
             };
-            match shows {
-                Proof::Nothing => report.unproven_refusals += 1,
-                // Another record at this position is the owner's own doing:
-                // it decides over a higher position.
-                Proof::Conflict(_) => proven = shows,
-                Proof::Superseded if proven == Proof::Nothing => proven = shows,
-                Proof::Superseded => {}
+            if shows == Proof::Nothing {
+                report.unproven_refusals += 1;
             }
+            proven = weightier(proven, shows);
         }
         if report.unproven_refusals > 0 {
             log::warn!(
@@ -444,7 +475,6 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
-    use crate::auth_handler::rules::Conflict;
     use crate::auth_handler::test_tree::TreeOwner;
     use crate::auth_handler::DIDSignatureVerifierHandler;
 
@@ -518,10 +548,13 @@ mod tests {
                 classify_set_report(refused(field), Proof::Nothing),
                 SetOutcome::Degraded(_)
             ));
-            for kind in [Conflict::RepeatedSigning, Conflict::Duplicity] {
+            for (kind, rejection) in [
+                (Conflict::RepeatedSigning, SetRejection::SignedAgain),
+                (Conflict::Duplicity, SetRejection::OtherDocument),
+            ] {
                 assert_eq!(
                     reason(classify_set_report(refused(field), Proof::Conflict(kind))),
-                    Some(SetRejection::ExistingRecord)
+                    Some(rejection)
                 );
             }
             assert_eq!(
@@ -567,6 +600,28 @@ mod tests {
             reason(classify_set_report(invalid, Proof::Nothing)),
             Some(SetRejection::InvalidRecord)
         );
+    }
+
+    /// Replicas show records of every kind, in every order: another
+    /// document at this position decides, then the same document signed
+    /// again, then a higher position. A leaked key is reported even when
+    /// another replica holds the owner's second signature.
+    #[test]
+    fn another_document_decides_whatever_else_is_shown() {
+        let other = Proof::Conflict(Conflict::Duplicity);
+        let again = Proof::Conflict(Conflict::RepeatedSigning);
+        for (shown, decides) in [
+            (vec![Proof::Nothing, Proof::Nothing], Proof::Nothing),
+            (vec![Proof::Superseded, Proof::Nothing], Proof::Superseded),
+            (vec![Proof::Superseded, again], again),
+            (vec![again, Proof::Superseded], again),
+            (vec![again, other], other),
+            (vec![other, again], other),
+            (vec![other, Proof::Superseded, again], other),
+        ] {
+            let proven = shown.iter().fold(Proof::Nothing, |a, b| weightier(a, *b));
+            assert_eq!(proven, decides, "{shown:?}");
+        }
     }
 
     /// A lookup that stopped at its bound with nodes left to ask may have
