@@ -67,7 +67,8 @@ impl Server {
         );
 
         if !is_status_list {
-            // A position below one this node remembers is superseded.
+            // A position below one this node remembers is superseded, and
+            // another record at it is refused by the SHA-256 remembered.
             return crawl
                 .find_first_valid(|value| async move {
                     let above_floor = floor.is_none_or(|floor| {

@@ -13,10 +13,14 @@ use serde_json::json;
 use crate::auth_handler::rules::Conflict;
 use crate::auth_handler::test_tree::{body, sha256, sign, TreeOwner, PLACEHOLDER};
 use crate::durable::test_dir::{refuse_directory_flush, set_read_only, TestDir};
+use crate::network::Server;
 use crate::node::Node;
 use crate::protocol::messages::{record_hash, rpc_message_name, RpcMessage, StoreStatus, WireNode};
 use crate::protocol::test_support::*;
-use crate::storage::{ForgetfulStorage, IStorage, DEFAULT_MAX_STORAGE_BYTES, DEFAULT_TTL};
+use crate::storage::{
+    ForgetfulStorage, IStorage, Remembered, StorageWriteStatus, DEFAULT_MAX_STORAGE_BYTES,
+    DEFAULT_TTL,
+};
 use crate::utils::ID_LEN;
 
 use super::KademliaProtocol;
@@ -665,12 +669,213 @@ async fn made_up_ids_cannot_get_a_forged_record_stored() {
     assert_eq!(protocol.storage.get(&owner.key), None);
 }
 
+const TTL_MS: u64 = 100_000;
+
+fn storage_with_clock() -> (Arc<ForgetfulStorage>, Arc<AtomicU64>) {
+    let time = Arc::new(AtomicU64::new(0));
+    let now = Arc::clone(&time);
+    let storage = ForgetfulStorage::in_memory(
+        100,
+        DEFAULT_MAX_STORAGE_BYTES,
+        Arc::new(move || now.load(Ordering::Relaxed)),
+    );
+    (Arc::new(storage), time)
+}
+
+async fn reader(storage: Arc<ForgetfulStorage>) -> (Server, Arc<CountingDidHandler>) {
+    let handler = Arc::new(CountingDidHandler::new());
+    let mut server = Server::new(
+        handler.clone(),
+        20,
+        3,
+        Some([1; ID_LEN]),
+        Some(storage),
+        false,
+    );
+    server.listen(0, "127.0.0.1").await.expect("listen");
+    (server, handler)
+}
+
+/// GET leaves the marker in place. A repair with the right public key
+/// must also match the expired bytes at 6, or name a higher position.
+#[tokio::test]
+async fn get_and_repair_respect_the_digest_of_an_expired_record() {
+    let owner = TreeOwner::new(1);
+    let v5 = owner.record(5, Some(b"4"));
+    let v6 = owner.record(6, Some(&v5));
+    let other = other_document(&owner, 6, &v5);
+    let signed_again = owner.record(6, Some(&v5));
+    assert_ne!(signed_again, v6);
+    let v7 = owner.record(7, Some(&v6));
+    let marker = Remembered {
+        seq: 6,
+        digest: Some(sha256(&v6)),
+        on_disk: false,
+    };
+    for (seq, offered, accepted) in [
+        (6, &other, false),
+        (6, &signed_again, false),
+        (6, &v6, true),
+        (7, &v7, true),
+    ] {
+        let (storage, time) = storage_with_clock();
+        storage.set(owner.key.to_vec(), v6.clone());
+        time.store(TTL_MS, Ordering::Relaxed);
+        assert_eq!(storage.prune_expired(), 1);
+        let (mut server, handler) = reader(storage.clone()).await;
+        let seen = neighbours(
+            server.protocol.as_ref().expect("listening"),
+            owner.key,
+            vec![Neighbour::Holder(seq, offered.clone())],
+        )
+        .await;
+        let expected = accepted.then(|| offered.clone());
+        assert_eq!(server.get(&owner.did).await, expected);
+        assert!(asked(&seen).contains(&"FindValue"));
+        let after_get = asked(&seen).len();
+        assert_eq!(storage.snapshot(&owner.key), (None, Some(marker)));
+
+        let key_hash = sha256(owner.keys[seq as usize].public_key());
+        assert_eq!(
+            server.repair(&owner.did, &v5, seq, &key_hash).await,
+            expected
+        );
+        assert!(asked(&seen)[after_get..].contains(&"FindValue"));
+        if accepted {
+            assert_eq!(storage.snapshot(&owner.key), (expected, None));
+        } else {
+            // Both lookups discard the mismatch before signature verification.
+            assert_eq!(handler.verified(), 0);
+            assert_eq!(storage.snapshot(&owner.key), (None, Some(marker)));
+            // The very same reply verifies once the marker expires.
+            time.store(2 * TTL_MS, Ordering::Relaxed);
+            assert_eq!(
+                server.repair(&owner.did, &v5, seq, &key_hash).await,
+                Some(offered.clone())
+            );
+            assert_eq!(storage.get(&owner.key), Some(offered.clone()));
+        }
+        server.stop().await;
+    }
+}
+
+/// The repair started with no marker. Another writer stored 6 and it
+/// expired before the reply arrived, so installation must check again.
+#[tokio::test]
+async fn a_repair_rechecks_a_marker_created_during_the_lookup() {
+    let owner = TreeOwner::new(1);
+    let v5 = owner.record(5, Some(b"4"));
+    let v6 = owner.record(6, Some(&v5));
+    let other = other_document(&owner, 6, &v5);
+    let key_hash = sha256(owner.keys[6].public_key());
+    let (storage, time) = storage_with_clock();
+    let (mut server, handler) = reader(storage.clone()).await;
+    let protocol = server.protocol.as_ref().expect("listening");
+    let (socket, contact) = raw_peer([3; ID_LEN]).await;
+    protocol.router.write().await.add_contact(contact);
+    let reply = async {
+        let (frame, from) = read_frame(&socket).await;
+        assert!(matches!(frame.message, RpcMessage::FindValue { key, .. } if key == owner.key));
+        assert_eq!(
+            storage.set(owner.key.to_vec(), v6.clone()),
+            StorageWriteStatus::Stored
+        );
+        time.store(TTL_MS, Ordering::Relaxed);
+        send_raw(
+            &socket,
+            from,
+            frame.msg_id,
+            false,
+            RpcMessage::FindValueHit { value: other },
+        )
+        .await;
+    };
+    let (result, ()) = tokio::join!(server.repair(&owner.did, &v5, 6, &key_hash), reply);
+    assert_eq!(handler.verified(), 1);
+    assert_eq!(result, None);
+    let (held, marker) = storage.snapshot(&owner.key);
+    assert_eq!(held, None);
+    assert_eq!(marker.expect("6 expired").digest, Some(sha256(&v6)));
+    server.stop().await;
+}
+
+/// A rotation wins while the replica checks the network before restoring 6.
+#[tokio::test]
+async fn a_concurrent_rotation_survives_the_store_of_an_expired_record() {
+    let owner = TreeOwner::new(1);
+    let v6 = owner.record(6, Some(b"5"));
+    let v7 = owner.record(7, Some(&v6));
+    let (storage, time) = storage_with_clock();
+    storage.set(owner.key.to_vec(), v6.clone());
+    time.store(TTL_MS, Ordering::Relaxed);
+    assert_eq!(storage.prune_expired(), 1);
+    let result = store_during_write(&owner, &v6, &v7, &storage, || {}).await;
+    assert_eq!(result, Some(StoreStatus::Stale));
+    assert_eq!(storage.snapshot(&owner.key), (Some(v7), None));
+}
+
+/// Move the clock so a concurrent write has already expired when the
+/// pending STORE tries to insert into what was an empty key.
+#[tokio::test]
+async fn a_store_rechecks_a_marker_created_during_the_network_check() {
+    let owner = TreeOwner::new(1);
+    let v5 = owner.record(5, Some(b"4"));
+    let v6 = owner.record(6, Some(&v5));
+    let other = other_document(&owner, 6, &v5);
+    let marker = Remembered {
+        seq: 6,
+        digest: Some(sha256(&v6)),
+        on_disk: false,
+    };
+    for (incoming, expected) in [(&v5, StoreStatus::Stale), (&other, StoreStatus::Conflict)] {
+        let (storage, time) = storage_with_clock();
+        let result = store_during_write(&owner, incoming, &v6, &storage, || {
+            time.store(TTL_MS, Ordering::Relaxed);
+        })
+        .await;
+        assert_eq!(result, Some(expected));
+        assert_eq!(storage.snapshot(&owner.key), (None, Some(marker)));
+    }
+}
+
+async fn store_during_write(
+    owner: &TreeOwner,
+    incoming: &[u8],
+    concurrent: &[u8],
+    storage: &Arc<ForgetfulStorage>,
+    after_write: impl FnOnce(),
+) -> Option<StoreStatus> {
+    let (protocol, _) = replica_with(storage.clone()).await;
+    let (socket, contact) = raw_peer([3; ID_LEN]).await;
+    protocol.router.write().await.add_contact(contact);
+    let reply = async {
+        let (frame, from) = read_frame(&socket).await;
+        assert!(matches!(frame.message, RpcMessage::FindHash { key, .. } if key == owner.key));
+        assert_eq!(
+            storage
+                .insert_async(owner.key.to_vec(), concurrent.to_vec())
+                .await,
+            StorageWriteStatus::Stored
+        );
+        after_write();
+        send_raw(
+            &socket,
+            from,
+            frame.msg_id,
+            false,
+            RpcMessage::FindValueNodes { nodes: vec![] },
+        )
+        .await;
+    };
+    let (result, ()) = tokio::join!(store(&protocol, owner.key, incoming), reply);
+    result
+}
+
 /// A replica whose 6 expired remembers its position: a replay of 5 is stale
 /// without asking anyone, 6 and 7 go through the check and are stored. Once
 /// the marker's own deadline has passed, 5 is a record like any other.
 #[tokio::test]
 async fn a_remembered_position_refuses_a_lower_one_without_asking() {
-    const TTL_MS: u64 = 100_000;
     let owner = TreeOwner::new(1);
     let v5 = owner.record(5, Some(b"4"));
     let v6 = owner.record(6, Some(&v5));
@@ -682,16 +887,10 @@ async fn a_remembered_position_refuses_a_lower_one_without_asking() {
         (2 * TTL_MS, &v5, StoreStatus::Stored),
     ];
     for (elapsed, incoming, answer) in cases {
-        let time = Arc::new(AtomicU64::new(0));
-        let now = Arc::clone(&time);
-        let storage = ForgetfulStorage::in_memory(
-            100,
-            DEFAULT_MAX_STORAGE_BYTES,
-            Arc::new(move || now.load(Ordering::Relaxed)),
-        );
+        let (storage, time) = storage_with_clock();
         storage.set(owner.key.to_vec(), v6.clone());
         time.store(elapsed, Ordering::Relaxed);
-        let (protocol, _) = replica_with(Arc::new(storage)).await;
+        let (protocol, _) = replica_with(storage).await;
         let seen = neighbours(&protocol, owner.key, vec![Neighbour::Empty; 3]).await;
         assert_eq!(store(&protocol, owner.key, incoming).await, Some(answer));
         if answer == StoreStatus::Stale {
@@ -699,6 +898,53 @@ async fn a_remembered_position_refuses_a_lower_one_without_asking() {
             assert_eq!(protocol.storage.get(&owner.key), None);
         } else {
             assert_eq!(protocol.storage.get(&owner.key), Some(incoming.clone()));
+        }
+    }
+}
+
+/// A replica whose 6 expired remembers the SHA-256 of 6 with its position,
+/// pruned or not: another record at 6, another document or the same one
+/// signed again, is a conflict once its signature verifies, without asking
+/// anyone, and the replica stores nothing. The same 6 still goes through the
+/// check, since the replica no longer holds it, and is stored. Held by its
+/// position alone, another record at 6, signed by a stolen key, was stored
+/// once the check found nothing higher.
+#[tokio::test]
+async fn an_expired_position_refuses_another_record_at_it() {
+    let owner = TreeOwner::new(1);
+    let v6 = owner.record(6, Some(b"5"));
+    let other = owner.record(6, Some(b"other"));
+    let signed_again = owner.record(6, Some(b"5"));
+    assert_ne!(signed_again, v6);
+    let mut invalid = other.clone();
+    invalid[20] ^= 1;
+    let cases = [
+        (&invalid, StoreStatus::InvalidRecord),
+        (&other, StoreStatus::Conflict),
+        (&signed_again, StoreStatus::Conflict),
+        (&v6, StoreStatus::Stored),
+    ];
+    for pruned in [false, true] {
+        for (incoming, answer) in cases {
+            let (storage, time) = storage_with_clock();
+            storage.set(owner.key.to_vec(), v6.clone());
+            time.store(TTL_MS, Ordering::Relaxed);
+            if pruned {
+                assert_eq!(storage.prune_expired(), 1);
+            }
+            let (protocol, _) = replica_with(storage).await;
+            let seen = neighbours(&protocol, owner.key, vec![Neighbour::Empty; 3]).await;
+            assert_eq!(store(&protocol, owner.key, incoming).await, Some(answer));
+            if answer == StoreStatus::Stored {
+                assert!(!asked(&seen).is_empty());
+                assert_eq!(protocol.storage.get(&owner.key), Some(v6.clone()));
+            } else {
+                assert!(asked(&seen).is_empty());
+                assert_eq!(
+                    protocol.storage.record_or_marker(&owner.key),
+                    (None, Some(6))
+                );
+            }
         }
     }
 }

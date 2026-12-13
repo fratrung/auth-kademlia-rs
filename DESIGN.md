@@ -412,14 +412,15 @@ neither:
 | a record at M < N | its signature verifies | `Stored`: it replaces M, by a compare and swap that fails if the record changed meanwhile |
 | a record at M > N, or the marker of M > N | | `Stale`; nobody is asked |
 | another record at N | its signature verifies | `Conflict`: the held record stays |
-| a record | its signature does not verify | `InvalidRecord` |
-| nothing, or the marker of M ≤ N | | the network check below |
+| a record, or the marker of N of another record | its signature does not verify | `InvalidRecord` |
+| the marker of N, of another record | its signature verifies | `Conflict`; nobody is asked |
+| nothing, or the marker of M < N, or of N with the same bytes | | the network check below |
 
 The positions between M and N are not needed. A `Conflict` is logged as a
 repeated signing when the document is the same, as duplicity when it
 differs: only the owner, or a thief of that position's key, could have
-signed it. The marker remembers the position of an expired record for one
-more TTL.
+signed it. The marker remembers the position of an expired record, and the
+SHA-256 of its bytes, for one more TTL (ADR 0015).
 
 A replica that holds nothing knows the record is the owner's, since it
 proves its own key, but not whether the owner has published a higher
@@ -727,10 +728,15 @@ any list the issuer signed, an older one included.
 - **Expiry:** records expire 14 days after they were written or last
   renewed. There is no delete. An application that needs a record to stay
   must publish it again before then. Once a DID record expires, the replica
-  keeps only its key and position, the marker, for 14 more days from that
-  expiry: a replay of a lower position meanwhile is stale even if no node
-  answers its check. Only a stored, verified record sets a marker, and
-  nothing extends it.
+  keeps only its key, its position and the SHA-256 of its bytes, the
+  marker, for 14 more days from that expiry: a replay of a lower position
+  meanwhile is stale even if no node answers its check, and another record
+  at that position is a conflict (ADR 0015). The same bytes go through the
+  check, since the replica no longer holds them. Only a stored, verified
+  record sets a marker, and nothing extends it. A marker can appear while
+  a request waits for the network. The store checks the current position
+  and digest again under the entry lock before reserving space. This also
+  covers a record that has expired but has yet to be pruned.
 - **Restarts:** a replica given a data directory keeps each record in a file
   and serves it again after a power cut, with the rest of its TTL, before any
   other node answers. A new or changed record is on the device before the
@@ -781,8 +787,8 @@ any list the issuer signed, an older one included.
   which the node answers as for a key it does not hold; `FindHash` and the
   lists of the synchronization answer from memory; the republication and
   the replication to a new node send it, read when its turn comes; and its
-  own bytes, received again without room, renew it on disk. Another record at its
-  position is a conflict once its signature verifies, as it would be with
+  own bytes, received again without room, renew it on disk. Another record
+  at its position is a conflict once its signature verifies, as it would be with
   the record in memory: the SHA-256 tells the two apart without reading the
   file, and the write itself checks it again. Once the signature verifies,
   the replica reads its record from the file, only to log, as it would with
@@ -815,7 +821,7 @@ any list the issuer signed, an older one included.
   datagrams. Each check fetches at most `k − 1` records.
 - Storage holds at most 512 MiB by default and never evicts a live record to
   make room: a full node answers `CapacityExceeded`. A marker costs its key
-  and 16 bytes, a record held on disk beyond the budget (section 11,
+  and 48 bytes, a record held on disk beyond the budget (section 11,
   Restarts) its key and 56 bytes.
 - With a data directory, a dedicated thread writes new and changed records
   (ADR 0009). A writer reserves one key and releases the shard before I/O.

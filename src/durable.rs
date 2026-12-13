@@ -58,9 +58,13 @@ pub(crate) enum Stored {
         expires: u64,
         renewed: Option<u64>,
     },
+    /// The position of a record that expired, remembered until `until`,
+    /// and the SHA-256 of that record; `None` in a marker written before
+    /// markers kept it, 16 bytes of position and deadline alone.
     Marker {
         seq: u64,
         until: u64,
+        digest: Option<[u8; ID_LEN]>,
     },
 }
 
@@ -155,11 +159,19 @@ impl DurableDir {
     }
 
     /// Make the file of `key` hold the marker of position `seq`, remembered
-    /// until `until`, durably, before returning.
-    pub(crate) fn write_marker(&self, key: &[u8], seq: u64, until: u64) -> io::Result<()> {
+    /// until `until`, with `digest`, the SHA-256 of the record that expired
+    /// there, durably, before returning.
+    pub(crate) fn write_marker(
+        &self,
+        key: &[u8],
+        seq: u64,
+        until: u64,
+        digest: &[u8; ID_LEN],
+    ) -> io::Result<()> {
         let mut bytes = header(MARKER);
         bytes.extend_from_slice(&seq.to_be_bytes());
         bytes.extend_from_slice(&until.to_be_bytes());
+        bytes.extend_from_slice(digest);
         self.replace(key, &bytes)?.durably()
     }
 
@@ -430,9 +442,10 @@ fn decode(bytes: &[u8]) -> Option<Stored> {
             value: body.get(8..)?.to_vec(),
             renewed: None,
         }),
-        (MARKER, body) if body.len() == 16 => Some(Stored::Marker {
+        (MARKER, body) if body.len() == 16 || body.len() == 16 + ID_LEN => Some(Stored::Marker {
             seq: number(body, 0)?,
             until: number(body, 8)?,
+            digest: body.get(16..).and_then(|digest| digest.try_into().ok()),
         }),
         _ => None,
     }
@@ -537,13 +550,17 @@ mod tests {
             .write_record(&[1; 32], b"record", 1_700_000_000_000)
             .and_then(Written::durably)
             .unwrap();
-        store.write_marker(&[2; 32], 6, 42).unwrap();
+        store.write_marker(&[2; 32], 6, 42, &[9; 32]).unwrap();
         let record = Stored::Record {
             value: b"record".to_vec(),
             expires: 1_700_000_000_000,
             renewed: None,
         };
-        let marker = Stored::Marker { seq: 6, until: 42 };
+        let marker = Stored::Marker {
+            seq: 6,
+            until: 42,
+            digest: Some([9; 32]),
+        };
         let mut loaded = store.load().unwrap();
         loaded.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(loaded, vec![(vec![1; 32], record), (vec![2; 32], marker)]);
@@ -553,13 +570,104 @@ mod tests {
     fn a_write_replaces_the_file_and_a_removal_deletes_it() {
         let dir = TestDir::new();
         let store = DurableDir::open(dir.path().to_path_buf()).unwrap();
-        store.write_marker(&[1; 32], 5, 1).unwrap();
-        store.write_marker(&[1; 32], 6, 2).unwrap();
-        let six = Stored::Marker { seq: 6, until: 2 };
+        store.write_marker(&[1; 32], 5, 1, &[9; 32]).unwrap();
+        store.write_marker(&[1; 32], 6, 2, &[9; 32]).unwrap();
+        let six = Stored::Marker {
+            seq: 6,
+            until: 2,
+            digest: Some([9; 32]),
+        };
         assert_eq!(store.load().unwrap(), vec![(vec![1; 32], six)]);
         store.remove(&[1; 32]).unwrap();
         store.remove(&[1; 32]).unwrap();
         assert!(store.load().unwrap().is_empty());
+    }
+
+    fn write_legacy_marker(store: &DurableDir, key: &[u8; 32]) {
+        let mut bytes = header(MARKER);
+        bytes.extend_from_slice(&6u64.to_be_bytes());
+        bytes.extend_from_slice(&42u64.to_be_bytes());
+        store
+            .replace(key, &bytes)
+            .and_then(Written::durably)
+            .unwrap();
+    }
+
+    /// A marker written before markers kept the SHA-256 of their record,
+    /// its position and deadline alone, still loads, without it.
+    #[test]
+    fn a_marker_without_the_sha_256_of_its_record_still_loads() {
+        let dir = TestDir::new();
+        let store = DurableDir::open(dir.path().to_path_buf()).unwrap();
+        write_legacy_marker(&store, &[1; 32]);
+        let six = Stored::Marker {
+            seq: 6,
+            until: 42,
+            digest: None,
+        };
+        assert_eq!(store.load().unwrap(), vec![(vec![1; 32], six)]);
+    }
+
+    /// The shorter file still needs the full marker budget in memory.
+    /// A failed open must leave the position and its deadline intact.
+    #[test]
+    fn a_legacy_marker_needs_the_full_budget_until_its_deadline() -> io::Result<()> {
+        use crate::storage::ForgetfulStorage;
+        use std::sync::Arc;
+
+        let dir = TestDir::new();
+        write_legacy_marker(&DurableDir::open(dir.path().to_path_buf())?, &[1; 32]);
+        let open = |budget, now| {
+            ForgetfulStorage::open(dir.path().to_path_buf(), 100, budget, Arc::new(move || now))
+        };
+        let budget = 32 + 48; // key, position, deadline and room for the digest
+        assert!(matches!(open(budget - 1, 41), Err(e) if e.kind() == io::ErrorKind::InvalidInput));
+        let store = open(budget, 41)?;
+        assert_eq!(store.current_storage_bytes(), budget);
+        let (record, marker) = store.snapshot(&[1; 32]);
+        assert_eq!(record, None);
+        let marker = marker.expect("legacy position");
+        assert_eq!(marker.digest, None);
+        assert!(!marker.accepts(5, || [9; 32]));
+        assert!(marker.accepts(6, || [9; 32]));
+        assert!(!marker.holds(6, || [9; 32]));
+        drop(store);
+
+        let expired = open(budget - 1, 42)?;
+        assert_eq!(expired.snapshot(&[1; 32]), (None, None));
+        assert_eq!(expired.current_storage_bytes(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_write_over_a_legacy_marker_checks_only_the_position() -> io::Result<()> {
+        use crate::auth_handler::test_tree::TreeOwner;
+        use crate::storage::{
+            ForgetfulStorage, IStorage, StorageWriteStatus, DEFAULT_MAX_STORAGE_BYTES,
+        };
+        use std::sync::Arc;
+
+        let owner = TreeOwner::new(1);
+        let v5 = owner.record(5, Some(b"4"));
+        let v6 = owner.record(6, Some(&v5));
+        let dir = TestDir::new();
+        write_legacy_marker(&DurableDir::open(dir.path().to_path_buf())?, &owner.key);
+        let store = ForgetfulStorage::open(
+            dir.path().to_path_buf(),
+            100,
+            DEFAULT_MAX_STORAGE_BYTES,
+            Arc::new(|| 41),
+        )?;
+        assert_eq!(
+            store.insert_if_absent(owner.key.to_vec(), v5),
+            StorageWriteStatus::Conflict
+        );
+        assert_eq!(
+            store.insert_if_absent(owner.key.to_vec(), v6.clone()),
+            StorageWriteStatus::Stored
+        );
+        assert_eq!(store.snapshot(&owner.key), (Some(v6), None));
+        Ok(())
     }
 
     /// Opening a directory removes no file the store did not write: not one
@@ -594,15 +702,23 @@ mod tests {
     fn a_temporary_file_left_by_a_crash_is_not_loaded_and_the_next_write_replaces_it() {
         let dir = TestDir::new();
         let store = DurableDir::open(dir.path().to_path_buf()).unwrap();
-        store.write_marker(&[1; 32], 5, 1).unwrap();
-        let five = Stored::Marker { seq: 5, until: 1 };
+        store.write_marker(&[1; 32], 5, 1, &[9; 32]).unwrap();
+        let five = Stored::Marker {
+            seq: 5,
+            until: 1,
+            digest: Some([9; 32]),
+        };
         let half_written = dir.path().join(format!("{}.tmp", hex::encode([1u8; 32])));
         std::fs::write(&half_written, b"AKRS\x01").unwrap();
         assert_eq!(store.load().unwrap(), vec![(vec![1; 32], five)]);
         assert!(half_written.exists());
 
-        store.write_marker(&[1; 32], 6, 2).unwrap();
-        let six = Stored::Marker { seq: 6, until: 2 };
+        store.write_marker(&[1; 32], 6, 2, &[9; 32]).unwrap();
+        let six = Stored::Marker {
+            seq: 6,
+            until: 2,
+            digest: Some([9; 32]),
+        };
         assert!(!half_written.exists());
         assert_eq!(store.load().unwrap(), vec![(vec![1; 32], six)]);
     }
@@ -617,7 +733,7 @@ mod tests {
             .write_record(&[1; 32], b"record", 7)
             .and_then(Written::durably)
             .unwrap();
-        store.write_marker(&[2; 32], 6, 42).unwrap();
+        store.write_marker(&[2; 32], 6, 42, &[9; 32]).unwrap();
         for (key, at) in [([1u8; 32], HEADER_LEN + 8 + 2), ([2u8; 32], HEADER_LEN + 7)] {
             let path = dir.path().join(format!("{}.rec", hex::encode(key)));
             let mut bytes = std::fs::read(&path).unwrap();

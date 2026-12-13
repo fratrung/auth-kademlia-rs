@@ -6,8 +6,8 @@
 //! write returns. A renewal of the same bytes only moves the expiry, in
 //! memory; the next `flush_renewals` writes every expiry renewed since the
 //! records' files were written, all in one file, and the record files stay
-//! as they are. Once a DID record expires, the highest position accepted
-//! for its key is remembered for one more TTL (`marker`). Expiry is lazy:
+//! as they are. Once a DID record expires, its position and digest
+//! are remembered for one more TTL (`marker`). Expiry is lazy:
 //! reads check it, and `prune_expired` reclaims what expired.
 //!
 //! A store opens its directory one file at a time, within its budget. A
@@ -47,9 +47,9 @@ pub const DEFAULT_MAX_STORAGE_BYTES: usize = 512 * 1024 * 1024;
 /// cut loses at most that much of a record's TTL, never the record.
 pub const DEFAULT_FLUSH_INTERVAL: Duration = Duration::from_secs(24 * 3600);
 
-/// What a marker costs in the storage budget besides its key: its position
-/// and its deadline.
-const MARKER_BYTES: usize = 16;
+/// What a marker costs in the storage budget besides its key: its position,
+/// its deadline and the SHA-256 of the record that expired there.
+const MARKER_BYTES: usize = 8 + 8 + ID_LEN;
 
 /// What a record held on disk costs in the storage budget besides its key:
 /// its position, the SHA-256 of its bytes and its two times.
@@ -91,6 +91,10 @@ pub enum ReplaceStatus {
 ///
 /// All methods take `&self` — implementations must be internally synchronized
 /// (e.g. via `DashMap` or `Mutex`) so they can be shared across async tasks.
+///
+/// While `ForgetfulStorage` remembers an expired DID, both `set` and
+/// `insert_if_absent` return `Conflict` unless the incoming record has a
+/// higher position or matches the remembered position and any saved digest.
 pub trait IStorage: Send + Sync {
     /// Insert or replace a key-value pair.
     fn set(&self, key: Vec<u8>, value: Vec<u8>) -> StorageWriteStatus;
@@ -128,29 +132,36 @@ fn position_of(key: &[u8], value: &[u8]) -> Option<u64> {
 }
 
 /// What the store remembers of a DID record it does not hold in memory:
-/// its position, and the SHA-256 of its bytes while it lives on disk beyond
-/// the budget (`Slot::OnDisk`). Once the record has expired, the position
-/// alone (`Slot::Marker`).
+/// its position and the SHA-256 of its bytes, either while it lives on
+/// disk beyond the budget (`Slot::OnDisk`, `on_disk`) or once it has
+/// expired (`Slot::Marker`). A marker written before markers kept the
+/// SHA-256 has the position alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Remembered {
     pub seq: u64,
     pub digest: Option<[u8; ID_LEN]>,
+    /// The record is live, held on disk: the replica serves it, lists it
+    /// and answers `FindHash` for it. Otherwise it has expired, and the
+    /// replica holds nothing it could show.
+    pub on_disk: bool,
 }
 
 impl Remembered {
     /// Whether a record at `seq`, whose SHA-256 `hash` gives, may take this
     /// place: a higher position, or the same one with the same bytes as the
-    /// record held on disk. With the position alone, any record at it.
-    /// Another record at the position of a live record held on disk is a
-    /// conflict, as it is against a record held in memory.
+    /// record remembered. With the position alone, any record at it.
+    /// Another record at that position is a conflict, as it is against a
+    /// record held in memory, whether the record remembered is live on disk
+    /// or has expired.
     pub fn accepts(self, seq: u64, hash: impl FnOnce() -> [u8; ID_LEN]) -> bool {
         seq > self.seq || (seq == self.seq && self.digest.is_none_or(|held| held == hash()))
     }
 
     /// Whether a record at `seq`, whose SHA-256 `hash` gives, is the live
-    /// record held on disk: a replica already holds it.
+    /// record held on disk: a replica already holds it. Never for an expired
+    /// record, which the replica no longer holds and takes back.
     pub fn holds(self, seq: u64, hash: impl FnOnce() -> [u8; ID_LEN]) -> bool {
-        seq == self.seq && self.digest.is_some_and(|held| held == hash())
+        self.on_disk && seq == self.seq && self.digest.is_some_and(|held| held == hash())
     }
 }
 
@@ -180,8 +191,16 @@ enum Slot {
         unconfirmed: bool,
     },
     /// The highest position accepted for the key, remembered until `until`
-    /// after its record expired.
-    Marker { seq: u64, until: u64 },
+    /// after its record expired, and the SHA-256 of that record, which
+    /// refuses another record at its position; `None` when loaded from a
+    /// file written before markers kept it. Held by its position alone,
+    /// another record signed at that position by a stolen key was stored
+    /// once the network check found nothing higher.
+    Marker {
+        seq: u64,
+        until: u64,
+        digest: Option<[u8; ID_LEN]>,
+    },
     /// A live DID record that did not fit in the budget when the store
     /// opened, left in its file: its position `seq`, the SHA-256 of its
     /// bytes, and its times as for `Record`. It is held by its position
@@ -190,12 +209,12 @@ enum Slot {
     /// in memory, read from its file each time (`read_held_on_disk`), and
     /// its position and SHA-256 answer `FindHash` and lists from memory.
     /// Its renewal stays in the file of renewals; once it expires it is a
-    /// marker. Its own bytes, sent again, take it back into memory once
-    /// they fit, and renew it on disk otherwise (`take_back`); a higher
-    /// position replaces it. Left out of
-    /// memory with nothing in its place, its key was empty, and a lower
-    /// position overwrote its file; held by its position alone, as a
-    /// marker, a smaller record at its position overwrote it.
+    /// marker, with its SHA-256. Its own bytes, sent again, take it back
+    /// into memory once they fit, and renew it on disk otherwise
+    /// (`take_back`); a higher position replaces it. Left out of memory
+    /// with nothing in its place, its key was empty, and a lower position
+    /// overwrote its file; held by its position alone, a smaller record at
+    /// its position overwrote it.
     OnDisk {
         seq: u64,
         digest: [u8; ID_LEN],
@@ -210,7 +229,8 @@ struct Loading {
     /// The keys of the records loaded whole, the last loaded the first to
     /// give its room to a position.
     whole: Vec<Vec<u8>>,
-    /// Records held as their positions, their bytes left on disk.
+    /// Records held by their positions and SHA-256, their bytes left on
+    /// disk.
     on_disk: usize,
     /// Records of no position, left on disk unread.
     left: usize,
@@ -219,7 +239,11 @@ struct Loading {
 /// What a slot becomes at a given time.
 enum Settled {
     Live,
-    Marker { seq: u64, until: u64 },
+    Marker {
+        seq: u64,
+        until: u64,
+        digest: [u8; ID_LEN],
+    },
     Gone,
 }
 
@@ -313,9 +337,10 @@ impl ForgetfulStorage {
     /// missing, and starts with what it finds there: live records, and the
     /// markers of expired ones. An entry whose record and marker have both
     /// expired is removed. The files are read one at a time, within the
-    /// budget: a live DID record beyond it stays in its file and is held as
-    /// the marker of its position, until a restart with a budget that holds
-    /// it, or its own bytes again once they fit; a record of no position
+    /// budget: a live DID record beyond it stays in its file, held by its
+    /// position and SHA-256 and served from its file, until a restart with
+    /// a budget that holds it, or its own bytes again once they fit; a
+    /// record of no position
     /// beyond it is left in its file. When the budget cannot hold even the
     /// positions, the store does not open (`InvalidInput`): raise the
     /// budget. Requires synchronized UTC before touching the directory.
@@ -352,9 +377,9 @@ impl ForgetfulStorage {
             .load_each(|key, stored| store.load_entry(&durable, &mut loading, key, stored, now))?;
         if loading.on_disk > 0 {
             log::warn!(
-                "storage: {} records beyond the budget of {max_storage_bytes} bytes, held as \
-                 their positions and not served, their files left as they are: raise the budget \
-                 to serve them",
+                "storage: {} records beyond the budget of {max_storage_bytes} bytes, left in \
+                 their files and read from them when served, {MAX_DISK_READS} at once for other \
+                 nodes: raise the budget to hold them in memory",
                 loading.on_disk
             );
         }
@@ -397,13 +422,17 @@ impl ForgetfulStorage {
                     unconfirmed: false,
                 }
             }
-            Stored::Marker { seq, until } => Slot::Marker { seq, until },
+            Stored::Marker { seq, until, digest } => Slot::Marker { seq, until, digest },
         };
         match self.settle(&key, &slot, now) {
             Settled::Live => {}
-            Settled::Marker { seq, until } => {
-                slot = Slot::Marker { seq, until };
-                report(&key, durable.write_marker(&key, seq, until));
+            Settled::Marker { seq, until, digest } => {
+                slot = Slot::Marker {
+                    seq,
+                    until,
+                    digest: Some(digest),
+                };
+                report(&key, durable.write_marker(&key, seq, until, &digest));
             }
             Settled::Gone => {
                 report(&key, durable.remove(&key));
@@ -620,14 +649,20 @@ impl ForgetfulStorage {
 
     fn remembered(&self, key: &[u8], slot: &Slot, now: u64) -> Option<Remembered> {
         match (self.settle(key, slot, now), slot) {
-            (Settled::Marker { seq, .. }, _) => Some(Remembered { seq, digest: None }),
-            (Settled::Live, Slot::Marker { seq, .. }) => Some(Remembered {
+            (Settled::Marker { seq, digest, .. }, _) => Some(Remembered {
+                seq,
+                digest: Some(digest),
+                on_disk: false,
+            }),
+            (Settled::Live, Slot::Marker { seq, digest, .. }) => Some(Remembered {
                 seq: *seq,
-                digest: None,
+                digest: *digest,
+                on_disk: false,
             }),
             (Settled::Live, Slot::OnDisk { seq, digest, .. }) => Some(Remembered {
                 seq: *seq,
                 digest: Some(*digest),
+                on_disk: true,
             }),
             _ => None,
         }
@@ -725,21 +760,27 @@ impl ForgetfulStorage {
             let old = charge(&key, entry.get());
             let next = match self.settle(&key, entry.get(), self.now()) {
                 Settled::Live => continue,
-                Settled::Marker { seq, until } => Some(Slot::Marker { seq, until }),
+                Settled::Marker { seq, until, digest } => Some((seq, until, digest)),
                 Settled::Gone => None,
             };
-            let freed = old.saturating_sub(next.as_ref().map_or(0, |slot| charge(&key, slot)));
+            let next_slot = |(seq, until, digest)| Slot::Marker {
+                seq,
+                until,
+                digest: Some(digest),
+            };
+            let freed =
+                old.saturating_sub(next.map_or(0, |marker| charge(&key, &next_slot(marker))));
             if let Some(durable) = &self.durable {
                 drop(entry);
-                if let Some(Slot::Marker { seq, until }) = next {
-                    report(&key, durable.write_marker(&key, seq, until));
-                    self.data.insert(key, Slot::Marker { seq, until });
+                if let Some((seq, until, digest)) = next {
+                    report(&key, durable.write_marker(&key, seq, until, &digest));
+                    self.data.insert(key, next_slot((seq, until, digest)));
                 } else {
                     report(&key, durable.remove(&key));
                     self.data.remove(&key);
                 }
             } else if let Some(marker) = next {
-                *entry.get_mut() = marker;
+                *entry.get_mut() = next_slot(marker);
             } else {
                 entry.remove();
             }
@@ -804,19 +845,30 @@ impl ForgetfulStorage {
                 }
                 let until = self.expires(expires);
                 match position_of(key, value) {
-                    Some(seq) if now < until => Settled::Marker { seq, until },
+                    Some(seq) if now < until => Settled::Marker {
+                        seq,
+                        until,
+                        digest: digest_bytes(value),
+                    },
                     _ => Settled::Gone,
                 }
             }
             Slot::OnDisk {
-                seq, renewed_at, ..
+                seq,
+                digest,
+                renewed_at,
+                ..
             } => {
                 let expires = self.expires(*renewed_at);
                 let until = self.expires(expires);
                 if now < expires {
                     Settled::Live
                 } else if now < until {
-                    Settled::Marker { seq: *seq, until }
+                    Settled::Marker {
+                        seq: *seq,
+                        until,
+                        digest: *digest,
+                    }
                 } else {
                     Settled::Gone
                 }
@@ -900,23 +952,14 @@ impl ForgetfulStorage {
                 }
                 let key = occupied.key();
                 let cost = charge(key, occupied.get());
-                if let Slot::OnDisk {
-                    seq,
-                    digest,
-                    renewed_at,
-                    ..
-                } = occupied.get()
-                {
-                    if now < self.expires(*renewed_at) {
-                        if *digest != digest_bytes(&value) {
-                            // Checked again under the key's lease, before any room
-                            // is reserved or the file replaced, whatever the caller
-                            // decided: only a higher position takes the place of a
-                            // live record held on disk.
-                            if position_of(key, &value).is_none_or(|incoming| incoming <= *seq) {
-                                return Prepared::Finished(Conflict);
-                            }
-                        } else {
+                // A marker may have appeared since the caller checked. Read
+                // it under the entry lock, including expiry before pruning.
+                if let Some(remembered) = self.remembered(key, occupied.get(), now) {
+                    let digest = digest_bytes(&value);
+                    if remembered.digest == Some(digest) {
+                        // Only live bytes can be renewed. Restoring expired
+                        // bytes takes the normal write path with a fresh TTL.
+                        if remembered.on_disk {
                             return Prepared::Finished(self.take_back(
                                 cost,
                                 key.len() + value.len(),
@@ -925,6 +968,10 @@ impl ForgetfulStorage {
                                 now,
                             ));
                         }
+                    } else if position_of(key, &value)
+                        .is_none_or(|seq| !remembered.accepts(seq, || digest))
+                    {
+                        return Prepared::Finished(Conflict);
                     }
                 }
                 cost
@@ -1771,6 +1818,45 @@ mod tests {
         assert_eq!(store.current_storage_bytes(), 0);
     }
 
+    /// The write checks the current marker even before pruning. Refusing
+    /// a write changes neither the budget nor the original deadline.
+    #[test]
+    fn writes_respect_a_marker_until_its_deadline() {
+        let owner = TreeOwner::new(1);
+        let v5 = owner.record(5, Some(b"4"));
+        let v6 = owner.record(6, Some(&v5));
+        let other = owner.record(6, Some(b"other"));
+        for pruned in [false, true] {
+            let (time, clock) = clock();
+            let store = ForgetfulStorage::in_memory(TTL, DEFAULT_MAX_STORAGE_BYTES, clock);
+            store.set(owner.key.to_vec(), v6.clone());
+            time.store(T0 + TTL_MS, Ordering::Relaxed);
+            if pruned {
+                assert_eq!(store.prune_expired(), 1);
+            }
+            let before = store.snapshot(&owner.key);
+            let charged = store.current_storage_bytes();
+            time.store(T0 + 2 * TTL_MS - 1, Ordering::Relaxed);
+            for refused in [v5.as_slice(), other.as_slice(), &[0]] {
+                assert_eq!(
+                    store.insert_if_absent(owner.key.to_vec(), refused.to_vec()),
+                    StorageWriteStatus::Conflict
+                );
+                assert_eq!(
+                    store.set(owner.key.to_vec(), refused.to_vec()),
+                    StorageWriteStatus::Conflict
+                );
+            }
+            assert_eq!(store.snapshot(&owner.key), before);
+            assert_eq!(store.current_storage_bytes(), charged);
+            time.store(T0 + 2 * TTL_MS, Ordering::Relaxed);
+            assert_eq!(
+                store.insert_if_absent(owner.key.to_vec(), other.clone()),
+                StorageWriteStatus::Stored
+            );
+        }
+    }
+
     /// A record written over a marker replaces it.
     #[test]
     fn a_record_written_over_a_marker_replaces_it() {
@@ -1788,6 +1874,51 @@ mod tests {
         );
         assert_eq!(store.record_or_marker(&owner.key), (Some(v7.clone()), None));
         assert_eq!(store.current_storage_bytes(), owner.key.len() + v7.len());
+    }
+
+    /// Restoring the expired bytes or rotating to 7 starts a fresh TTL.
+    /// After a restart the next marker must describe the new write.
+    #[test]
+    fn a_record_written_over_a_marker_keeps_its_own_ttl_and_digest_on_disk() {
+        let owner = TreeOwner::new(1);
+        let v6 = owner.record(6, Some(b"5"));
+        let v7 = owner.record(7, Some(&v6));
+        for (seq, incoming) in [(6, &v6), (7, &v7)] {
+            let (time, clock) = clock();
+            let dir = TestDir::new();
+            let store = reopen(&dir, &clock);
+            store.set(owner.key.to_vec(), v6.clone());
+            time.store(T0 + TTL_MS, Ordering::Relaxed);
+            assert_eq!(store.prune_expired(), 1);
+            drop(store);
+
+            let written = T0 + TTL_MS + TTL_MS / 2;
+            time.store(written, Ordering::Relaxed);
+            let store = reopen(&dir, &clock);
+            assert_eq!(store.marker(&owner.key), Some(6));
+            assert_eq!(
+                store.insert_if_absent(owner.key.to_vec(), incoming.clone()),
+                StorageWriteStatus::Stored
+            );
+            drop(store);
+
+            time.store(T0 + 2 * TTL_MS, Ordering::Relaxed);
+            let store = reopen(&dir, &clock);
+            assert_eq!(store.snapshot(&owner.key), (Some(incoming.clone()), None));
+            time.store(written + TTL_MS, Ordering::Relaxed);
+            assert_eq!(store.prune_expired(), 1);
+            drop(store);
+
+            let marker = Remembered {
+                seq,
+                digest: Some(digest_bytes(incoming)),
+                on_disk: false,
+            };
+            assert_eq!(
+                reopen(&dir, &clock).snapshot(&owner.key),
+                (None, Some(marker))
+            );
+        }
     }
 
     /// The marker outlives a power cut, whether the record expired while the
@@ -1817,6 +1948,48 @@ mod tests {
             assert_eq!(restarted.record_or_marker(&owner.key), (None, None));
             assert_eq!(files_in(dir.path()), 0);
         }
+    }
+
+    /// The marker keeps the SHA-256 of the record that expired, across a
+    /// power cut: whether the record expired in memory or held on disk
+    /// beyond the budget, and whether its marker was written before the cut
+    /// or by the restart. It refuses another record at its position and
+    /// takes the same bytes, which the replica no longer holds.
+    #[test]
+    fn a_marker_keeps_the_sha_256_of_its_record_across_a_power_cut() {
+        let (time, clock) = clock();
+        let owner = TreeOwner::new(1);
+        let v6 = owner.large_record(6, b"5");
+        let other = owner.record(6, Some(b"other"));
+        let expired = Remembered {
+            seq: 6,
+            digest: Some(digest_bytes(&v6)),
+            on_disk: false,
+        };
+        let on_disk = owner.key.len() + ON_DISK_BYTES;
+        for budget in [DEFAULT_MAX_STORAGE_BYTES, on_disk] {
+            for pruned_before_the_cut in [true, false] {
+                time.store(T0, Ordering::Relaxed);
+                let dir = TestDir::new();
+                reopen(&dir, &clock).set(owner.key.to_vec(), v6.clone());
+                let store = open_with(&dir, &clock, budget);
+                let held = store.snapshot(&owner.key).1;
+                assert_eq!(held.is_some_and(|r| r.on_disk), budget == on_disk);
+                time.store(T0 + TTL_MS, Ordering::Relaxed);
+                assert_eq!(store.snapshot(&owner.key), (None, Some(expired)));
+                if pruned_before_the_cut {
+                    assert_eq!(store.prune_expired(), 1);
+                }
+                drop(store);
+
+                let restarted = open_with(&dir, &clock, budget);
+                assert_eq!(restarted.snapshot(&owner.key), (None, Some(expired)));
+            }
+        }
+        assert!(!expired.accepts(6, || digest_bytes(&other)));
+        assert!(expired.accepts(6, || digest_bytes(&v6)));
+        assert!(!expired.holds(6, || digest_bytes(&v6)));
+        assert!(expired.accepts(7, || digest_bytes(&other)));
     }
 
     /// Restarts across the life of 6, renewed last at `T0`: the record until
@@ -2063,14 +2236,8 @@ mod tests {
         }
     }
 
-    /// The write itself refuses another record at the position of a live
-    /// record held on disk, and a lower one, by the SHA-256 it keeps in
-    /// memory, without reading the file: the record and its file stay. A
-    /// higher position replaces it. Once it has expired, its position alone
-    /// is remembered, and another record at that position is written as
-    /// over any marker. Held by its position alone while live, the smaller
-    /// record at its position was written over its file. While it lives,
-    /// its bytes can be read from its file, checked against that SHA-256.
+    /// The write itself protects the position and digest held on disk,
+    /// including the interval between expiry and pruning.
     #[test]
     fn a_record_held_on_disk_refuses_another_record_at_its_position() {
         let (time, clock) = clock();
@@ -2092,12 +2259,6 @@ mod tests {
             if expired {
                 time.store(T0 + TTL_MS, Ordering::Relaxed);
                 assert_eq!(store.read_held_on_disk(&owner.key), None);
-                assert_eq!(
-                    store.insert_if_absent(owner.key.to_vec(), other.clone()),
-                    StorageWriteStatus::Stored
-                );
-                assert_eq!(store.get(&owner.key), Some(other.clone()));
-                continue;
             }
             for refused in [&other, &v5] {
                 assert_eq!(
@@ -2108,7 +2269,13 @@ mod tests {
             assert_eq!(store.record_or_marker(&owner.key), (None, Some(6)));
             assert_eq!(file_of(&dir, &owner.key), file);
             drop(store);
-            assert_eq!(reopen(&dir, &clock).get(&owner.key), Some(v6.clone()));
+            let restarted = reopen(&dir, &clock);
+            if expired {
+                assert_eq!(restarted.marker(&owner.key), Some(6));
+            } else {
+                assert_eq!(restarted.get(&owner.key), Some(v6.clone()));
+            }
+            drop(restarted);
 
             let store = open_with(&dir, &clock, budget);
             assert_eq!(
@@ -2179,6 +2346,7 @@ mod tests {
         let remembered = Remembered {
             seq: 6,
             digest: Some(digest_bytes(&v6)),
+            on_disk: true,
         };
         assert_eq!(store.current_due(&owner.key, 0).await, Some(v6.clone()));
         assert_eq!(

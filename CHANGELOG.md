@@ -399,6 +399,20 @@ application.
   expired within a TTL although the replica was still among the closest
   nodes to its key. Its own bytes received again now renew it on disk,
   without the network check.
+- The marker of an expired DID record keeps the SHA-256 of the record with
+  its position. Another record at that position is refused as a conflict
+  once its signature verifies, without the network check, as it is against
+  a live record: with the position alone, another record at it, signed by a
+  stolen key of that position, was stored once the check found nothing
+  higher. A marker costs 48 bytes of the storage budget besides its key,
+  where it cost 16. Marker files of earlier versions still load, without
+  the SHA-256; an earlier version does not load the new marker files.
+- `ForgetfulStorage` checks the current DID marker atomically on write.
+  If a marker appeared while a STORE waited for the network, the pending
+  write could previously overwrite it. Both `set` and `insert_if_absent`
+  now return `Conflict` for a lower position or different bytes at the
+  same position when the marker has a digest. Older markers still reject
+  lower positions.
 - `MlDsaKeyManager.store_private_key` writes the private key readable by its
   owner only (`0600`), through a new file renamed over the old one: it was
   created with the permissions of the umask, usually readable by every user

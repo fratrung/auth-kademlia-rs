@@ -576,7 +576,10 @@ During this interval a replica that remembers 6 refuses 5 as stale even
 when no neighbor answers. It can accept a verified 6 or higher through the
 empty-replica check, subject to the same-position conflict rules. The
 marker alone supplies no document to GET and cannot prove 6 to another
-node. Replace it atomically when storing the new record. After its own
+node. [ADR 0015](0015-remember-the-hash-of-an-expired-record.md) amends
+this point: the marker also keeps the SHA-256 of the record, so that another
+record at its position is a conflict. Replace it atomically when storing
+the new record. After its own
 expiry discard the marker and apply the ordinary empty-replica rules.
 Test a power cycle while only the marker exists, a replay of 5 on either
 side of marker expiry, and restoration of a verified 6 while it is live.

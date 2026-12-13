@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 516 tests on Linux
-cargo test --features counters       # 521: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 525: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 529 tests on Linux
+cargo test --features counters       # 534: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 538: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 cargo test --lib retry_tests -- --nocapture  # STORE requests, receipts and copies after a fixed lookup
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
@@ -614,21 +614,34 @@ All RPCs are serialised with `bincode` and framed with a
     or a repair does not return such a record from other nodes
     (`a_disk_only_record_refuses_a_second_signature_or_document`,
     `a_record_held_on_disk_refuses_another_record_at_its_position`). Do
-    not hold it by its position alone, as an expired marker: a smaller
+    not hold it by its position alone, as markers once were: a smaller
     valid record at its position was stored over its file and served.
   - Each file ends with the SHA-256 of its other bytes, and `load_each`
     skips a file that does not match: `decide_locally` and `repair` rely on
     records entering memory verified. Do not load a file without the hash.
     `load_each` removes no file, not even temporary ones.
-- **Marker**: once a DID record expires, its position is remembered for one
-  more TTL from its expiry, in memory and in its file, charged to the
-  budget. While it lives, a lower position is `Stale` without asking anyone
-  (`Held::Marker`), a GET returns nothing below it, and a repair below it
-  finds nothing; that position or a higher one goes through the network
-  check. Only a stored, verified record sets it; nothing extends it. A
-  live record held on disk beyond the budget counts as the marker of its
-  position, and its SHA-256 also refuses another record at that position
-  (Persistence, above).
+- **Marker** (ADR 0015): once a DID record expires, its position and the
+  SHA-256 of its bytes are remembered for one more TTL from its expiry, in
+  memory and in its file, charged to the budget (its key and 48 bytes).
+  While it lives, a lower position is `Stale` without asking anyone
+  (`Held::Marker`), and another record at that position is `Conflict` once
+  its signature verifies, without asking anyone (`Remembered::accepts`); a
+  GET returns nothing below it nor another record at it, a repair finds
+  neither, and the startup pull fetches neither. The same bytes and a
+  higher position go through the network check: the replica no longer
+  holds the record, so `Remembered::holds` is false for it (`on_disk`),
+  and `FindValue`, `FindHash` and `KeyList` answer as for a key it does not
+  hold. Do not hold it by its position alone: another record at that
+  position, signed by a stolen key, was stored once the check found
+  nothing higher. A marker file of the earlier format, 16 bytes of
+  position and deadline, still loads, without the SHA-256. Only a stored,
+  verified record sets a marker. Nothing extends it. Keep the final marker
+  check in `ForgetfulStorage::prepare` under the entry lock, before reserving
+  bytes, including when a record expired before pruning. The marker may
+  have appeared while a STORE waited for the network
+  (`a_store_rechecks_a_marker_created_during_the_network_check`).
+  A live record held on disk beyond the budget keeps its position and
+  SHA-256 in memory. The write checks both (Persistence, above).
 - **An empty replica checks the network before a STORE** (`rpc_store`,
   `network_check`), for every DID record (`store_needs_lookup`; the Status
   List is exempt): it asks the nodes closest to the key for the `seq` and
@@ -706,7 +719,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 390 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 403 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.
@@ -761,6 +774,7 @@ ranges are respected.
 | 16085–16091 | a gateway reading 64 DIDs eight at a time from six holders (`tests/quorum_tests.rs`) |
 | 16092 | `listen` refused with an `alpha` below 3 (`src/network/mod.rs`) |
 | OS-assigned | STORE publication retries with a persistent replica and a relay (`src/network/publish/retry_tests.rs`) |
+| OS-assigned | GET, repair and STORE with expired records and mock neighbours (`src/protocol/acceptance_tests.rs`) |
 
 When adding a new integration test use ports **16095+** and document them here (15900 is reserved below).
 

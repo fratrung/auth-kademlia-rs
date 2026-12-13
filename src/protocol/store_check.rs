@@ -138,28 +138,40 @@ impl KademliaProtocol {
                     }
                 }
                 // Another record at the position of a live record held on
-                // disk beyond the budget: its SHA-256, kept in memory, tells
-                // them apart. The stored record stays, as it would in
-                // memory. Its file is read only to log which conflict it is,
-                // once the signature verifies.
+                // disk beyond the budget, or of a record that expired here:
+                // the SHA-256 kept in memory tells them apart. The replica
+                // keeps what it holds, as it would a record in memory. The
+                // file of a live record is read only to log which conflict
+                // it is, once the signature verifies; the bytes of an
+                // expired one are gone, so its log cannot tell.
                 Local::AskNetwork(ref form)
                     if marker.is_some_and(|r| !r.accepts(form.seq, || digest_bytes(&value))) =>
                 {
                     if !self.verify_for_key(&key, &value).await {
                         return Some(StoreStatus::InvalidRecord);
                     }
-                    match self.conflict_on_disk(&key, &value).await {
-                        Some((kind, stored)) => log_conflict(&key, kind, Some(&stored), &value),
-                        None => log::warn!(
-                            "{}: another record at position {}, held on disk, whose file could not be read: the same document signed again, or two documents signed by its key (stored {}, sent {})",
+                    let held = marker
+                        .and_then(|r| r.digest)
+                        .map(hex::encode)
+                        .unwrap_or_default();
+                    let sent = hex::encode(digest_bytes(&value));
+                    if marker.is_some_and(|r| r.on_disk) {
+                        match self.conflict_on_disk(&key, &value).await {
+                            Some((kind, stored)) => {
+                                log_conflict(&key, kind, Some(&stored), &value)
+                            }
+                            None => log::warn!(
+                                "{}: another record at position {}, held on disk, whose file could not be read: the same document signed again, or two documents signed by its key (stored {held}, sent {sent})",
+                                hex::encode(key),
+                                form.seq
+                            ),
+                        }
+                    } else {
+                        log::warn!(
+                            "{}: another record at position {}, whose record expired here: the same document signed again, or two documents signed by its key (expired {held}, sent {sent})",
                             hex::encode(key),
-                            form.seq,
-                            marker
-                                .and_then(|r| r.digest)
-                                .map(hex::encode)
-                                .unwrap_or_default(),
-                            hex::encode(digest_bytes(&value))
-                        ),
+                            form.seq
+                        );
                     }
                     StoreStatus::Conflict
                 }

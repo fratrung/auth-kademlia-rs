@@ -118,7 +118,9 @@ a lower position than the one that exists.
    of an earlier release cannot decode them.
 4. **How it merges.** For each key it takes the highest position listed.
    It fetches it only if it holds nothing for that key, holds a lower
-   position, or holds a marker at that position or below; a position it
+   position, or holds a marker at that position or below ([ADR
+   0015](0015-remember-the-hash-of-an-expired-record.md): at that position,
+   only under the hash the marker keeps); a position it
    holds, under the same hash or another, and a lower one are not fetched,
    since the rules of a replica would keep what it holds (`AlreadyStored`,
    `Conflict`, `Stale`). It fetches the record (`FindValue`) from a node

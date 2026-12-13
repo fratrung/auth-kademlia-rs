@@ -163,6 +163,7 @@ impl KademliaProtocol {
                     Some(Remembered {
                         seq,
                         digest: Some(hash),
+                        on_disk: true,
                     }),
                 ) => Some(KeyEntry { key, seq, hash }),
                 _ => None,
@@ -1281,6 +1282,65 @@ mod tests {
         assert_eq!(replica.pull_once(&[peer]).await, End::Complete);
         assert_eq!(fetches.load(Ordering::Relaxed), 0);
         assert_eq!(replica.storage.record_writes(), 0);
+    }
+
+    /// A replica whose 5 expired remembers the SHA-256 of 5 with its
+    /// position. It does not list 5, which it no longer holds, and takes 5
+    /// back from a neighbour that lists it; another record at 5, listed by
+    /// a neighbour, is not fetched, and one already fetched is not written.
+    #[tokio::test]
+    async fn an_expired_record_is_taken_back_and_another_at_its_position_is_not() {
+        use crate::storage::DEFAULT_MAX_STORAGE_BYTES;
+        use std::sync::atomic::AtomicU64;
+
+        let owner = TreeOwner::new(1);
+        let v5 = owner.record(5, Some(b"4"));
+        let other = owner.record(5, Some(b"other"));
+        for listed in [&v5, &other] {
+            let time = Arc::new(AtomicU64::new(0));
+            let now = Arc::clone(&time);
+            let storage = ForgetfulStorage::in_memory(
+                100,
+                DEFAULT_MAX_STORAGE_BYTES,
+                Arc::new(move || now.load(Ordering::Relaxed)),
+            );
+            storage.set(owner.key.to_vec(), v5.clone());
+            time.store(100_000, Ordering::Relaxed);
+            let replica = node_with_storage([1; ID_LEN], &[], storage).await;
+            assert_eq!(replica.storage.marker(&owner.key), Some(5));
+            let answer = replica
+                .rpc_list_keys([0x80; ID_LEN], ("127.0.0.1".into(), 9100), None)
+                .await;
+            let Some(RpcMessage::KeyList { entries, .. }) = answer else {
+                panic!("no page: {answer:?}");
+            };
+            assert!(entries.is_empty());
+
+            let (socket, peer) = raw_peer([2; ID_LEN]).await;
+            let fetches = Arc::new(AtomicUsize::new(0));
+            scripted_neighbour(
+                socket,
+                vec![entry(owner.key, 5, listed)],
+                HashMap::from([(owner.key, listed.clone())]),
+                fetches.clone(),
+            );
+            if listed == &v5 {
+                assert_eq!(synchronize(&replica, &[peer]).await, 1);
+                assert!(fetches.load(Ordering::Relaxed) > 0);
+                assert_eq!(replica.storage.get(&owner.key), Some(v5.clone()));
+            } else {
+                assert_eq!(synchronize(&replica, &[peer]).await, 0);
+                assert_eq!(fetches.load(Ordering::Relaxed), 0);
+                assert_eq!(
+                    replica.write_pulled(&owner.key, other.clone()).await,
+                    Taken::Kept
+                );
+                assert_eq!(
+                    replica.storage.record_or_marker(&owner.key),
+                    (None, Some(5))
+                );
+            }
+        }
     }
 
     #[tokio::test]

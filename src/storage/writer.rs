@@ -267,7 +267,7 @@ impl ForgetfulStorage {
         turn: Turn,
     ) -> Option<(Option<Vec<u8>>, Option<Remembered>)> {
         let (value, remembered) = self.current(key).await?;
-        if value.is_none() && remembered.is_some_and(|r| r.digest.is_some()) {
+        if value.is_none() && remembered.is_some_and(|r| r.on_disk) {
             return Some((self.read_held_on_disk_async(key, turn).await, remembered));
         }
         Some((value, remembered))

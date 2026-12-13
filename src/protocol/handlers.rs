@@ -261,6 +261,7 @@ impl KademliaProtocol {
                 Some(Remembered {
                     seq,
                     digest: Some(hash),
+                    on_disk: true,
                 }),
             ) => Found::OnDisk { seq, hash },
             (None, _) => Found::Nothing,
@@ -507,6 +508,53 @@ mod tests {
         std::fs::write(&path, damaged).unwrap();
         assert!(matches!(find_value().await, FindValueResult::Nodes(_)));
         assert_eq!(hit(find_hash().await), Some((6, record_hash(&v6))));
+        protocol.shutdown_tasks().await;
+    }
+
+    /// A record that expired leaves its position and SHA-256 in memory, but
+    /// the replica no longer holds it: `FindValue` and `FindHash` answer
+    /// with the nodes, as for a key it does not hold, not with the position
+    /// and SHA-256 of a record it could not show.
+    #[tokio::test]
+    async fn an_expired_record_is_neither_served_nor_claimed() {
+        use crate::auth_handler::{test_tree::TreeOwner, DIDSignatureVerifierHandler};
+        use crate::storage::DEFAULT_MAX_STORAGE_BYTES;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        let owner = TreeOwner::new(1);
+        let v6 = owner.record(6, Some(b"5"));
+        let time = Arc::new(AtomicU64::new(0));
+        let now = Arc::clone(&time);
+        let storage = Arc::new(ForgetfulStorage::in_memory(
+            100,
+            DEFAULT_MAX_STORAGE_BYTES,
+            Arc::new(move || now.load(Ordering::Relaxed)),
+        ));
+        storage.set(owner.key.to_vec(), v6);
+        let protocol = test_protocol_with_storage(
+            Arc::new(DIDSignatureVerifierHandler::new("unused")),
+            false,
+            storage.clone(),
+        )
+        .await;
+        for pruned in [false, true] {
+            time.store(100_000, Ordering::Relaxed);
+            if pruned {
+                assert_eq!(storage.prune_expired(), 1);
+            }
+            assert_eq!(storage.record_or_marker(&owner.key), (None, Some(6)));
+            let answer = protocol
+                .rpc_find_hash([2; ID_LEN], ("127.0.0.1".into(), 9000), owner.key)
+                .await;
+            assert!(
+                matches!(answer, Some(RpcMessage::FindValueNodes { .. })),
+                "{answer:?}"
+            );
+            let answer = protocol
+                .rpc_find_value([2; ID_LEN], ("127.0.0.1".into(), 9000), owner.key)
+                .await;
+            assert!(matches!(answer, FindValueResult::Nodes(_)));
+        }
         protocol.shutdown_tasks().await;
     }
 
