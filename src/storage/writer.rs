@@ -236,6 +236,16 @@ impl ForgetfulStorage {
         Some(self.snapshot(key))
     }
 
+    /// `read_held_on_disk` on the blocking pool.
+    pub(crate) async fn read_held_on_disk_async(self: &Arc<Self>, key: &[u8]) -> Option<Vec<u8>> {
+        let store = Arc::clone(self);
+        let key = key.to_vec();
+        tokio::task::spawn_blocking(move || store.read_held_on_disk(&key))
+            .await
+            .ok()
+            .flatten()
+    }
+
     pub(crate) async fn current_due(&self, key: &[u8], age_secs: u64) -> Option<Vec<u8>> {
         if let Some(writer) = &self.writer {
             writer.wait(key, false).await.ok()?;

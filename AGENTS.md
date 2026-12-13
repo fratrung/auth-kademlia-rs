@@ -593,7 +593,12 @@ All RPCs are serialised with `bincode` and framed with a
   - A live record held on disk also keeps the SHA-256 of its bytes in
     memory (`Remembered`): another record at its position is `Conflict`
     once its signature verifies, as against a record in memory, without
-    reading the file. STORE, the synchronization (which does not fetch
+    reading the file to decide. Then, for the log alone, a STORE reads the
+    record from its file, checked against that SHA-256 on the blocking pool
+    (`conflict_on_disk`), to tell the same document signed again from
+    another document signed by the key of that position, as with the
+    record in memory; a file that no longer holds it leaves a neutral
+    warning. STORE, the synchronization (which does not fetch
     it), a repair and the publisher's own copy refuse it, the write
     itself (`prepare`) checks it again under the key's lease, and a GET
     or a repair does not return such a record from other nodes

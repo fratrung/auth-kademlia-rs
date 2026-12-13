@@ -779,7 +779,12 @@ any list the issuer signed, an older one included.
   served, listed nor sent, and its renewal is kept. Another record at its
   position is a conflict once its signature verifies, as it would be with
   the record in memory: the SHA-256 tells the two apart without reading the
-  file, and the write itself checks it again. The synchronization does not
+  file, and the write itself checks it again. Once the signature verifies,
+  the replica reads its record from the file, only to log, as it would with
+  the record in memory, whether the other record is the same document signed
+  again, an error of the owner, or another document signed by the key of that
+  position, a sign that the key may be in other hands and that the owner
+  should rotate. The synchronization does not
   fetch such a record, and a read or a repair does not return one from
   other nodes. While the record is live, the replica
   can take it back into memory when it receives the same bytes and has room

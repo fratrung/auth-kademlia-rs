@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 use crate::auth_handler::rules::{
-    decide_locally, fetches_claim, shows_higher, Answer, Held, Local,
+    decide_locally, fetches_claim, shows_higher, Answer, Conflict, Held, Local,
 };
 use crate::counters::CheckEnd;
 use crate::crawling::{RPCFindResponse, SpiderProtocol, ValueSearch, ValueSpiderCrawl};
@@ -123,24 +123,28 @@ impl KademliaProtocol {
                 }
                 // Another record at the position of a live record held on
                 // disk beyond the budget: its SHA-256, kept in memory, tells
-                // them apart without reading the file. The stored record
-                // stays, as it would in memory.
+                // them apart. The stored record stays, as it would in
+                // memory. Its file is read only to log which conflict it is,
+                // once the signature verifies.
                 Local::AskNetwork(ref form)
                     if marker.is_some_and(|r| !r.accepts(form.seq, || digest_bytes(&value))) =>
                 {
                     if !self.verify_for_key(&key, &value).await {
                         return Some(StoreStatus::InvalidRecord);
                     }
-                    log::warn!(
-                        "{}: another record at position {}, held on disk: the same document signed again, or two documents signed by its key (stored {}, sent {})",
-                        hex::encode(key),
-                        form.seq,
-                        marker
-                            .and_then(|r| r.digest)
-                            .map(hex::encode)
-                            .unwrap_or_default(),
-                        hex::encode(digest_bytes(&value))
-                    );
+                    match self.conflict_on_disk(&key, &value).await {
+                        Some((kind, stored)) => log_conflict(&key, kind, Some(&stored), &value),
+                        None => log::warn!(
+                            "{}: another record at position {}, held on disk, whose file could not be read: the same document signed again, or two documents signed by its key (stored {}, sent {})",
+                            hex::encode(key),
+                            form.seq,
+                            marker
+                                .and_then(|r| r.digest)
+                                .map(hex::encode)
+                                .unwrap_or_default(),
+                            hex::encode(digest_bytes(&value))
+                        ),
+                    }
                     StoreStatus::Conflict
                 }
                 Local::AskNetwork(form) => {
@@ -231,6 +235,25 @@ impl KademliaProtocol {
             hex::encode(key)
         );
         None
+    }
+
+    /// The conflict `incoming`, a valid record at the position of the live
+    /// record of `key` held on disk, makes with that record, read from its
+    /// file, and the record: the same document signed again, or another
+    /// document signed by the key of that position. `None` when the file no
+    /// longer holds that record. It decides nothing: the stored record stays
+    /// either way, and only the log tells the two apart, as with the record
+    /// in memory.
+    pub(super) async fn conflict_on_disk(
+        &self,
+        key: &[u8; ID_LEN],
+        incoming: &[u8],
+    ) -> Option<(Conflict, Vec<u8>)> {
+        let stored = self.storage.read_held_on_disk_async(key).await?;
+        match decide_locally(key, Held::Record(&stored), incoming) {
+            Local::VerifyConflict(kind) => Some((kind, stored)),
+            _ => None,
+        }
     }
 
     /// The Status List: signed by the issuer, first writer wins.

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use crate::auth_handler::rules::Conflict;
 use crate::auth_handler::test_tree::{body, sha256, sign, TreeOwner, PLACEHOLDER};
 use crate::durable::test_dir::{refuse_directory_flush, set_read_only, TestDir};
 use crate::node::Node;
@@ -743,7 +744,10 @@ async fn a_position_held_on_disk_refuses_a_lower_one_without_asking() {
 }
 
 /// The smaller 5B fits in the new budget. The still-live 5A must survive
-/// the STORE in its original file, including across another restart.
+/// the STORE in its original file, including across another restart. The
+/// replica reads 5A from its file to tell, in its log, the same document
+/// signed again from another document signed by the key of position 5; a
+/// file that no longer holds 5A changes nothing but the log.
 #[tokio::test]
 async fn a_disk_only_record_refuses_a_second_signature_or_document() {
     let owner = TreeOwner::new(1);
@@ -786,6 +790,29 @@ async fn a_disk_only_record_refuses_a_second_signature_or_document() {
             Some(StoreStatus::Conflict)
         );
     }
+    let kind = |conflict: Option<(Conflict, Vec<u8>)>| {
+        conflict.map(|(kind, stored)| {
+            assert_eq!(stored, first);
+            kind
+        })
+    };
+    assert_eq!(
+        kind(node.conflict_on_disk(&owner.key, &other).await),
+        Some(Conflict::Duplicity)
+    );
+    assert_eq!(
+        kind(node.conflict_on_disk(&owner.key, &signed_again).await),
+        Some(Conflict::RepeatedSigning)
+    );
+    let mut damaged = file.clone();
+    *damaged.last_mut().unwrap() ^= 1;
+    std::fs::write(&path, &damaged).unwrap();
+    assert_eq!(node.conflict_on_disk(&owner.key, &other).await, None);
+    assert_eq!(
+        store(&node, owner.key, &other).await,
+        Some(StoreStatus::Conflict)
+    );
+    std::fs::write(&path, &file).unwrap();
     assert_eq!(node.storage.record_writes(), 0);
     assert_eq!(std::fs::read(&path).unwrap(), file);
     node.shutdown_tasks().await;

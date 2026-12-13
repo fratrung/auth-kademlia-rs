@@ -937,6 +937,27 @@ impl ForgetfulStorage {
         }
     }
 
+    /// The bytes of the live record of `key` held on disk beyond the budget
+    /// (`Slot::OnDisk`), read from its file, once they hash to the SHA-256
+    /// held in memory: `None` when the key holds no such record, or its file
+    /// no longer holds that record. The record stays on disk and is not
+    /// served: a replica reads it only to tell what another record at its
+    /// position is. It reads the device, so it runs on the blocking pool
+    /// (`read_held_on_disk_async`).
+    pub(crate) fn read_held_on_disk(&self, key: &[u8]) -> Option<Vec<u8>> {
+        let durable = self.durable.as_ref()?;
+        // The shard is released before the file is read.
+        let digest = match self.data.get(key).as_deref() {
+            Some(Slot::OnDisk {
+                digest, renewed_at, ..
+            }) if self.now() < self.expires(*renewed_at) => *digest,
+            _ => return None,
+        };
+        durable
+            .read_record(key)
+            .filter(|value| digest_bytes(value) == digest)
+    }
+
     /// Take back into memory the record `slot` holds on disk, for `key`,
     /// given its bytes `value` again, if they fit in the budget: its file
     /// already holds them, so nothing is written, and it is renewed at
@@ -1974,7 +1995,8 @@ mod tests {
     /// higher position replaces it. Once it has expired, its position alone
     /// is remembered, and another record at that position is written as
     /// over any marker. Held by its position alone while live, the smaller
-    /// record at its position was written over its file.
+    /// record at its position was written over its file. While it lives,
+    /// its bytes can be read from its file, checked against that SHA-256.
     #[test]
     fn a_record_held_on_disk_refuses_another_record_at_its_position() {
         let (time, clock) = clock();
@@ -1992,8 +2014,10 @@ mod tests {
             let store = open_with(&dir, &clock, budget);
             assert_eq!(store.record_or_marker(&owner.key), (None, Some(6)));
 
+            assert_eq!(store.read_held_on_disk(&owner.key), Some(v6.clone()));
             if expired {
                 time.store(T0 + TTL_MS, Ordering::Relaxed);
+                assert_eq!(store.read_held_on_disk(&owner.key), None);
                 assert_eq!(
                     store.insert_if_absent(owner.key.to_vec(), other.clone()),
                     StorageWriteStatus::Stored

@@ -271,6 +271,21 @@ impl DurableDir {
         Ok(())
     }
 
+    /// The record the file of `key` holds, if its bytes match the SHA-256
+    /// that ends the file: `None` for a marker, a missing file, or one that
+    /// cannot be read or does not match, which `load_each` leaves unread as
+    /// well.
+    pub(crate) fn read_record(&self, key: &[u8]) -> Option<Vec<u8>> {
+        match fs::read(self.path(key, EXTENSION))
+            .ok()
+            .as_deref()
+            .and_then(decode)?
+        {
+            Stored::Record { value, .. } => Some(value),
+            Stored::Marker { .. } => None,
+        }
+    }
+
     /// Every key and what its file holds, all at once.
     #[cfg(test)]
     pub(crate) fn load(&self) -> io::Result<Vec<(Vec<u8>, Stored)>> {

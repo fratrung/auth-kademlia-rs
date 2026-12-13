@@ -386,7 +386,10 @@ application.
   apart without reading the file: the replica answers `Conflict` and keeps
   its record, as it does with the record in memory, the synchronization of
   a node that starts does not fetch the other record, and a read or a
-  repair does not return it from other nodes.
+  repair does not return it from other nodes. Once the other record's
+  signature verifies, the replica reads its own from the file, only to log
+  whether the other is the same document signed again or another document
+  signed by the key of that position, as it does with the record in memory.
 - `MlDsaKeyManager.store_private_key` writes the private key readable by its
   owner only (`0600`), through a new file renamed over the old one: it was
   created with the permissions of the umask, usually readable by every user

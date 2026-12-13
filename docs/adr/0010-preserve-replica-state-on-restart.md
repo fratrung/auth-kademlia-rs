@@ -28,11 +28,14 @@ position 6, and served that record from then on.
   position, told apart by the digest already in memory without reading the
   file, is a conflict once its signature verifies, as against a record in
   memory; the write itself checks this again under the key's lease. The
-  startup pull does not fetch such a record, and a GET or a repair does not
-  return one from other nodes. Its identical bytes can restore it to RAM
-  when space permits. A verified higher position can replace it under the
-  usual rules. Once expired, even identical bytes require a durable write
-  before confirmation, and only the position is remembered.
+  replica then reads the record from its file, only for its log, to tell
+  the same document signed again from another document signed by the key
+  of that position. The startup pull does not fetch such a record, and a
+  GET or a repair does not return one from other nodes. Its identical
+  bytes can restore it to RAM when space permits. A verified higher
+  position can replace it under the usual rules. Once expired, even
+  identical bytes require a durable write before confirmation, and only the
+  position is remembered.
 - Keep the original marker deadline, one TTL after record expiry. A restart
   grants no extra time. An expired marker no longer protects a position.
 
