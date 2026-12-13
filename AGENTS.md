@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 502 tests
-cargo test --features counters       # 507: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 511: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 509 tests on Linux
+cargo test --features counters       # 514: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 518: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 cargo test --lib retry_tests -- --nocapture  # STORE requests, receipts and copies after a fixed lookup
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
@@ -110,6 +110,7 @@ says where to look.
 | `src/crawling/` | Iterative lookup (Kademlia §2.3): `mod.rs` the types, `SpiderProtocol`, the bounds and `SpiderCrawl`; `bounds.rs` whether a lookup may still ask; `reported.rs` the triples answers report and the result; `without_rounds.rs` and `rounds.rs` the two ways of asking; `value.rs`, `nodes.rs`, `quorum.rs` the lookups of a value, of nodes and of the Status List quorum; `acceptance_tests.rs` the attacks of ADR 0008 |
 | `src/routing.rs` | Routing table, k-buckets with replacement lists (§4.1), the health of contacts; `find_neighbors` (exact local top-k), `healthy_closest`, `holds` |
 | `src/node.rs` | `Node` (256-bit `long_id`, `socket_addr`); `NodeHeap`, a lookup's shortlist of triples; `select_responsible_nodes`, the `k` closest to a key with this node among them, shared by publication, the Status List and republication |
+| `src/clock.rs` | `LocalClock` for persistent expiry and the custody calendar (ADR 0013), elapsed time alone for RAM |
 | `src/storage.rs` | `ForgetfulStorage`: sharded TTL store (`DashMap`), 14-day TTL, byte budget (512 MiB default), `insert_if_absent`, `replace_if`, `live_count`, optional persistence, markers of expired records |
 | `src/storage/writer.rs` | Persistent writer, per-key serialization, bounded waits and shutdown (ADR 0009) |
 | `src/durable.rs` | The files of a persistent store (`write_durably`, `load_each`, the file of renewals) and the lock of a directory (`lock_dir`), shared with the custody |
@@ -559,6 +560,11 @@ All RPCs are serialised with `bincode` and framed with a
   - One store at a time holds a data directory (`lock_dir` before
     `load_each`; `WouldBlock` otherwise): two stores on one directory both
     acknowledged a record while only the file written last survived.
+  - Obtain a synchronized or platform-verified UTC reference before
+    opening persistent storage or provisioning or opening the file custody
+    (ADR 0013). Opening alone can remove records. Advance the reference
+    with elapsed time, including suspend on Linux. Keep UTC out of the
+    wire format and the rules for comparing positions.
   - Renewals of the same bytes reach the disk with the next flush
     (`DEFAULT_FLUSH_INTERVAL`, one day), in the file of renewals, keyed by
     the SHA-256 of the record each renews; a record file is written only when

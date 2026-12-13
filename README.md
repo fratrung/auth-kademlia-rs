@@ -72,7 +72,8 @@ and exposes Python bindings for application logic.
 
 **Runtime**
 - Concurrent sharded storage with a time-to-live and a byte budget, kept on
-  disk across restarts when given a data directory.
+  disk across restarts when given a data directory. Persistent storage and
+  file custody require [synchronized Linux time or a verified RTC](docs/integration.md#time-at-startup).
 - A cache of signature verifications and verification pools sized to the CPU.
 - Python bindings (PyO3) that release the GIL during verification.
 
@@ -136,7 +137,8 @@ cargo build
 cargo test
 ```
 
-The test suite runs on the loopback interface only.
+The test suite uses only the loopback interface. Tests that open persistent
+storage with the default clock require a synchronized Linux host.
 
 ### Running a local network
 

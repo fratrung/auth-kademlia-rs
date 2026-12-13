@@ -53,6 +53,36 @@ use crate::custody::{ActivationVerifier, Calendar, Custody, CustodyError, Due, F
 use crate::network::{Server, ServerStats, SetOutcome, SetRejection, SetReport};
 use crate::storage::{ForgetfulStorage, DEFAULT_TTL};
 use crate::utils::ID_LEN;
+use crate::LocalClock;
+
+/// A verified UTC sample advanced by elapsed time. Share it between a
+/// persistent Server and Custody for this boot.
+#[pyclass(name = "LocalClock", frozen)]
+#[derive(Clone)]
+struct PyLocalClock(LocalClock);
+
+#[pymethods]
+impl PyLocalClock {
+    /// Read synchronized Linux time or raise RuntimeError.
+    #[staticmethod]
+    fn synchronized() -> PyResult<Self> {
+        LocalClock::synchronized()
+            .map(Self)
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    /// The platform has already validated this current Unix time in milliseconds.
+    #[staticmethod]
+    fn from_verified_utc(unix_ms: u64) -> PyResult<Self> {
+        LocalClock::from_verified_utc(unix_ms)
+            .map(Self)
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.0.now_ms()
+    }
+}
 
 static PY_RUNTIME_INIT: Once = Once::new();
 
@@ -166,6 +196,8 @@ impl PyServer {
     ///     flush_secs (int):   With ``data_dir``, how often renewed expiries
     ///                         are written to disk, all in one file. Default:
     ///                         86400, one day.
+    ///     clock (LocalClock): Verified clock for data_dir. By default
+    ///                         require synchronized Linux time.
     ///
     /// Raises:
     ///     RuntimeError: ``data_dir`` cannot be created or read, another
@@ -180,7 +212,8 @@ impl PyServer {
         sig_cache=false,
         max_storage_bytes=536_870_912,
         data_dir=None,
-        flush_secs=86_400
+        flush_secs=86_400,
+        *, clock=None
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -192,6 +225,7 @@ impl PyServer {
         max_storage_bytes: usize,
         data_dir: Option<String>,
         flush_secs: u64,
+        clock: Option<PyLocalClock>,
     ) -> PyResult<Self> {
         configure_runtime();
 
@@ -221,8 +255,16 @@ impl PyServer {
         };
 
         let storage = match data_dir {
-            Some(dir) => ForgetfulStorage::persistent(&dir, DEFAULT_TTL, max_storage_bytes)
-                .map_err(|e| PyRuntimeError::new_err(format!("data_dir {dir}: {e}")))?,
+            Some(dir) => match clock {
+                Some(clock) => ForgetfulStorage::persistent_with_clock(
+                    &dir,
+                    DEFAULT_TTL,
+                    max_storage_bytes,
+                    clock.0,
+                ),
+                None => ForgetfulStorage::persistent(&dir, DEFAULT_TTL, max_storage_bytes),
+            }
+            .map_err(|e| PyRuntimeError::new_err(format!("data_dir {dir}: {e}")))?,
             None => ForgetfulStorage::with_max_storage_bytes(DEFAULT_TTL, max_storage_bytes),
         }
         .with_flush_interval(Duration::from_secs(flush_secs));
@@ -730,9 +772,13 @@ impl PyCustody {
     ///     RuntimeError: the directory holds no custody, its files are
     ///         damaged, or another instance holds it.
     #[new]
-    fn open(py: Python<'_>, dir: String) -> PyResult<Self> {
+    #[pyo3(signature = (dir, *, clock=None))]
+    fn open(py: Python<'_>, dir: String, clock: Option<PyLocalClock>) -> PyResult<Self> {
         let custody = py
-            .allow_threads(|| FileCustody::open(dir))
+            .allow_threads(|| match clock {
+                Some(clock) => FileCustody::open_with_clock(dir, clock.0),
+                None => FileCustody::open(dir),
+            })
             .map_err(custody_err)?;
         Ok(Self {
             inner: Arc::new(custody),
@@ -756,12 +802,14 @@ impl PyCustody {
     ///     RuntimeError: ``dir`` already holds a custody, another
     ///         instance holds it, or it cannot be written.
     #[staticmethod]
+    #[pyo3(signature = (dir, template, start_secs, interval_secs, *, clock=None))]
     fn provision(
         py: Python<'_>,
         dir: String,
         template: String,
         start_secs: u64,
         interval_secs: u64,
+        clock: Option<PyLocalClock>,
     ) -> PyResult<Self> {
         let millis = |secs: u64| {
             secs.checked_mul(1000)
@@ -771,7 +819,10 @@ impl PyCustody {
             .ok_or_else(|| PyValueError::new_err("the interval must be positive"))?;
         let template = parse_template(&template)?;
         let custody = py
-            .allow_threads(|| FileCustody::provision(dir, calendar, &template))
+            .allow_threads(|| match clock {
+                Some(clock) => FileCustody::provision_with_clock(dir, calendar, &template, clock.0),
+                None => FileCustody::provision(dir, calendar, &template),
+            })
             .map_err(custody_err)?;
         Ok(Self {
             inner: Arc::new(custody),
@@ -906,6 +957,7 @@ fn init_runtime() {
 fn authkademlia_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     configure_runtime();
     m.add_function(wrap_pyfunction!(init_runtime, m)?)?;
+    m.add_class::<PyLocalClock>()?;
     m.add_class::<PyServer>()?;
     m.add_class::<PyMlDsaKeyManager>()?;
     m.add_class::<PyMlKemKeyManager>()?;

@@ -15,14 +15,16 @@
 //! marker of its position (`Slot::OnDisk`), so that a budget lowered below
 //! what the directory holds never lets a lower position replace it.
 //!
-//! Times are milliseconds since the Unix epoch, so that a record keeps the
+//! Persistent times are milliseconds since the Unix epoch, so that a record keeps the
 //! rest of its TTL across a restart.
 
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+
+use crate::clock::{self, Clock, LocalClock};
 
 mod writer;
 
@@ -110,17 +112,6 @@ pub trait IStorage: Send + Sync {
 
     /// Return all non-expired `(key, value)` pairs.
     fn iter_all(&self) -> Vec<(Vec<u8>, Vec<u8>)>;
-}
-
-/// Milliseconds since the Unix epoch.
-pub(crate) type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
-
-pub(crate) fn system_clock() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 /// The position of `value` if it is a DID record of `key`.
@@ -246,7 +237,7 @@ impl ForgetfulStorage {
     /// The budget accounts for key and value bytes. Active entries are never
     /// evicted to make room: writes that would exceed the limit are rejected.
     pub fn with_max_storage_bytes(ttl: i64, max_storage_bytes: usize) -> Self {
-        Self::in_memory(ttl, max_storage_bytes, Arc::new(system_clock))
+        Self::in_memory(ttl, max_storage_bytes, clock::relative())
     }
 
     pub(crate) fn in_memory(ttl: i64, max_storage_bytes: usize, clock: Clock) -> Self {
@@ -273,13 +264,24 @@ impl ForgetfulStorage {
     /// it, or its own bytes again once they fit; a record of no position
     /// beyond it is left in its file. When the budget cannot hold even the
     /// positions, the store does not open (`InvalidInput`): raise the
-    /// budget.
+    /// budget. Requires synchronized UTC before touching the directory.
+    /// Use [Self::persistent_with_clock] for a platform-verified RTC.
     pub fn persistent(
         dir: impl Into<PathBuf>,
         ttl: i64,
         max_storage_bytes: usize,
     ) -> io::Result<Self> {
-        Self::open(dir.into(), ttl, max_storage_bytes, Arc::new(system_clock))
+        Self::persistent_with_clock(dir, ttl, max_storage_bytes, LocalClock::synchronized()?)
+    }
+
+    /// Open using a clock already validated by the platform.
+    pub fn persistent_with_clock(
+        dir: impl Into<PathBuf>,
+        ttl: i64,
+        max_storage_bytes: usize,
+        clock: LocalClock,
+    ) -> io::Result<Self> {
+        Self::open(dir.into(), ttl, max_storage_bytes, clock.0)
     }
 
     pub(crate) fn open(
@@ -1265,6 +1267,80 @@ mod tests {
             Arc::clone(clock),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn an_unready_clock_cannot_open_a_directory_or_discard_a_record_or_marker() {
+        use crate::clock::{simulated, NEXT_SAMPLE};
+
+        let dir = TestDir::new();
+        let open = || ForgetfulStorage::persistent(dir.path(), TTL, DEFAULT_MAX_STORAGE_BYTES);
+        let refused = || {
+            NEXT_SAMPLE.set(Some(Err(io::ErrorKind::InvalidData.into())));
+            assert!(matches!(open(), Err(e) if e.kind() == io::ErrorKind::InvalidData));
+        };
+        refused();
+        assert!(!dir.path().exists());
+
+        let owner = TreeOwner::new(1);
+        let record = owner.record(6, Some(b"5"));
+        let at = |ms| {
+            NEXT_SAMPLE.set(Some(Ok(simulated(ms).0)));
+            open().unwrap()
+        };
+        assert_eq!(
+            at(T0).set(owner.key.to_vec(), record.clone()),
+            StorageWriteStatus::Stored
+        );
+        refused();
+        assert_eq!(at(T0 + 1).get(&owner.key), Some(record));
+        assert_eq!(
+            at(T0 + TTL_MS).record_or_marker(&owner.key),
+            (None, Some(6))
+        );
+        refused();
+        assert_eq!(at(T0 + 2 * TTL_MS - 1).marker(&owner.key), Some(6));
+        assert!(at(T0 + 2 * TTL_MS).is_empty());
+    }
+
+    #[test]
+    fn an_open_replica_uses_elapsed_time_for_expiry_and_new_writes() {
+        use crate::clock::{simulated, NEXT_SAMPLE};
+
+        let dir = TestDir::new();
+        let (reference, elapsed) = simulated(T0);
+        let open = |clock| {
+            ForgetfulStorage::persistent_with_clock(
+                dir.path(),
+                TTL,
+                DEFAULT_MAX_STORAGE_BYTES,
+                clock,
+            )
+            .unwrap()
+        };
+        let store = open(reference);
+        let owner = TreeOwner::new(1);
+        let record = owner.record(6, Some(b"5"));
+        store.set(owner.key.to_vec(), record.clone());
+        // A fresh time query would now be three lifetimes ahead.
+        NEXT_SAMPLE.set(Some(Ok(simulated(T0 + 3 * TTL_MS).0)));
+        assert_eq!(store.prune_expired(), 0);
+        assert_eq!(store.get(&owner.key), Some(record));
+        assert!(NEXT_SAMPLE.take().is_some());
+
+        elapsed.store(1000, Ordering::Relaxed);
+        NEXT_SAMPLE.set(Some(Ok(simulated(T0 - 3 * TTL_MS).0)));
+        assert_eq!(
+            store.set(b"new".to_vec(), vec![1]),
+            StorageWriteStatus::Stored
+        );
+        assert!(NEXT_SAMPLE.take().is_some());
+        elapsed.store(TTL_MS, Ordering::Relaxed);
+        assert_eq!(store.record_or_marker(&owner.key), (None, Some(6)));
+        drop(store);
+        let reopened = open(simulated(T0 + TTL_MS).0);
+        assert_eq!(reopened.get(b"new"), Some(vec![1]));
+        assert_eq!(reopened.marker(&owner.key), Some(6));
     }
 
     #[test]

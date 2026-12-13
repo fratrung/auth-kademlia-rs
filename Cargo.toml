@@ -37,7 +37,7 @@ default = []
 #   maturin build   --features python
 python = ["dep:pyo3", "pyo3/extension-module", "dep:pyo3-async-runtimes"]
 # Docker testbed binaries (testbed/): the node and the attacker. Off by default.
-testbed = ["dep:libc", "counters"]
+testbed = ["counters"]
 # Count the datagrams and bytes a node sends, its resends and its STORE checks
 # (src/counters.rs). Off by default.
 counters = []
@@ -79,8 +79,8 @@ env_logger     = "0.11"
 pyo3                = { version = "0.21", optional = true, features = ["extension-module"] }
 pyo3-async-runtimes = { version = "0.21", features = ["tokio-runtime"], optional = true }
 primitive-types = "0.12"
-# Raw packet socket of the testbed attacker (feature "testbed" only)
-libc = { version = "0.2", optional = true }
+# Linux clock queries and the raw packet socket in the testbed
+libc = "0.2"
  
 
 

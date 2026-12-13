@@ -119,7 +119,7 @@ impl Owner {
     }
 }
 
-fn clock(now: &Arc<AtomicU64>) -> crate::storage::Clock {
+fn clock(now: &Arc<AtomicU64>) -> crate::clock::Clock {
     let now = now.clone();
     Arc::new(move || now.load(Ordering::SeqCst))
 }
@@ -149,6 +149,70 @@ impl ActivationVerifier for Issuer {
 }
 
 // ---- The acceptance cases --------------------------------------------------
+
+#[test]
+fn an_unready_clock_prevents_provisioning_and_reopening_the_custody() {
+    use crate::clock::{simulated, NEXT_SAMPLE};
+    use std::io::ErrorKind;
+    let dir = TestDir::new();
+    let calendar = Calendar::new(START, INTERVAL).unwrap();
+    NEXT_SAMPLE.set(Some(Err(ErrorKind::InvalidData.into())));
+    assert!(matches!(
+        FileCustody::provision(dir.path(), calendar, &template()),
+        Err(CustodyError::Io(e)) if e.kind() == ErrorKind::InvalidData
+    ));
+    assert!(!dir.path().exists());
+    let clock = simulated(START).0;
+    let pending =
+        FileCustody::provision_with_clock(dir.path(), calendar, &template(), clock.clone())
+            .unwrap()
+            .pending()
+            .unwrap();
+    NEXT_SAMPLE.set(Some(Err(ErrorKind::InvalidData.into())));
+    assert!(matches!(
+        FileCustody::open(dir.path()),
+        Err(CustodyError::Io(e)) if e.kind() == ErrorKind::InvalidData
+    ));
+    assert_eq!(
+        FileCustody::open_with_clock(dir.path(), clock)
+            .unwrap()
+            .pending(),
+        Some(pending)
+    );
+}
+
+#[test]
+fn a_wall_clock_step_cannot_consume_positions_in_an_open_custody() {
+    use crate::clock::{simulated, NEXT_SAMPLE};
+    let owner = Owner::new();
+    let published = owner.at(slot(2)).publish(2);
+    let auth = owner.authorization(13);
+    let (dir, _) = owner.close();
+    let (clock, elapsed) = simulated(slot(2));
+    NEXT_SAMPLE.set(Some(Ok(clock)));
+    let custody = FileCustody::open(dir.path()).unwrap();
+    NEXT_SAMPLE.set(Some(Ok(simulated(slot(12)).0)));
+    assert_eq!(custody.due(), Due::Position(2));
+    assert!(matches!(
+        custody.prepare(12, &template()),
+        Err(CustodyError::NotDue { .. })
+    ));
+    assert!(matches!(
+        custody.activate_early(13, &template(), &auth, &Issuer::default()),
+        Err(CustodyError::NotNext(13))
+    ));
+    assert_eq!(custody.published(), Some(published));
+    assert!(custody.pending().is_none());
+    assert!(NEXT_SAMPLE.take().is_some());
+    elapsed.store(INTERVAL - 1, Ordering::Relaxed);
+    assert_eq!(custody.due(), Due::Position(2));
+    elapsed.store(INTERVAL, Ordering::Relaxed);
+    let signed = custody.prepare(3, &template()).unwrap();
+    drop(custody);
+    let reopened = FileCustody::open_with_clock(dir.path(), simulated(slot(2)).0).unwrap();
+    assert_eq!(reopened.due(), Due::Position(3));
+    assert_eq!(reopened.prepare(3, &template()).unwrap(), signed);
+}
 
 #[test]
 fn a_position_is_never_signed_before_its_slot_without_an_authorization() {

@@ -1,4 +1,6 @@
 pub mod auth_handler;
+mod clock;
+pub use clock::LocalClock;
 pub mod counters;
 pub mod crawling;
 pub mod crypto;

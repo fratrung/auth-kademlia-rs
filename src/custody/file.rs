@@ -36,7 +36,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use aws_lc_rs::rand;
 use serde_json::Value;
@@ -46,9 +46,9 @@ use crate::auth_handler::owner::{sign_position, OwnerError, SEED_LEN};
 use crate::auth_handler::tree::{
     draft_body_hash, leaf_hash, tree_form, Genesis, Hash, Tree, CODE_LEN, POSITIONS,
 };
+use crate::clock::{Clock, LocalClock};
 use crate::crypto::mldsa::MlDsa65KeyPair;
 use crate::durable::{lock_dir, write_durably, Written};
-use crate::storage::{system_clock, Clock};
 use crate::utils::{digest_bytes, ID_LEN};
 
 use super::{
@@ -258,18 +258,37 @@ impl FileCustody {
     /// A new DID in `dir`, created if missing: fresh seeds and codes, the
     /// genesis of `template` at position 0, and the record of position 0,
     /// prepared. `Exists` if `dir` already holds a custody, `Busy` while
-    /// another instance holds it.
+    /// another instance holds it. Requires synchronized UTC.
     pub fn provision(
         dir: impl Into<PathBuf>,
         calendar: Calendar,
         template: &Value,
     ) -> Result<Self, CustodyError> {
-        Self::provision_with(dir.into(), calendar, template, Arc::new(system_clock))
+        Self::provision_with_clock(dir, calendar, template, LocalClock::synchronized()?)
+    }
+
+    /// Provision using the platform's verified time for the calendar.
+    pub fn provision_with_clock(
+        dir: impl Into<PathBuf>,
+        calendar: Calendar,
+        template: &Value,
+        clock: LocalClock,
+    ) -> Result<Self, CustodyError> {
+        Self::provision_with(dir.into(), calendar, template, clock.0)
     }
 
     /// The custody kept in `dir`; `Busy` while another instance holds it.
+    /// Requires synchronized UTC.
     pub fn open(dir: impl Into<PathBuf>) -> Result<Self, CustodyError> {
-        Self::open_with(dir.into(), Arc::new(system_clock))
+        Self::open_with_clock(dir, LocalClock::synchronized()?)
+    }
+
+    /// Open using the platform's verified time for the calendar.
+    pub fn open_with_clock(
+        dir: impl Into<PathBuf>,
+        clock: LocalClock,
+    ) -> Result<Self, CustodyError> {
+        Self::open_with(dir.into(), clock.0)
     }
 
     pub(crate) fn provision_with(

@@ -14,7 +14,8 @@
 /// RETRIEVE_KEY    DID to look up instead of the one in /shared/did (optional)
 /// MAX_STORAGE_BYTES  per-node key/value budget (default: 536870912 = 512 MiB)
 /// DATA_DIR        directory where the node keeps the records it holds across
-///                 restarts (optional; without it they are kept in memory)
+///                 restarts. Requires synchronized Linux time. Without it
+///                 records are kept in memory.
 /// RUST_LOG        log filter, e.g. "info", "debug", "auth_kademlia_rs=trace"
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -121,7 +122,7 @@ fn decode_record(record: &[u8]) -> Option<String> {
     serde_json::to_string_pretty(&doc).ok()
 }
 
-async fn start_server(port: u16, max_storage_bytes: usize) -> Server {
+async fn start_server(port: u16, max_storage_bytes: usize) -> std::io::Result<Server> {
     let issuer_path = PathBuf::from("issuer.bin");
     if !issuer_path.exists() {
         log::warn!(
@@ -130,18 +131,17 @@ async fn start_server(port: u16, max_storage_bytes: usize) -> Server {
         );
     }
     let handler = Arc::new(DIDSignatureVerifierHandler::new(issuer_path));
-    let storage = match std::env::var("DATA_DIR") {
-        Ok(dir) => ForgetfulStorage::persistent(&dir, DEFAULT_TTL, max_storage_bytes)
-            .unwrap_or_else(|error| panic!("DATA_DIR {dir}: {error}")),
-        Err(_) => ForgetfulStorage::with_max_storage_bytes(DEFAULT_TTL, max_storage_bytes),
-    };
+    let storage =
+        match std::env::var("DATA_DIR") {
+            Ok(dir) => ForgetfulStorage::persistent(&dir, DEFAULT_TTL, max_storage_bytes).map_err(
+                |error| std::io::Error::new(error.kind(), format!("DATA_DIR {dir}: {error}")),
+            )?,
+            Err(_) => ForgetfulStorage::with_max_storage_bytes(DEFAULT_TTL, max_storage_bytes),
+        };
     let mut server = Server::new(handler, 20, 3, None, Some(Arc::new(storage)), true);
-    server
-        .listen(port, "0.0.0.0")
-        .await
-        .expect("Failed to bind UDP socket");
+    server.listen(port, "0.0.0.0").await?;
     log::info!("Node listening on 0.0.0.0:{}", port);
-    server
+    Ok(server)
 }
 
 /// Bootstrap with retries. Returns true when at least one peer is discovered.
@@ -308,7 +308,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         max_storage_bytes
     );
 
-    let mut server = start_server(port, max_storage_bytes).await;
+    let mut server = start_server(port, max_storage_bytes).await?;
 
     if std::env::var("IS_SEED").is_ok() {
         log::info!("Running as SEED node — no bootstrap required");

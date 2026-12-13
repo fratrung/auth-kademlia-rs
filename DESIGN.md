@@ -597,9 +597,11 @@ not match it is refused rather than trusted: one bit the device flipped in
 the highest activated position would sign that position again, one in the
 calendar would consume positions early or stop the rotation. The secrets are
 checked only when a position is signed, so a custody whose secrets are
-damaged still serves its published record. It trusts the device's clock
-and files, and enforcing the calendar against the host needs a backend that
-keeps its own.
+damaged still serves its published record. It trusts the device's files
+and the time supplied at opening
+([ADR 0013](docs/adr/0013-validate-time-before-opening-files.md)).
+Enforcing the calendar against the host needs a backend that keeps its
+own time and state.
 
 ## 10. Status List
 
@@ -917,21 +919,22 @@ any list the issuer signed, an older one included.
 - **A copy of all the seeds and codes** gives every future position to its
   holder: the DID must be replaced. A lost store ends rotation the same way.
 - **The file custody trusts its host.** A party that can write its files or
-  set the clock can move the calendar (the hash at the end of each file
-  catches what the device damaged, not a party that can recompute it), and
-  a custody restored from an older backup can sign a published position
-  again.
+  supply a false time at startup can move the calendar. A party that
+  controls the files can also recompute their hashes. A custody restored
+  from an older backup can sign a published position again.
 - **A damaged custody stops.** It refuses to open, or to sign once its
   secrets are damaged, and repairs nothing: it can be restored only from a
   copy at least as recent, otherwise the DID must be replaced.
 - **A tree has 63 positions.** Once position 62 is published the DID cannot
   rotate again; moving to a new tree is not defined yet.
-- **Expiries follow the device's clock.** They are wall clock times, so that
-  a record keeps its TTL across a restart: a clock set forward expires
-  records early, one set back keeps them longer. A renewal never moves an
-  expiry earlier, so a record written while the clock was ahead keeps that
-  later expiry, and one first written while the clock was behind expires
-  early once it is right.
+- **The host supplies time at startup.** A persistent replica and a file
+  custody require synchronized Linux time or a current UTC sample verified
+  by the platform before opening files. A wrong initial reference can
+  expire records early, extend their lifetimes or advance the calendar.
+  An open instance uses elapsed time from that reference, including
+  suspend on Linux. A step of the wall clock cannot move it. Disk
+  expiries remain Unix times across restarts. A memory-only replica
+  needs only elapsed time ([ADR 0013](docs/adr/0013-validate-time-before-opening-files.md)).
 - **The data directory is trusted.** The hash at the end of each file
   catches what the device damaged, not what a party that can write the
   directory changes: it can recompute the hash. Records read from it are

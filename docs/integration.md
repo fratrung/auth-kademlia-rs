@@ -91,6 +91,38 @@ tree's secrets in memory, for tests and examples. The formats are in
 `auth_handler::tree` (`Tree`, `Genesis`, `document_at`) and
 `auth_handler::did` (`canonical_bytes`, `key_of_did`).
 
+### Time at startup
+
+A persistent `Server` and the file custody require a trusted UTC reference
+before touching their directories. By default Linux must report a
+synchronized clock. A failed clock query or an unsynchronized clock raises
+`RuntimeError` in Python. Retry after synchronization. The `dht_node`
+binary with `DATA_DIR` exits on failure. Keep the directory intact.
+
+Share one reference with `clock=` when the node and owner run together.
+For an offline device, replace `LocalClock.synchronized()` with
+`LocalClock.from_verified_utc(unix_ms)` only after checking the RTC and
+its accuracy. The latter is required on systems without the Linux query.
+Pass current Unix **milliseconds**. A timestamp saved at shutdown cannot
+account for downtime.
+
+```python
+clock = authkademlia_py.LocalClock.synchronized()
+node = authkademlia_py.Server(data_dir="/var/lib/dht", clock=clock)
+owner = authkademlia_py.Custody("/var/lib/device/custody", clock=clock)
+```
+
+In Rust, pass a clone of `auth_kademlia_rs::LocalClock` as the last
+argument of `ForgetfulStorage::persistent_with_clock`,
+`FileCustody::provision_with_clock` or `FileCustody::open_with_clock`.
+A memory-only server needs no UTC reference.
+
+The clock advances by elapsed time, including suspend on Linux. An
+adjustment to the system date leaves an open instance on its original
+reference. If it drifts outside the device's tolerance, stop the node
+and owner, verify time and reopen them with a fresh reference. Do the
+same after every restart. See [ADR 0013](adr/0013-validate-time-before-opening-files.md).
+
 ## 3. Record format
 
 A record is the signed DID Document, prefixed by its algorithm and signature:
@@ -312,7 +344,6 @@ released.
 
 ```python
 import json
-import time
 
 import authkademlia_py
 
@@ -341,9 +372,10 @@ services = [{
     "type": "DeviceAgent",
     "serviceEndpoint": "https://device.example/agent",
 }]
+clock = authkademlia_py.LocalClock.synchronized()
 custody = authkademlia_py.Custody.provision(
     "/var/lib/device/custody", template(services),
-    start_secs=int(time.time()), interval_secs=WEEK)
+    start_secs=clock.now_ms() // 1000, interval_secs=WEEK, clock=clock)
 did = custody.did
 record_0 = custody.pending()
 ```

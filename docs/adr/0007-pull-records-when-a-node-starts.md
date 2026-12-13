@@ -1,6 +1,10 @@
 # 0007. A node asks its neighbours for its records when it starts
 
-Status: Proposed, 2026-11-25.
+Status: Accepted, 2026-12-12 (proposed 2026-11-25). Point 6 was implemented
+in `164bace`. The [retry tests](../../src/protocol/sync/tests/retry.rs)
+cover a second pass after a partial list, contention, a failed write and
+shutdown. The earlier [S1 experiments](../../EXPERIMENTS.md) measured the
+original startup pull before the retry was added.
 
 ## Context
 

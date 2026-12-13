@@ -60,6 +60,13 @@ application.
 - **Reassembly:** `fragmentation::Reassembly` and `REASSEMBLY_BUDGET`
   replace `ReassemblyEntry`, `MAX_REASSEMBLY_ENTRIES`,
   `MAX_REASSEMBLY_ENTRIES_PER_PEER` and `REASSEMBLY_GC_INTERVAL`.
+- **Persistent startup and key custody** require synchronized Linux time
+  by default. Without it, opening a data directory or opening or
+  provisioning a custody fails before touching files. Offline devices
+  with a verified RTC and other platforms can supply a [LocalClock](docs/integration.md#time-at-startup)
+  in Rust and Python. Once open, expiry and rotation advance by elapsed
+  time, including suspend on Linux. Existing files and wire records keep
+  their format.
 
 ### Added
 
