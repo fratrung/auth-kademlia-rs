@@ -38,6 +38,6 @@ are implemented. Some deployment measurements remain open.
 | 2. Lower storage budget at restart | [0010](0010-preserve-replica-state-on-restart.md) | `a94122b` preserves positions. `9aef7e1` covers an expired disk-only record. The digest of a live disk-only record refuses another record at its position. [0014](0014-serve-records-held-on-disk.md) serves, lists, sends and renews such a record from its file. [0015](0015-remember-the-hash-of-an-expired-record.md) keeps the digest in the marker once a record expires. |
 | 3. Queued records | [0011](0011-read-replicated-records-at-send-time.md) | `9aef7e1` checks the current bytes when ready to send. |
 | 4. Persistent writes | [0009](0009-persistent-writes-by-key.md) | `c918582` isolates the key. Queue limits and GET latency still need measurements on the target board and flash. |
-| 5. STORE after a lost answer | [0012](0012-retry-an-unconfirmed-publication.md) | Local checks A and B passed. The paired testbed comparison C remains open. |
+| 5. STORE after a lost answer | [0012](0012-retry-an-unconfirmed-publication.md) | Local checks A and B passed. The paired testbed comparison C (`EXPERIMENTS.md`, P1): 0 of 1000 publications degraded, against 8 of 1000 before. |
 | 6. Partial startup pull | [0007](0007-pull-records-when-a-node-starts.md) | `164bace` allows one delayed retry per listen. |
 | 7. Time at startup and during operation | [0013](0013-validate-time-before-opening-files.md) | Simulated clock steps and restarts. RTC health, drift and suspend still need checks on the target board. |

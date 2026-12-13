@@ -198,8 +198,9 @@ application.
   answers once, at about 2.05 s. On the testbed, before this change, with
   27 of 127 nodes killed and 0.5% loss, 16 of 400 publications were
   `Degraded`, 15 of them because that answer was lost while the replica
-  held the record; what the change does there is not measured yet. A
-  replica that sent nothing is not asked again.
+  held the record. In a paired run of both versions, none of 400 was
+  degraded with the change, against 8 without it, at the same traffic and
+  latency. A replica that sent nothing is not asked again.
 - An empty replica whose check verifies a higher position but cannot store
   it answers `CapacityExceeded` when it has no room for it, and nothing
   when its disk refuses the write. It answered `Stale`, so the publisher

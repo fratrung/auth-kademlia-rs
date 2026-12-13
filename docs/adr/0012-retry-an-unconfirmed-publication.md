@@ -30,7 +30,11 @@ message ids, transport copies, receipts, final results and storage after
 reopening. They cover normal delivery, silence, loss of one or all final
 answers and a damaged signature on the retry.
 
-The [K1 measurements](../../EXPERIMENTS.md) predate this change. Its effect
-on degraded publications, observed copies, tail latency and traffic on
-127 nodes remains unmeasured. Compare `6d4d965` with its child `1ccb034`
-under matched network conditions before attributing an improvement to it.
+The [K1 measurements](../../EXPERIMENTS.md) predate this change. P1, in
+the same file, compares `6d4d965` with its child `1ccb034` on 127 nodes
+under the conditions of K1, 1000 publications each. With 27 nodes gone,
+8 of 400 publications were degraded before and none after (p ≈ 0.008
+over all 1000). Each of the 8 had as many copies in place as replicas
+expected. The mean traffic per publication stayed within 2.5% in every
+network, in both directions, and the tail of the publication times moved
+either way.

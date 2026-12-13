@@ -282,7 +282,8 @@ that sent nothing is not asked again, so a dead node costs no more wait. On
 the testbed, before this resend, with 27 of 127 nodes killed and 0.5% loss,
 16 of 400 publications were degraded, 15 of them by such a lost answer,
 with as many copies in place as replicas expected (`EXPERIMENTS.md`, K1).
-What the resend changes there is not measured yet.
+With the resend, in a paired run of both versions on the same conditions,
+none of 400 was degraded, against 8 without it (`EXPERIMENTS.md`, P1).
 
 ![Sequence diagram of a request carrying a record: fragments, an immediate receipt, a lost answer, the resend under the same id, and the answer accepted only for the pending id](docs/design/transport.png)
 

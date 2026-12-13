@@ -1,0 +1,78 @@
+=== 2026-12-13 14:05:57 start (crash), auth-kademlia-testbed:retry-6d4d965 against auth-kademlia-testbed:retry-1ccb034, 20 publications, swap 952 MiB
+=== crashed on every crash and cpu network: node-5 node-6 node-14 node-15 node-17 node-27 node-28 node-31 node-47 node-50 node-52 node-53 node-67 node-72 node-75 node-76 node-80 node-85 node-87 node-93 node-98 node-103 node-108 node-111 node-114 node-120 node-122
+=== testbed/ at 66047873b1ffa79c1f4f527369989486188e7ad8
+=== auth-kademlia-testbed:retry-6d4d965 sha256:c15c82b9a5c860c5df5487c48be957ce2ef15bb19443de8c2d375855fdbea26d 6d4d965d5e9a3eb03f03c4ed29d4985c8d088000
+=== auth-kademlia-testbed:retry-1ccb034 sha256:53aa359fbf35e2f67a9e5b6b5a49a779b3a0cf18323600d4a364a3f4dc594602 1ccb034f5f2fe00e27521655c6689d623778a06a
+Mem:           15398        2294        2096           4       11341       13104
+Swap:          39098         952       38146
+=== 2026-12-13 14:05:58 crash-k20a3-before-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-eu --loss 0.5 --image auth-kademlia-testbed:retry-6d4d965 --no-build
+=== 2026-12-13 14:06:23 crash-k20a3-before-up: exit 0, host drops 0, host CPU 26%, load 5.45 2.23 1.76, swap 952 MiB
+=== 2026-12-13 14:06:24 crash-k20a3-before-settle: sleep 30
+=== 2026-12-13 14:06:54 crash-k20a3-before-settle: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 2%, load 3.69 2.11 1.73, swap 952 MiB
+=== 2026-12-13 14:06:54 crash-k20a3-before-crash: testbed/testbed.py kill node-5 node-6 node-14 node-15 node-17 node-27 node-28 node-31 node-47 node-50 node-52 node-53 node-67 node-72 node-75 node-76 node-80 node-85 node-87 node-93 node-98 node-103 node-108 node-111 node-114 node-120 node-122
+=== 2026-12-13 14:06:56 crash-k20a3-before-crash: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 35%, load 5.72 2.56 1.88, swap 952 MiB
+=== 2026-12-13 14:06:56 crash-k20a3-before-crash-wait: sleep 10
+=== 2026-12-13 14:07:06 crash-k20a3-before-crash-wait: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 2%, load 5.00 2.51 1.87, swap 952 MiB
+=== 2026-12-13 14:07:07 crash-k20a3-before-cgroups-start: python3 -I experiments/2026-12-04-lookup-bounds/node_checks.py cgroups
+=== 2026-12-13 14:07:07 crash-k20a3-before-cgroups-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 11%, load 5.00 2.51 1.87, swap 952 MiB
+=== 2026-12-13 14:07:07 crash-k20a3-before-publish-discard: testbed/measure.py lookups --discard
+=== 2026-12-13 14:07:09 crash-k20a3-before-publish-discard: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 83%, load 5.00 2.51 1.87, swap 952 MiB
+=== 2026-12-13 14:07:09 crash-k20a3-before-publish: testbed/measure.py publish --rounds 20 --watchers 0 --verify-copies --persistent-control --counters
+=== 2026-12-13 14:08:39 crash-k20a3-before-publish: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 5%, load 2.17 2.28 1.85, swap 952 MiB
+=== 2026-12-13 14:08:39 crash-k20a3-before-publish-lookups: testbed/measure.py lookups
+=== 2026-12-13 14:08:40 crash-k20a3-before-publish-lookups: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 80%, load 8.49 3.59 2.27, swap 952 MiB
+=== 2026-12-13 14:08:40 crash-k20a3-before-gateway16-discard: testbed/measure.py lookups --discard
+=== 2026-12-13 14:08:42 crash-k20a3-before-gateway16-discard: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 82%, load 8.49 3.59 2.27, swap 952 MiB
+=== 2026-12-13 14:08:42 crash-k20a3-before-gateway16: testbed/measure.py gateway experiments/2026-12-13-publication-retry/pilot/crash-k20a3-before-publish.json --node node-10 --parallel 16 --counters
+=== 2026-12-13 14:08:43 crash-k20a3-before-gateway16: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 10%, load 8.49 3.59 2.27, swap 952 MiB
+=== 2026-12-13 14:08:43 crash-k20a3-before-gateway16-lookups: testbed/measure.py lookups
+=== 2026-12-13 14:08:44 crash-k20a3-before-gateway16-lookups: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 84%, load 8.49 3.59 2.27, swap 952 MiB
+=== 2026-12-13 14:08:45 crash-k20a3-before-gateway64-discard: testbed/measure.py lookups --discard
+=== 2026-12-13 14:08:46 crash-k20a3-before-gateway64-discard: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 83%, load 7.97 3.56 2.27, swap 952 MiB
+=== 2026-12-13 14:08:46 crash-k20a3-before-gateway64: testbed/measure.py gateway experiments/2026-12-13-publication-retry/pilot/crash-k20a3-before-publish.json --node node-10 --parallel 64 --counters
+=== 2026-12-13 14:08:47 crash-k20a3-before-gateway64: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 10%, load 7.97 3.56 2.27, swap 952 MiB
+=== 2026-12-13 14:08:47 crash-k20a3-before-gateway64-lookups: testbed/measure.py lookups
+=== 2026-12-13 14:08:48 crash-k20a3-before-gateway64-lookups: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 84%, load 7.97 3.56 2.27, swap 952 MiB
+=== 2026-12-13 14:08:49 crash-k20a3-before-cgroups-end: python3 -I experiments/2026-12-04-lookup-bounds/node_checks.py cgroups
+=== 2026-12-13 14:08:49 crash-k20a3-before-cgroups-end: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 10%, load 7.97 3.56 2.27, swap 952 MiB
+=== 2026-12-13 14:08:49 crash-k20a3-before-logs: python3 -I experiments/2026-12-04-lookup-bounds/node_checks.py logs
+=== 2026-12-13 14:08:53 crash-k20a3-before-logs: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 11%, load 7.49 3.53 2.27, swap 952 MiB
+=== 2026-12-13 14:08:53 crash-k20a3-before-down: testbed/testbed.py down
+=== 2026-12-13 14:08:59 crash-k20a3-before-down: exit 0, host drops 0, host CPU 34%, load 8.28 3.84 2.39, swap 952 MiB
+Mem:           15398        2391        1973           4       11366       13007
+Swap:          39098         952       38146
+=== 2026-12-13 14:08:59 crash-k20a3-now-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-eu --loss 0.5 --image auth-kademlia-testbed:retry-1ccb034 --no-build
+=== 2026-12-13 14:09:26 crash-k20a3-now-up: exit 0, host drops 0, host CPU 26%, load 8.79 4.25 2.56, swap 952 MiB
+=== 2026-12-13 14:09:26 crash-k20a3-now-settle: sleep 30
+=== 2026-12-13 14:09:56 crash-k20a3-now-settle: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 2%, load 5.64 3.93 2.50, swap 952 MiB
+=== 2026-12-13 14:09:56 crash-k20a3-now-crash: testbed/testbed.py kill node-5 node-6 node-14 node-15 node-17 node-27 node-28 node-31 node-47 node-50 node-52 node-53 node-67 node-72 node-75 node-76 node-80 node-85 node-87 node-93 node-98 node-103 node-108 node-111 node-114 node-120 node-122
+=== 2026-12-13 14:09:58 crash-k20a3-now-crash: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 32%, load 5.64 3.93 2.50, swap 952 MiB
+=== 2026-12-13 14:09:59 crash-k20a3-now-crash-wait: sleep 10
+=== 2026-12-13 14:10:09 crash-k20a3-now-crash-wait: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 2%, load 4.77 3.80 2.47, swap 952 MiB
+=== 2026-12-13 14:10:09 crash-k20a3-now-cgroups-start: python3 -I experiments/2026-12-04-lookup-bounds/node_checks.py cgroups
+=== 2026-12-13 14:10:10 crash-k20a3-now-cgroups-start: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 10%, load 4.47 3.75 2.47, swap 952 MiB
+=== 2026-12-13 14:10:10 crash-k20a3-now-publish-discard: testbed/measure.py lookups --discard
+=== 2026-12-13 14:10:11 crash-k20a3-now-publish-discard: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 83%, load 4.47 3.75 2.47, swap 952 MiB
+=== 2026-12-13 14:10:11 crash-k20a3-now-publish: testbed/measure.py publish --rounds 20 --watchers 0 --verify-copies --persistent-control --counters
+=== 2026-12-13 14:11:51 crash-k20a3-now-publish: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 5%, load 1.60 2.88 2.28, swap 957 MiB
+=== 2026-12-13 14:11:51 crash-k20a3-now-publish-lookups: testbed/measure.py lookups
+=== 2026-12-13 14:11:53 crash-k20a3-now-publish-lookups: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 81%, load 1.60 2.88 2.28, swap 957 MiB
+=== 2026-12-13 14:11:53 crash-k20a3-now-gateway16-discard: testbed/measure.py lookups --discard
+=== 2026-12-13 14:11:54 crash-k20a3-now-gateway16-discard: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 82%, load 1.60 2.88 2.28, swap 957 MiB
+=== 2026-12-13 14:11:54 crash-k20a3-now-gateway16: testbed/measure.py gateway experiments/2026-12-13-publication-retry/pilot/crash-k20a3-now-publish.json --node node-10 --parallel 16 --counters
+=== 2026-12-13 14:11:55 crash-k20a3-now-gateway16: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 11%, load 1.55 2.85 2.27, swap 957 MiB
+=== 2026-12-13 14:11:55 crash-k20a3-now-gateway16-lookups: testbed/measure.py lookups
+=== 2026-12-13 14:11:57 crash-k20a3-now-gateway16-lookups: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 83%, load 1.55 2.85 2.27, swap 957 MiB
+=== 2026-12-13 14:11:57 crash-k20a3-now-gateway64-discard: testbed/measure.py lookups --discard
+=== 2026-12-13 14:11:58 crash-k20a3-now-gateway64-discard: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 83%, load 1.55 2.85 2.27, swap 957 MiB
+=== 2026-12-13 14:11:59 crash-k20a3-now-gateway64: testbed/measure.py gateway experiments/2026-12-13-publication-retry/pilot/crash-k20a3-now-publish.json --node node-10 --parallel 64 --counters
+=== 2026-12-13 14:11:59 crash-k20a3-now-gateway64: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 11%, load 1.55 2.85 2.27, swap 957 MiB
+=== 2026-12-13 14:11:59 crash-k20a3-now-gateway64-lookups: testbed/measure.py lookups
+=== 2026-12-13 14:12:01 crash-k20a3-now-gateway64-lookups: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 82%, load 1.59 2.83 2.27, swap 957 MiB
+=== 2026-12-13 14:12:01 crash-k20a3-now-cgroups-end: python3 -I experiments/2026-12-04-lookup-bounds/node_checks.py cgroups
+=== 2026-12-13 14:12:02 crash-k20a3-now-cgroups-end: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 10%, load 1.59 2.83 2.27, swap 957 MiB
+=== 2026-12-13 14:12:02 crash-k20a3-now-logs: python3 -I experiments/2026-12-04-lookup-bounds/node_checks.py logs
+=== 2026-12-13 14:12:05 crash-k20a3-now-logs: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 11%, load 1.70 2.84 2.27, swap 957 MiB
+=== 2026-12-13 14:12:05 crash-k20a3-now-down: testbed/testbed.py down
+=== 2026-12-13 14:12:12 crash-k20a3-now-down: exit 0, host drops 0, host CPU 33%, load 2.21 2.92 2.31, swap 957 MiB
+=== 2026-12-13 14:12:12 done

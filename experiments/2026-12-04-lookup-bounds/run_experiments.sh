@@ -30,6 +30,8 @@
 # not write over another run, such as the campaign's data in testbed/.
 # NODES, CRASHED (the nodes that crash), CONFIGS, ROUNDS, SETTLE and
 # KILL_WAIT can be set from the environment, for a short trial.
+# Set PUBLISH_COUNTERS=1 for the paired retry measurements (ADR 0012).
+# Leave it unset to reproduce K1 without sampling publication traffic.
 # Each step writes its output to $OUT/<step>.txt and, for a measurement,
 # its data to $OUT/<step>.json. The log gives each step's exit code, host
 # drops, UDP receive-buffer drops on nodes present before and after the
@@ -173,7 +175,7 @@ measure() {
 # The host must keep the neighbour table and the backlog of
 # testbed/README.md ("More than about 30 nodes on one machine").
 check_host() {
-    local want="4096 16384 32768 16384" have
+    local want="4096 16384 32768 ${EXPECTED_BACKLOG:-16384}" have
     have=$(sysctl -n net.ipv4.neigh.default.gc_thresh1 net.ipv4.neigh.default.gc_thresh2 \
         net.ipv4.neigh.default.gc_thresh3 net.core.netdev_max_backlog | tr '\n' ' ')
     [ "$have" = "$want " ] || stop_run "the host's gc_thresh1/2/3 and netdev_max_backlog are $have, not $want"
@@ -205,7 +207,9 @@ network() {
     fi
     step "$p-cgroups-start" python3 -I "$HERE/node_checks.py" cgroups
     step "$p-publish-discard" testbed/measure.py lookups --discard
-    measure "$p-publish" testbed/measure.py publish --rounds "$ROUNDS" --watchers 0 --verify-copies --persistent-control
+    local -a publish_options=()
+    if [[ ${PUBLISH_COUNTERS:-0} == 1 ]]; then publish_options+=(--counters); fi
+    measure "$p-publish" testbed/measure.py publish --rounds "$ROUNDS" --watchers 0 --verify-copies --persistent-control "${publish_options[@]}"
     measure "$p-publish-lookups" testbed/measure.py lookups
     for parallel in 16 64; do
         step "$p-gateway$parallel-discard" testbed/measure.py lookups --discard

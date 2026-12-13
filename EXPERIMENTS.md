@@ -31,7 +31,10 @@ is in `experiments/2026-11-26-adr0007/` and `experiments/2026-11-23-adr0006/`
 and `experiments/2026-11-11-owner-outage/`. K1 compares lookups in rounds
 with lookups without rounds (ADR 0008) on later code, in a simulation and
 on the testbed; its code, data and images are in
-`experiments/2026-12-04-lookup-bounds/`.
+`experiments/2026-12-04-lookup-bounds/`. P1 compares a publication
+before and after its second STORE to a replica that sent only a receipt
+(ADR 0012), with the driver of K1; its scripts and data are in
+`experiments/2026-12-13-publication-retry/`.
 
 ## Contents
 
@@ -53,8 +56,9 @@ on the testbed; its code, data and images are in
 16. [R1. Memory, disk and writes of a node](#16-r1-memory-disk-and-writes-of-a-node)
 17. [S1. Synchronization of a node that starts](#17-s1-synchronization-of-a-node-that-starts)
 18. [K1. Lookups within their bounds](#18-k1-lookups-within-their-bounds)
-19. [Summary](#19-summary)
-20. [How to reproduce](#20-how-to-reproduce)
+19. [P1. A second STORE after a receipt](#19-p1-a-second-store-after-a-receipt)
+20. [Summary](#20-summary)
+21. [How to reproduce](#21-how-to-reproduce)
 
 ## 1. Environment
 
@@ -1246,13 +1250,112 @@ publications no node kept more than 27 waiting at `k` = 20, nor more than
     a publication's report gives counts only.
   - Both images predate `1ccb034`, which sends the record once more to a
     replica that sent a receipt and no answer. The degraded publications
-    above are what it was made for; what it changes on the testbed is
-    not measured.
+    above are what it was made for; P1 measures what it changes.
   - The `cpu` condition limits containers on a desktop host, and stopped
     them in 0.1% of their CPU periods. A device of the target class was
     not measured.
 
-## 19. Summary
+## 19. P1. A second STORE after a receipt
+
+**Question.** Since `1ccb034` (ADR 0012) a publication sends the record
+once more, as a new request, to a replica that sent a receipt and no
+answer. In K1, with 27 of 127 nodes gone, 16 of 400 publications were
+`degraded`, 15 of them with the record in place: an empty replica's one
+answer, sent after its check of 2 s, was lost. Does the second STORE
+remove them, and what does it cost in time and traffic?
+
+**Setup.** `experiments/2026-12-13-publication-retry/` holds the scripts,
+the raw data and the tables.
+- **Two images**, built by `build.sh` from `6d4d965` (before) and its
+  child `1ccb034` (retry), with the lock file of K1. They differ only in
+  the retry. `run.sh` checks the revision label of each image and that
+  their node binaries differ.
+- **The driver of K1**, with its conditions: 127 nodes, `k` = 20 with
+  `alpha` = 3 and `k` = 25 with `alpha` = 5, in LAN, WAN Europe, WAN
+  Europe with 0.5% loss, the same with 27 nodes killed (`crash`), and the
+  same with every container limited to 0.5 CPU (`cpu`). The same 27
+  nodes were killed in every `crash` and `cpu` network.
+- **On each network** node-1 publishes 100 DIDs. After each publication
+  every other live node looks in its own storage, then reads the DID;
+  the replicas due that held none are looked at again 5 s later. Then
+  node-10 reads the 100 DIDs as a gateway. Unlike K1, every node's
+  counters are read around each publication (`--counters`), for its
+  traffic.
+- **The run** took 71 minutes on 2026-12-13. All 316 steps exited 0, the
+  host dropped no datagram, and no node logged an error or a panic. Only
+  node-10 dropped datagrams at its UDP receive buffer, in its reads as a
+  gateway, in both versions, as in K1.
+- **A first attempt**, with the host's backlog at 16384 as in K1,
+  stopped in its first publications under `crash`: the host dropped
+  4 746 datagrams. Its data is kept in `excluded-backlog/` and counted
+  nowhere. A pilot (`crash`, `k` = 20, 20 publications per version) and
+  the campaign then ran at 65536 (`testbed/README.md`).
+
+**Results.** `results.md`, made by `summarize.py`, checks every round
+and gives every network. Degraded publications of 100, before and then
+with the retry:
+
+| Network | `k` = 20 | `k` = 25 |
+|---|---|---|
+| LAN, WAN Europe, WAN Europe with loss | 0 and 0 | 0 and 0 |
+| `crash` | 1 and 0 | 3 and 0 |
+| `cpu` | 2 and 0 | 2 and 0 |
+
+Over all ten networks, before and then with the retry:
+
+| | Before | Retry |
+|---|---|---|
+| Degraded publications | 8 of 1000 | 0 of 1000 |
+| Replicas that confirmed | 22 472 of 22 481 | 22 482 of 22 482 |
+| Answers "already stored" | 52 | 69 |
+| Publication, median / p95 / p99 | 124 ms / 2.11 s / 5.06 s | 125 ms / 2.13 s / 4.68 s |
+| Slowest publication | 10.06 s | 10.04 s |
+| Mean traffic per publication, all nodes | 896.2 KiB | 896.1 KiB |
+| Reads right after, found | 115 200 of 115 200 | 115 200 of 115 200 |
+
+- **The 8 degraded publications** each missed the confirmation of one
+  replica, one of them two. In each, every replica due held the record
+  when looked at. Six ended 2.53 to 2.60 s after they started, at the
+  STORE timeout, and two at about 5.05 s, when their lookup had also
+  waited for a dead node.
+- **With the retry**, six publications ended 2.55 to 2.60 s after they
+  started, all complete, each with one or two answers "already stored":
+  what a second STORE gets from a replica that holds the record. Before,
+  none of the eight that ended between 2.5 and 2.7 s had one. The nodes
+  do not log a second STORE, so how many were sent is not in the data.
+- **Copies.** In every publication of both versions as many nodes held
+  the record as replicas were expected. In 12 publications before and 11
+  with the retry, all complete, 20 of the 23 among the first ten after
+  the kill, one or more replicas due held none, also 5 s later: the
+  publisher had counted fewer replicas, or its own copy in place of a
+  replica due (in 18 of the 23), as in K1.
+- **Significance.** Fisher's exact test, 8 of 1000 against 0 of 1000:
+  p ≈ 0.008 two-sided (0.004 one-sided); 8 of 400 against 0 of 400 in
+  `crash` and `cpu` gives the same.
+- **Every gateway read** found its DID in both versions.
+
+**Reading.**
+- **The second STORE removes the degraded publications K1 found.** With
+  nodes gone, 8 of 400 were degraded before and none with the retry. Each
+  of the 8 had its copies in place: the retry changes what the publisher
+  reports, not where the record is.
+- **It costs nothing measurable.** The mean traffic per publication is
+  within 2.5% in every network, in both directions, and the tail of the
+  publication times moves either way. A publication that waits for a
+  lost answer now ends complete at about 2.55 s, instead of degraded at
+  2.53 s. A replica that sent nothing is not asked again, and the
+  slowest publication is no slower.
+- **How far these numbers hold.**
+  - The counts are small: 8 against none. Before had half the degraded
+    publications of K1 under the same conditions (8 against 16 of 400).
+  - Reading the counters runs `docker exec` in every container around
+    each publication, which loads the host. The times compare the two
+    versions with each other, not with E1 or K1.
+  - The signature cache was off, as in every campaign.
+  - The `cpu` condition limits containers on a desktop host. A device of
+    the target class was not measured.
+
+## 20. Summary
 
 Validated on the code of ADR 0006, and again with the synchronization at
 start of ADR 0007:
@@ -1299,6 +1402,10 @@ start of ADR 0007:
   cut short (4 with rounds), and the slowest read took 0.53 s instead of
   2.53 s. No honest lookup came near the bound on requests: at most 49
   of 240, and 44 in a simulation of up to 10 000 nodes.
+- **A second STORE after a receipt** (P1, ADR 0012). With 27 of 127
+  nodes gone, no publication of 400 was `degraded`, against 8 without
+  it, each of which had its copies in place: p ≈ 0.008 over all 1000
+  of each version. Traffic and latency did not change.
 
 Measured costs and limits:
 - **A replica that restarts empty without a rotation** stayed empty until a
@@ -1328,9 +1435,8 @@ Measured costs and limits:
   of 400 were `degraded`, each missing one replica (once two). That
   replica held the record in 15 of them: its answer, sent once after an
   empty replica's check of 2 s, was lost. In the other, node-79 held no
-  copy when it was looked at. These runs predate `1ccb034`, which sends
-  the record once more to such a replica; what it changes is not
-  measured yet.
+  copy when it was looked at. Since `1ccb034` a publication sends the
+  record once more to such a replica: none of 400 was degraded (P1).
 - **A gateway reading 64 DIDs at once** (K1) overflows its UDP receive
   buffer, in both versions. Every read still found its DID, also where
   the gateway sent no resend; the slowest took 24 ms, and 415 ms with
@@ -1341,7 +1447,7 @@ Measured costs and limits:
   republication costs about 167 KiB per record in the network, once a day
   instead of every hour.
 
-## 20. How to reproduce
+## 21. How to reproduce
 
 Host limits, once per boot:
 
@@ -1349,6 +1455,9 @@ Host limits, once per boot:
 sudo sysctl -w net.ipv4.neigh.default.gc_thresh1=4096 net.ipv4.neigh.default.gc_thresh2=16384 net.ipv4.neigh.default.gc_thresh3=32768
 sudo sysctl -w net.core.netdev_max_backlog=16384
 ```
+
+P1 reads every node's counters around each publication and needs a
+backlog of 65536 (`testbed/README.md`).
 
 The images, from commit `b4b8ef0`, and for D1 from `9e9b72e`, which adds
 `--data-dir` to the testbed (the first run), or from `03336ab`, its fix:
@@ -1397,6 +1506,17 @@ makes the tables. The campaign refuses a folder that is not empty:
 
 ```bash
 OUT=<new folder> experiments/2026-12-04-lookup-bounds/run_experiments.sh
+python3 experiments/2026-12-04-lookup-bounds/summarize_testbed.py <new folder>
+```
+
+P1 builds its two images, runs a short pilot or the campaign (about 71
+minutes) with the driver of K1, and makes the tables. The data in the
+repository is compressed; both scripts read it as it is:
+
+```bash
+bash experiments/2026-12-13-publication-retry/build.sh
+OUT=<new folder> bash experiments/2026-12-13-publication-retry/run.sh full   # or: pilot
+python3 experiments/2026-12-13-publication-retry/summarize.py <new folder>   # --pilot for a pilot
 python3 experiments/2026-12-04-lookup-bounds/summarize_testbed.py <new folder>
 ```
 

@@ -78,6 +78,16 @@ again. A
 real deployment does not have this queue shared by every node. Runs before
 that date may contain such drops.
 
+Reading every node's counters around each publication (`measure.py
+publish --counters`) needs more. On 2026-12-13, with 127 nodes and 27 of
+them killed, the host dropped 4,746 datagrams at 16384 within 20
+publications. At 65536 it dropped none in the 350 steps that followed
+(`experiments/2026-12-13-publication-retry/`):
+
+```
+sudo sysctl -w net.core.netdev_max_backlog=65536
+```
+
 ## Quick start
 
 ```bash
