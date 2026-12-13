@@ -33,7 +33,7 @@ are implemented. Some deployment measurements remain open.
 | Review item | Decision | Evidence and remaining work |
 |---|---|---|
 | 1. Renewal with the clock set back | [0010](0010-preserve-replica-state-on-restart.md) | `bfb52d8` preserves the previous expiry. Item 7 covers time at boot. |
-| 2. Lower storage budget at restart | [0010](0010-preserve-replica-state-on-restart.md) | `a94122b` preserves positions. `9aef7e1` covers an expired disk-only record. |
+| 2. Lower storage budget at restart | [0010](0010-preserve-replica-state-on-restart.md) | `a94122b` preserves positions. `9aef7e1` covers an expired disk-only record. The digest of a live disk-only record refuses another record at its position. |
 | 3. Queued records | [0011](0011-read-replicated-records-at-send-time.md) | `9aef7e1` checks the current bytes when ready to send. |
 | 4. Persistent writes | [0009](0009-persistent-writes-by-key.md) | `c918582` isolates the key. Queue limits and GET latency still need measurements on the target board and flash. |
 | 5. STORE after a lost answer | [0012](0012-retry-an-unconfirmed-publication.md) | Local checks A and B passed. The paired testbed comparison C remains open. |

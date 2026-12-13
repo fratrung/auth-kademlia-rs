@@ -8,7 +8,10 @@ points 5 and 6, for a replica reopened with a smaller budget.
 A restart can change the apparent time and the memory available to a
 replica. Renewing identical bytes with an earlier clock reading shortened
 their lifetime. A replica that could no longer load position 6 forgot it
-and could overwrite its file with a smaller record at position 5.
+and could overwrite its file with a smaller record at position 5. Once it
+held position 6 by its position alone, as the marker of an expired record,
+it could still overwrite the file with a smaller, validly signed record at
+position 6, and served that record from then on.
 
 ## Decision
 
@@ -20,10 +23,16 @@ and could overwrite its file with a smaller record at position 5.
   and times. Preserve its renewal when rewriting the batch. Give up whole
   records in memory if needed to fit the positions. Refuse to open the store
   if even the positions and expiry markers do not fit.
-- A disk-only record is unavailable to GET but still protects its position.
-  Its identical bytes can restore it to RAM when space permits. A verified
-  higher position can replace it under the usual rules. Once expired, even
-  identical bytes require a durable write before confirmation.
+- A disk-only record is unavailable to GET but still protects its position
+  and its content. A lower position is stale. Another record at its
+  position, told apart by the digest already in memory without reading the
+  file, is a conflict once its signature verifies, as against a record in
+  memory; the write itself checks this again under the key's lease. The
+  startup pull does not fetch such a record, and a GET or a repair does not
+  return one from other nodes. Its identical bytes can restore it to RAM
+  when space permits. A verified higher position can replace it under the
+  usual rules. Once expired, even identical bytes require a durable write
+  before confirmation, and only the position is remembered.
 - Keep the original marker deadline, one TTL after record expiry. A restart
   grants no extra time. An expired marker no longer protects a position.
 
@@ -36,5 +45,7 @@ and during recovery.
 
 Implemented in `bfb52d8`, `a94122b` and `9aef7e1`. The [storage tests](../../src/storage.rs)
 cover a clock set back, unconfirmed rewrites, a reduced budget, restoration
-to RAM, preservation of renewals, and durable storage after expiry on both
-sides of pruning.
+to RAM, preservation of renewals, durable storage after expiry on both
+sides of pruning, and another record refused at the position of a disk-only
+record. The protocol and synchronization tests check that refusal through
+STORE, across a restart, and from a startup list.

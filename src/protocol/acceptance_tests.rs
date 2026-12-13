@@ -741,3 +741,62 @@ async fn a_position_held_on_disk_refuses_a_lower_one_without_asking() {
     );
     assert_eq!(std::fs::read(&file).unwrap(), written);
 }
+
+/// The smaller 5B fits in the new budget. The still-live 5A must survive
+/// the STORE in its original file, including across another restart.
+#[tokio::test]
+async fn a_disk_only_record_refuses_a_second_signature_or_document() {
+    let owner = TreeOwner::new(1);
+    let first = owner.large_record(5, b"4");
+    let other = owner.record(5, Some(b"4"));
+    let signed_again = owner.large_record(5, b"4");
+    assert_ne!(first, signed_again);
+    let next = owner.record(6, Some(&first));
+    let dir = TestDir::new();
+    let open = |limit| ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, limit).unwrap();
+    let budget = owner.key.len() + other.len().max(next.len());
+    let protocol = |storage| {
+        test_protocol_with_storage(
+            Arc::new(CountingDidHandler::new()),
+            false,
+            Arc::new(storage),
+        )
+    };
+    let initial = protocol(open(DEFAULT_MAX_STORAGE_BYTES)).await;
+    assert_eq!(
+        store(&initial, owner.key, &first).await,
+        Some(StoreStatus::Stored)
+    );
+    initial.shutdown_tasks().await;
+    drop(initial);
+    let path = dir.path().join(format!("{}.rec", hex::encode(owner.key)));
+    let file = std::fs::read(&path).unwrap();
+
+    let node = protocol(open(budget)).await;
+    assert_eq!(node.storage.record_or_marker(&owner.key), (None, Some(5)));
+    let mut invalid = other.clone();
+    invalid[20] ^= 1;
+    assert_eq!(
+        store(&node, owner.key, &invalid).await,
+        Some(StoreStatus::InvalidRecord)
+    );
+    for second in [&other, &signed_again] {
+        assert_eq!(
+            store(&node, owner.key, second).await,
+            Some(StoreStatus::Conflict)
+        );
+    }
+    assert_eq!(node.storage.record_writes(), 0);
+    assert_eq!(std::fs::read(&path).unwrap(), file);
+    node.shutdown_tasks().await;
+    drop(node);
+    assert_eq!(open(DEFAULT_MAX_STORAGE_BYTES).get(&owner.key), Some(first));
+
+    let node = protocol(open(budget)).await;
+    assert_eq!(
+        store(&node, owner.key, &next).await,
+        Some(StoreStatus::Stored)
+    );
+    assert_eq!(node.storage.get(&owner.key), Some(next));
+    node.shutdown_tasks().await;
+}

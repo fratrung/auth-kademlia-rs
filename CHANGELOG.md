@@ -377,6 +377,16 @@ application.
   next pruning pass it used to answer `AlreadyStored` and keep the new
   expiry only in memory. A power cut then left the replica without a live
   copy on restart.
+- A replica holding a live record on disk, beyond a lowered storage
+  budget, no longer takes another valid record at the same position over
+  it. It held that record by its position alone, as the marker of an
+  expired record: a smaller record at the same position, signed by its key,
+  went through the network check, was stored over the file and served from
+  then on. The SHA-256 of the record, already in memory, now tells the two
+  apart without reading the file: the replica answers `Conflict` and keeps
+  its record, as it does with the record in memory, the synchronization of
+  a node that starts does not fetch the other record, and a read or a
+  repair does not return it from other nodes.
 - `MlDsaKeyManager.store_private_key` writes the private key readable by its
   owner only (`0600`), through a new file renamed over the old one: it was
   created with the permissions of the umask, usually readable by every user

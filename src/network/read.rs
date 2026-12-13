@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::auth_handler::tree::tree_form;
 use crate::crawling::ValueSpiderCrawl;
 use crate::node::Node;
-use crate::utils::STATUS_LIST_KEY;
+use crate::utils::{digest_bytes, STATUS_LIST_KEY};
 
 use super::{dht_key, Server};
 
@@ -69,7 +69,8 @@ impl Server {
             return crawl
                 .find_first_valid(|value| async move {
                     let above_floor = floor.is_none_or(|floor| {
-                        tree_form(&dkey, &value).is_ok_and(|form| form.seq >= floor)
+                        tree_form(&dkey, &value)
+                            .is_ok_and(|form| floor.accepts(form.seq, || digest_bytes(&value)))
                     });
                     (above_floor && self.verify_value(key, &value).await).then_some(value)
                 })

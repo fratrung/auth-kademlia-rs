@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 509 tests on Linux
-cargo test --features counters       # 514: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 518: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 512 tests on Linux
+cargo test --features counters       # 517: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 521: also the testbed's lie switches and the skip of the synchronization
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 cargo test --lib retry_tests -- --nocapture  # STORE requests, receipts and copies after a fixed lookup
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
@@ -590,6 +590,17 @@ All RPCs are serialised with `bincode` and framed with a
     with `InvalidInput`. Do not leave a record out of memory with nothing in
     its place: its key was empty, and a lower position was stored over its
     file (`a_position_held_on_disk_refuses_a_lower_one_without_asking`).
+  - A live record held on disk also keeps the SHA-256 of its bytes in
+    memory (`Remembered`): another record at its position is `Conflict`
+    once its signature verifies, as against a record in memory, without
+    reading the file. STORE, the synchronization (which does not fetch
+    it), a repair and the publisher's own copy refuse it, the write
+    itself (`prepare`) checks it again under the key's lease, and a GET
+    or a repair does not return such a record from other nodes
+    (`a_disk_only_record_refuses_a_second_signature_or_document`,
+    `a_record_held_on_disk_refuses_another_record_at_its_position`). Do
+    not hold it by its position alone, as an expired marker: a smaller
+    valid record at its position was stored over its file and served.
   - Each file ends with the SHA-256 of its other bytes, and `load_each`
     skips a file that does not match: `decide_locally` and `repair` rely on
     records entering memory verified. Do not load a file without the hash.
@@ -601,7 +612,8 @@ All RPCs are serialised with `bincode` and framed with a
   finds nothing; that position or a higher one goes through the network
   check. Only a stored, verified record sets it; nothing extends it. A
   live record held on disk beyond the budget counts as the marker of its
-  position.
+  position, and its SHA-256 also refuses another record at that position
+  (Persistence, above).
 - **An empty replica checks the network before a STORE** (`rpc_store`,
   `network_check`), for every DID record (`store_needs_lookup`; the Status
   List is exempt): it asks the nodes closest to the key for the `seq` and
@@ -679,7 +691,7 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 376 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `src/**` (inline) | 386 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.

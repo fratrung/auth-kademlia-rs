@@ -774,16 +774,23 @@ any list the issuer signed, an older one included.
   budget: opening holds what the budget keeps, the names of the files and
   the file of renewals, and one record at a time, where it read every file
   first. When the budget was lowered below what the directory holds, a
-  live DID record beyond it stays in its file and is held as the marker of
-  its position: a lower position is stale, the record is not served, listed
-  nor sent, and its renewal is kept. While the record is live, the replica
+  live DID record beyond it stays in its file and is held by its position
+  and the SHA-256 of its bytes: a lower position is stale, the record is not
+  served, listed nor sent, and its renewal is kept. Another record at its
+  position is a conflict once its signature verifies, as it would be with
+  the record in memory: the SHA-256 tells the two apart without reading the
+  file, and the write itself checks it again. The synchronization does not
+  fetch such a record, and a read or a repair does not return one from
+  other nodes. While the record is live, the replica
   can take it back into memory when it receives the same bytes and has room
   for them, or when it restarts with a sufficient budget. A higher position
   replaces it. After expiry, accepting the same bytes requires a durable
   write with a fresh expiry, even if pruning has
   yet to replace the file with a marker. Previously, leaving a record out
   of memory left its key empty. A lower position that no neighbour
-  contradicted could overwrite its file. The store refuses to open if the
+  contradicted could overwrite its file. Held by its position alone, as the
+  marker of an expired record, a smaller valid record at its position was
+  stored over its file and served. The store refuses to open if the
   budget cannot hold even the positions.
 
 ## 12. Concurrency and resource bounds

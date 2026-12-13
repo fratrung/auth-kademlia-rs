@@ -226,7 +226,10 @@ impl ForgetfulStorage {
 
     /// Outer None is a timeout. It must not be interpreted as a missing
     /// key, a reason to run a lookup, or permission to serve the old bytes.
-    pub(crate) async fn current(&self, key: &[u8]) -> Option<(Option<Vec<u8>>, Option<u64>)> {
+    pub(crate) async fn current(
+        &self,
+        key: &[u8],
+    ) -> Option<(Option<Vec<u8>>, Option<Remembered>)> {
         if let Some(writer) = &self.writer {
             writer.wait(key, false).await.ok()?;
         }

@@ -337,7 +337,7 @@ impl KademliaProtocol {
         let key = wanted.key;
         let mut result = Taken::Kept;
         for claim in &wanted.claims {
-            if !self.would_take(&key, claim.seq) {
+            if !self.would_take(&key, claim) {
                 continue;
             }
             result = Taken::NotShown;
@@ -378,15 +378,15 @@ impl KademliaProtocol {
     /// Whether this node would take a record of `key` at `seq`, by what it
     /// holds: nothing, a lower position, or a remembered position not above
     /// it. The Status List only when it holds none: first writer wins.
-    fn would_take(&self, key: &[u8; ID_LEN], seq: u64) -> bool {
+    fn would_take(&self, key: &[u8; ID_LEN], claim: &Claim) -> bool {
         if *key == digest(STATUS_LIST_KEY) {
             return !self.storage.contains_live(key);
         }
         match self.storage.snapshot(key) {
             // Only verified records are stored, so one without this form
             // predates it: any valid record replaces it.
-            (Some(held), _) => tree_form(key, &held).map_or(true, |form| seq > form.seq),
-            (None, Some(remembered)) => seq >= remembered,
+            (Some(held), _) => tree_form(key, &held).map_or(true, |form| claim.seq > form.seq),
+            (None, Some(remembered)) => remembered.accepts(claim.seq, || claim.hash),
             (None, None) => true,
         }
     }
@@ -435,7 +435,16 @@ impl KademliaProtocol {
             let Some((held, marker)) = self.storage.current(key).await else {
                 return Taken::Busy;
             };
-            let expected = match decide_locally(key, Held::of(held.as_deref(), marker), &record) {
+            let expected = match decide_locally(
+                key,
+                Held::of(held.as_deref(), marker.map(|r| r.seq)),
+                &record,
+            ) {
+                Local::AskNetwork(ref form)
+                    if marker.is_some_and(|r| !r.accepts(form.seq, || record_hash(&record))) =>
+                {
+                    return Taken::Kept
+                }
                 Local::AskNetwork(_) => None,
                 Local::VerifyAndReplace => {
                     let Some(held) = held.as_deref() else {
@@ -1184,6 +1193,39 @@ mod tests {
         assert_eq!(synchronize(&empty, &neighbours).await, 2);
         assert_eq!(empty.storage.get(&one.key), Some(one_0));
         assert_eq!(empty.storage.get(&two.key), Some(two_0));
+    }
+
+    #[tokio::test]
+    async fn a_disk_only_record_survives_a_conflicting_startup_list() {
+        use crate::durable::test_dir::TestDir;
+        use crate::storage::{DEFAULT_MAX_STORAGE_BYTES, DEFAULT_TTL};
+
+        let owner = TreeOwner::new(1);
+        let first = owner.large_record(5, b"4");
+        let other = owner.record(5, Some(b"4"));
+        let dir = TestDir::new();
+        let open = |limit| ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, limit).unwrap();
+        open(DEFAULT_MAX_STORAGE_BYTES).set(owner.key.to_vec(), first);
+        let storage = open(owner.key.len() + other.len());
+        assert_eq!(storage.marker(&owner.key), Some(5));
+        let replica = node_with_storage([1; ID_LEN], &[], storage).await;
+        let (socket, peer) = raw_peer([2; ID_LEN]).await;
+        let fetches = Arc::new(AtomicUsize::new(0));
+        scripted_neighbour(
+            socket,
+            vec![entry(owner.key, 5, &other)],
+            HashMap::from([(owner.key, other.clone())]),
+            fetches.clone(),
+        );
+        assert_eq!(replica.pull_once(&[peer]).await, End::Complete);
+        assert_eq!(replica.storage.record_writes(), 0);
+        assert_eq!(fetches.load(Ordering::Relaxed), 0);
+        // Even a fetch already in flight must recheck the record at installation.
+        assert_eq!(replica.write_pulled(&owner.key, other).await, Taken::Kept);
+        assert_eq!(
+            replica.storage.record_or_marker(&owner.key),
+            (None, Some(5))
+        );
     }
 
     #[tokio::test]

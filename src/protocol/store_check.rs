@@ -26,7 +26,7 @@ use crate::protocol::client::parse_hash_hit;
 use crate::protocol::handlers::log_conflict;
 use crate::protocol::messages::StoreStatus;
 use crate::storage::{ReplaceStatus, StorageWriteStatus};
-use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
+use crate::utils::{digest, digest_bytes, ID_LEN, STATUS_LIST_KEY};
 
 use super::KademliaProtocol;
 
@@ -89,7 +89,11 @@ impl KademliaProtocol {
         // this one is decided, it is decided once more against the new one.
         for _ in 0..2 {
             let (stored, marker) = self.storage.current(&key).await?;
-            let status = match decide_locally(&key, Held::of(stored.as_deref(), marker), &value) {
+            let status = match decide_locally(
+                &key,
+                Held::of(stored.as_deref(), marker.map(|r| r.seq)),
+                &value,
+            ) {
                 Local::Invalid(error) => {
                     log::warn!(
                         "rpc_store: invalid record for {} from {}: {error}",
@@ -116,6 +120,28 @@ impl KademliaProtocol {
                         ReplaceStatus::WriteFailed => return None,
                         _ => continue,
                     }
+                }
+                // Another record at the position of a live record held on
+                // disk beyond the budget: its SHA-256, kept in memory, tells
+                // them apart without reading the file. The stored record
+                // stays, as it would in memory.
+                Local::AskNetwork(ref form)
+                    if marker.is_some_and(|r| !r.accepts(form.seq, || digest_bytes(&value))) =>
+                {
+                    if !self.verify_for_key(&key, &value).await {
+                        return Some(StoreStatus::InvalidRecord);
+                    }
+                    log::warn!(
+                        "{}: another record at position {}, held on disk: the same document signed again, or two documents signed by its key (stored {}, sent {})",
+                        hex::encode(key),
+                        form.seq,
+                        marker
+                            .and_then(|r| r.digest)
+                            .map(hex::encode)
+                            .unwrap_or_default(),
+                        hex::encode(digest_bytes(&value))
+                    );
+                    StoreStatus::Conflict
                 }
                 Local::AskNetwork(form) => {
                     // A check never runs twice for one STORE.

@@ -14,7 +14,7 @@ use crate::crawling::{LookupNodes, NodeSpiderCrawl, RPCFindResponse, SpiderProto
 use crate::node::{select_responsible_nodes, Node};
 use crate::protocol::StoreStatus;
 use crate::storage::{ReplaceStatus, StorageWriteStatus};
-use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
+use crate::utils::{digest, digest_bytes, ID_LEN, STATUS_LIST_KEY};
 
 use super::{dht_key, Server};
 
@@ -271,8 +271,17 @@ impl Server {
         }
         for _ in 0..2 {
             let (stored, marker) = self.storage.current(dkey).await?;
-            let status = match decide_locally(dkey, Held::of(stored.as_deref(), marker), value) {
+            let status = match decide_locally(
+                dkey,
+                Held::of(stored.as_deref(), marker.map(|r| r.seq)),
+                value,
+            ) {
                 Local::Invalid(_) => StoreStatus::InvalidRecord,
+                Local::AskNetwork(ref form)
+                    if marker.is_some_and(|r| !r.accepts(form.seq, || digest_bytes(value))) =>
+                {
+                    StoreStatus::Conflict
+                }
                 Local::AskNetwork(_) => {
                     match self
                         .storage

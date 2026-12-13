@@ -220,6 +220,15 @@ impl TreeOwner {
         )
     }
 
+    /// A valid record larger than the ordinary one at the same position.
+    /// A reduced budget can fit the second record but leave this one on disk.
+    pub(crate) fn large_record(&self, seq: usize, prev: &[u8]) -> Vec<u8> {
+        let mut doc = self.doc(seq, Some(prev));
+        doc["service"][0]["serviceEndpoint"] =
+            json!(format!("https://example.test/{}", "a".repeat(256)));
+        sign(&doc, &self.keys[seq])
+    }
+
     /// The record of position `seq`, signed by its key.
     pub(crate) fn record(&self, seq: usize, prev: Option<&[u8]>) -> Vec<u8> {
         sign(&self.doc(seq, prev), &self.keys[seq])

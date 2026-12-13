@@ -13,7 +13,8 @@ use crate::auth_handler::tree::{tree_form, Hash};
 use crate::crawling::{SpiderProtocol, ValueSearch, ValueSpiderCrawl};
 use crate::node::Node;
 use crate::protocol::KademliaProtocol;
-use crate::storage::{ReplaceStatus, StorageWriteStatus};
+use crate::storage::{Remembered, ReplaceStatus, StorageWriteStatus};
+use crate::utils::digest_bytes;
 
 use super::Server;
 
@@ -79,7 +80,7 @@ impl Server {
         let highest = match held {
             Some(held) if expected.matches(&key, &held) => return Some(held),
             Some(held) => tree_form(&key, &held).ok().map(|form| form.seq),
-            None => marker,
+            None => marker.map(|r| r.seq),
         };
         if highest.is_some_and(|highest| highest > seq) {
             log::warn!(
@@ -88,13 +89,19 @@ impl Server {
             );
             return None;
         }
-        let found = self.look_for(did, key, expected).await?;
+        let found = self.look_for(did, key, expected, marker).await?;
         self.install(did, key, expected, found).await
     }
 
     /// The first record of the lookup that is the expected one and verifies,
     /// unless a verified higher record came before it.
-    async fn look_for(&self, did: &str, key: Hash, expected: Expected) -> Option<Vec<u8>> {
+    async fn look_for(
+        &self,
+        did: &str,
+        key: Hash,
+        expected: Expected,
+        marker: Option<Remembered>,
+    ) -> Option<Vec<u8>> {
         let proto = self.protocol.as_ref()?;
         let target = Node::from_id(key);
         let nearest = proto.router.read().await.find_neighbors(&target, None);
@@ -112,7 +119,9 @@ impl Server {
             async move {
                 let form = tree_form(&key, &value).ok()?;
                 let candidate = form.seq == expected.seq && form.key_hash == expected.key_hash;
-                if !candidate && form.seq <= expected.seq {
+                if (!candidate && form.seq <= expected.seq)
+                    || marker.is_some_and(|r| !r.accepts(form.seq, || digest_bytes(&value)))
+                {
                     return None;
                 }
                 if !self.verify_value(did, &value).await {
@@ -154,7 +163,16 @@ impl Server {
             if let Some(held) = held.as_ref().filter(|held| expected.matches(&key, held)) {
                 return Some(held.clone());
             }
-            match decide_locally(&key, Held::of(held.as_deref(), marker), &found) {
+            match decide_locally(
+                &key,
+                Held::of(held.as_deref(), marker.map(|r| r.seq)),
+                &found,
+            ) {
+                Local::AskNetwork(ref form)
+                    if marker.is_some_and(|r| !r.accepts(form.seq, || digest_bytes(&found))) =>
+                {
+                    return None
+                }
                 Local::AskNetwork(_) => {
                     match self.storage.insert_async(key.to_vec(), found.clone()).await {
                         StorageWriteStatus::Stored | StorageWriteStatus::AlreadyStored => {
