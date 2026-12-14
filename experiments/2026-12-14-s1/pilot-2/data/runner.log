@@ -1,0 +1,30 @@
+=== 2026-12-14 13:31:47 start (pilot: sync) on sha256:dba3bef001c453385c5f3796a5dc040f618265c6d544297aa4141cc99b14147e, swap 1016 MiB
+=== sha256:dba3bef001c453385c5f3796a5dc040f618265c6d544297aa4141cc99b14147e sha256:dba3bef001c453385c5f3796a5dc040f618265c6d544297aa4141cc99b14147e bf87ed7cae4195f7c2e1bf0d73aa7b9558dd48ee
+=== testbed/ at bf87ed7cae4195f7c2e1bf0d73aa7b9558dd48ee
+Mem:           15398        2307        2781           3       10498       13090
+Swap:          39098        1016       38082
+=== 2026-12-14 13:31:47 sync-wan-eu-up: testbed/testbed.py up --nodes 127 --k 20 --alpha 3 --profile wan-eu --loss 0 --image sha256:dba3bef001c453385c5f3796a5dc040f618265c6d544297aa4141cc99b14147e --no-build
+=== 2026-12-14 13:32:10 sync-wan-eu-up: exit 0, host drops 0, host CPU 24%, load 8.00 2.64 1.09, swap 1015 MiB
+=== 2026-12-14 13:32:10 sync-wan-eu-liars0: testbed/measure.py sync --rounds 2 --liars 0 --counters
+=== 2026-12-14 13:32:21 sync-wan-eu-liars0: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 61%, load 17.06 4.75 1.80, swap 1015 MiB
+=== 2026-12-14 13:32:22 sync-wan-eu-liars1: testbed/measure.py sync --rounds 2 --liars 1 --counters
+=== 2026-12-14 13:33:41 sync-wan-eu-liars1: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 12%, load 10.12 5.97 2.50, swap 1015 MiB
+=== 2026-12-14 13:33:42 sync-wan-eu-liars5: testbed/measure.py sync --rounds 2 --liars 5 --counters
+=== 2026-12-14 13:35:03 sync-wan-eu-liars5: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 11%, load 6.90 6.35 2.97, swap 1015 MiB
+=== 2026-12-14 13:35:03 sync-wan-eu-liars10: testbed/measure.py sync --rounds 2 --liars 10 --counters
+=== 2026-12-14 13:36:30 sync-wan-eu-liars10: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 11%, load 9.08 6.65 3.34, swap 1015 MiB
+=== 2026-12-14 13:36:30 sync-wan-eu-liars19: testbed/measure.py sync --rounds 2 --liars 19 --counters
+=== 2026-12-14 13:37:55 sync-wan-eu-liars19: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 11%, load 10.40 6.74 3.61, swap 1015 MiB
+=== 2026-12-14 13:37:58 sync-wan-eu-logs: no error or panic
+=== 2026-12-14 13:37:59 sync-wan-eu-down: testbed/testbed.py down
+=== 2026-12-14 13:38:07 sync-wan-eu-down: exit 0, host drops 0, host CPU 34%, load 13.92 7.58 3.92, swap 1015 MiB
+=== 2026-12-14 13:38:07 sync-k3-wan-eu-up: testbed/testbed.py up --nodes 10 --k 3 --alpha 3 --profile wan-eu --loss 0 --image sha256:dba3bef001c453385c5f3796a5dc040f618265c6d544297aa4141cc99b14147e --no-build
+=== 2026-12-14 13:38:09 sync-k3-wan-eu-up: exit 0, host drops 0, host CPU 17%, load 12.97 7.49 3.91, swap 1014 MiB
+=== 2026-12-14 13:38:09 sync-k3-wan-eu-liars0: testbed/measure.py sync --rounds 2 --liars 0 --counters
+=== 2026-12-14 13:38:14 sync-k3-wan-eu-liars0: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0), host CPU 13%, load 11.93 7.37 3.89, swap 1014 MiB
+=== 2026-12-14 13:38:14 sync-k3-wan-eu-liars2: testbed/measure.py sync --rounds 2 --liars 2 --counters
+=== 2026-12-14 13:39:24 sync-k3-wan-eu-liars2: exit 0, host drops 0, UDP RcvbufErrors +0 (max - +0) under attack, host CPU 4%, load 4.01 5.92 3.64, swap 1014 MiB
+=== 2026-12-14 13:39:25 sync-k3-wan-eu-logs: no error or panic
+=== 2026-12-14 13:39:25 sync-k3-wan-eu-down: testbed/testbed.py down
+=== 2026-12-14 13:39:26 sync-k3-wan-eu-down: exit 0, host drops 0, host CPU 16%, load 4.01 5.92 3.64, swap 1014 MiB
+=== 2026-12-14 13:39:26 done

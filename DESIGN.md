@@ -686,10 +686,16 @@ any list the issuer signed, an older one included.
   contact answers: a node with no seeds, or whose seeds did not answer
   while another node reached it), asks its
   neighbours for the records it should hold. The join's lookups in the
-  buckets further away than its closest neighbour fill its table: after a
-  lookup of its own id alone, a node with `k = 3` knew 4 or 5 of the 9
-  other nodes of the testbed and missed the one honest replica of a record
-  in 2 of 20 restarts (`EXPERIMENTS.md`, S1). Of the
+  buckets further away than its closest neighbour help fill its table.
+  With the lookup of its own id alone, a node with `k = 3` knew 4 or 5
+  of the 9 other testbed nodes and missed the one honest replica in 2
+  of 20 restarts. With the extra lookups it selected 6 to 9 neighbours
+  across both 10-node series on 2026-12-14. With two liars it missed
+  an available honest replica in 1 of 20 restarts. Both passes selected
+  the same six neighbours in that round. The trace records the selection,
+  leaving open which other contacts the node knew
+  ([S1, sections 17 and 21](EXPERIMENTS.md#21-s1-through-both-passes-on-bf87ed7)).
+  Of the
   nodes it knows, those that answered and its contacts that are not
   failing, it asks `max(alpha, ceil(k/2), 10)` among the `max(k, that
   number)` closest: the closest first, then each time the one farthest, by

@@ -1,0 +1,17 @@
+{
+  "phase": "pilot",
+  "directory": "experiments/2026-12-14-s1/pilot-2",
+  "event": "completed",
+  "revision": "bf87ed7cae4195f7c2e1bf0d73aa7b9558dd48ee",
+  "runner_exit": 0,
+  "rounds": 14,
+  "current": {
+    "sync-wan-eu-liars0": 2,
+    "sync-wan-eu-liars1": 2,
+    "sync-wan-eu-liars5": 2,
+    "sync-wan-eu-liars10": 2,
+    "sync-wan-eu-liars19": 1,
+    "sync-k3-wan-eu-liars0": 2,
+    "sync-k3-wan-eu-liars2": 2
+  }
+}

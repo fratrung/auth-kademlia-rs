@@ -37,7 +37,8 @@ on the testbed; its code, data and images are in
 before and after its second STORE to a replica that sent only a receipt
 (ADR 0012), with the driver of K1; its scripts and data are in
 `experiments/2026-12-13-publication-retry/`. The whole campaign of
-2026-12-13 is in `experiments/2026-12-13-full-campaign/`.
+2026-12-13 is in `experiments/2026-12-13-full-campaign/`, S1 through both
+passes of the pull (2026-12-14) in `experiments/2026-12-14-s1/`.
 
 ## Contents
 
@@ -61,8 +62,9 @@ before and after its second STORE to a replica that sent only a receipt
 18. [K1. Lookups within their bounds](#18-k1-lookups-within-their-bounds)
 19. [P1. A second STORE after a receipt](#19-p1-a-second-store-after-a-receipt)
 20. [The campaign again on `7053285`](#20-the-campaign-again-on-7053285)
-21. [Summary](#21-summary)
-22. [How to reproduce](#22-how-to-reproduce)
+21. [S1 through both passes on `bf87ed7`](#21-s1-through-both-passes-on-bf87ed7)
+22. [Summary](#22-summary)
+23. [How to reproduce](#23-how-to-reproduce)
 
 ## 1. Environment
 
@@ -1058,7 +1060,9 @@ and 787 KiB.
   of those buckets. On 2026-12-13, 3 of 20 restarts stayed empty: in 2
   the liars were the other two replicas, in 1 an honest replica was one
   of them and the restarted node did not get the record from it (section
-  20). Open.
+  20). On 2026-12-14, observed through both passes, 9 of 20: in 8 the
+  liars were the other two replicas, in 1 an honest replica was one of
+  them and neither pass asked it (section 21). Open.
 
 ## 18. K1. Lookups within their bounds
 
@@ -1457,8 +1461,8 @@ the network snapshot counted 132 `ListKeys` datagrams while the later
 reading of node-10 alone counted 145. The file does not establish whether
 node-10 selected node-6, the other responsible node outside the two liars,
 or whether its retry finished under the same conditions. The 17/20 and
-7/20 above describe the observations in that run. Measuring recovery
-through both passes requires a new run with the updated S1 driver.
+7/20 above describe the observations in that run. Section 21 measures
+recovery through both passes, with the updated S1 driver.
 
 The attacks on a replica restarted empty, in the two runs: in every
 race and burst step, at 10 and 127 nodes, the restarted replica was
@@ -1509,10 +1513,112 @@ ids read on the wire 23 claims not shown (53 on ADR 0006); every check
   the signature cache was off, and the comparison with ADR 0006 is with
   older code and another day.
 
-## 21. Summary
+## 21. S1 through both passes on `bf87ed7`
+
+**Question.** A pull that ends partial, as it does with any liar among the
+neighbours asked, runs a second pass 30 to 35 s later with fresh lists.
+On 2026-12-13 the driver stopped polling at the first refill or after
+35 s (section 20). Its counts may have missed what the second pass
+supplied, and its counters included the second pass in some rounds
+only. Does the second pass fill a replica that the first left empty, and
+what does a whole pull cost?
+
+**Setup.** [Data and reproduction notes](experiments/2026-12-14-s1/README.md).
+The conditions of section 17 were
+127 nodes, `k` = 20, WAN Europe, with 0, 1, 5, 10 and 19 liars, then
+10 nodes, `k` = 3, WAN Europe, with 0 and 2, 20 rounds each.
+- **The driver of `1c93f35`.** It polls the restarted replica every
+  100 ms until its pull has ended, up to 100 s, and keeps the time it
+  first held the current position. It records each pass with the
+  neighbours it asked and how it ended, then which neighbour and which
+  pass installed the record held at the end. The counters cover the
+  whole pull.
+- **The image.** `testbed/run_s1.py` built it from a clean clone of
+  `bf87ed7`, the code of `1c93f35` with documentation only.
+  `tools/s1_events.py` ran a pilot of 2 rounds per condition
+  (`pilot-2/`) from 13:31 to 13:39, then the full series (`full/`)
+  from 13:39 to 14:48 on 2026-12-14. Only the full series counts.
+- **The host.** The receive backlog was 65536. Every step exited 0, the
+  host dropped no datagram, no node dropped one at its socket, and no
+  node logged an error or a panic.
+
+**Results.** No restarted replica held a lower position or a record of
+another key. Every record held at the end came from a pull, from a
+neighbour that does not lie. The values of 2026-12-13 are in brackets.
+"Pull over" is the time from when the replica answers again to the
+first sample in which its pull had ended.
+
+| Network | Liars | Holds the current position | Time to hold it, median (p95, max) | Pull over, median (max) | Sent per restart | `ListKeys` sent |
+|---|---|---|---|---|---|---|
+| 127 nodes, `k` = 20 | 0 | 20/20 (20/20) | 64 ms (70, 73) | 64 ms (73), one pass | 109 KiB, 186 datagrams (111 KiB, 188) | 10 (10) |
+| 127 nodes, `k` = 20 | 1 | 20/20 (20/20) | 957 ms (978, 1002) | 34.0 s (36.2) | 346 KiB, 520 (244 KiB, 376) | 146 (73) |
+| 127 nodes, `k` = 20 | 5 | 20/20 (20/20) | 979 ms (1148, 1158) | 34.8 s (36.4) | 707 KiB, 973 (430 KiB, 594) | 335 (136) |
+| 127 nodes, `k` = 20 | 10 | 20/20 (20/20) | 1131 ms (1167, 1170) | 35.7 s (37.0) | 1209 KiB, 1626 (720 KiB, 962) | 650 (325) |
+| 127 nodes, `k` = 20 | 19 | 7/20 (7/20) | 1140 ms (1151, 1151), of 7 | 34.7 s (37.1) | 2111 KiB, 2806 (1818 KiB, 2476) | 1154 (1154) |
+| 10 nodes, `k` = 3 | 0 | 20/20 (20/20) | 64 ms (71, 76) | 64 ms (76), one pass | 29.5 KiB, 71 (26.6 KiB, 71) | 8 (7) |
+| 10 nodes, `k` = 3 | 2 | 11/20 (17/20) | 968 ms (993, 993), of 11 | 34.2 s (36.8) | 475 KiB, 662 (271 KiB, 376) | 267 (134) |
+
+**Reading.**
+- **The second pass took no record.** In 99 of the 100 rounds with
+  liars the first pass ended partial and a second one ran. It ended
+  partial too and took nothing. In the remaining round, with 1 liar, the
+  liar was not among the 10 neighbours asked, and the pull completed in
+  one pass. Every refilled replica got the current position from the
+  first pass, within 1.2 s. None got it after the 35 s at which the
+  driver of 2026-12-13 stopped, so in this run that window would have
+  given the same counts. The median refill times are within 10 ms of those
+  of 2026-12-13.
+- **Both passes selected the same neighbours in this run.** In every round with two
+  passes it asked the same nodes as the first: 10 at 127 nodes, 6 to 8
+  at 10 nodes. The honest ones had already shown what they held, and the
+  liars lied again. A second pass can supply a record when a neighbour
+  was slow or missing in the first. This run did not exercise that.
+- **A whole pull with liars costs 1.4 to 1.8 times what was counted on
+  2026-12-13** with 1 to 10 liars at 127 nodes and with 2 at 10 nodes,
+  since the second pass asks for every list again. With 19 liars the run
+  of 2026-12-13 counted 1154 `ListKeys` in 11 of the 13 restarts that
+  stayed empty, 1136 and 1276 in the other two, and 577 in each of the
+  7 refilled ones. The old driver did not record where each pass ended.
+  Now every round counts it (1154 or 1280 `ListKeys`), about 2.1 MiB.
+  Without liars a restart sends what it did on 2026-12-13. Against the
+  47 KiB of 2026-11-26 (section 17), the lists and the fetches cost
+  about as much, 16 KiB against 20. The lookups of the join send 68
+  `FindNode` against 23: since `42aa05c` a join also looks up a random
+  id in each bucket further away than its closest neighbour.
+- **With 19 liars, 7 of 20 again.** In 2 of the 13 restarts that stayed
+  empty, every other replica lied. In the other 11 an honest replica held
+  the record (the owner in 3 of them), but none of the 10 neighbours
+  asked was one, in either pass: at most one of those 10 did not lie.
+  A later republication could restore the record. S1 stopped before it.
+- **With `k` = 3 and 2 liars, 11 of 20 against 17.**
+  - In 8 restarts both other responsible replicas lied. On 2026-12-13
+    the corresponding count was 2. That driver did not sample all holders
+    before the restart. We reconstructed the responsible set from each
+    DID and the node ids, assuming all three copies were current after
+    each complete rotation.
+  - With another honest holder the replica refilled 11 times in 12,
+    against 17 in 18 under that assumption. The difference in the overall
+    counts is consistent with the mix of replica sets in the two runs.
+  - [Exact enumeration](experiments/2026-12-14-s1/coverage.py) gives a
+    mean probability of 28.125% that both other replicas lie, or 5.625
+    rounds in 20. The driver rotates the restarted replica, so the
+    probabilities vary by round. The chance of 8 or more in 20 is
+    16.00%, that of 2 or fewer 4.21%.
+  - In the remaining round node-10 asked 6 of the 9 other nodes, the
+    same in both passes, and node-7, the honest replica, was not among
+    them (round 8). The node selected 6 to 8 neighbours with two liars
+    and 6 to 9 without. The trace does not show the entire routing table.
+    Open (section 17).
+- **How far these numbers hold.** One run of 20 rounds per condition, on
+  one desktop host, with the signature cache off. The calculation assumes
+  independent uniform DID keys, the ten fixed node ids and three current
+  responsible replicas before each restart.
+
+## 22. Summary
 
 Validated on the code of ADR 0006, again with the synchronization at
-start of ADR 0007, and once more on `7053285` (section 20):
+start of ADR 0007, once more on `7053285` (section 20), and S1 again on
+`bf87ed7` (section 21):
 - **Publication and availability.** 100 first publications in a network of
   127 nodes (`k` = 20), in LAN, WAN Europe, WAN Trans-Atlantic and WAN Europe
   with 0.5% loss: 99 `complete` and one `degraded` under loss (a replica of
@@ -1527,10 +1633,15 @@ start of ADR 0007, and once more on `7053285` (section 20):
   and a rotation takes half as long on WAN (46 ms in Europe, 219 ms across
   the Atlantic).
 - **Synchronization at start** (S1). A replica restarted empty holds its
-  records again in about 65 ms in WAN Europe, for about 47 KiB in all at 127
-  nodes. Neighbours that lie in `ListKeys` made no replica write a wrong
-  record in 140 rounds; a liar delays it by about 0.9 s and costs about 160
-  KiB.
+  records again in about 65 ms in WAN Europe. At 127 nodes this cost about
+  47 KiB in all on 2026-11-26 and about 110 KiB since the join's lookups of
+  `42aa05c`. Neighbours that lie in `ListKeys` made no replica write a
+  wrong record in 140 rounds, then in 140 more observed through both
+  passes (section 21). A liar delays the refill by about 0.9 s. The second
+  pass, 30 to 35 s after a partial first one, asked the same neighbours
+  and took no record. With 1 to 10 liars the whole pull sends 1.4 to 1.8
+  times what was counted on 2026-12-13, when the driver stopped at the
+  first refill.
 - **Forged records.** None stored in 160 rounds of race, burst and
   persistent attacks at 10 and 127 nodes, nor in 40 rounds of a forged
   position 1 right after position 0: every forged STORE that got an answer
@@ -1578,7 +1689,10 @@ Measured costs and limits:
   missed an honest replica. Since `42aa05c` a join looks up a random id
   in each bucket further away than its closest neighbour, as Kademlia's;
   on 2026-12-13 1 of 20 restarts was still empty at observation with an
-  honest responsible node. The cause remains open (section 20).
+  honest responsible node, and on 2026-12-14, through both passes, 1 of
+  20 again. With two liars it asked 6 to 8 of the 9 others, the same in
+  both passes, and in that round not the honest replica. The cause
+  remains open (sections 20 and 21).
 - **Liars around an empty replica** make its check fetch up to `k − 1`
   records at once, about 108 datagrams with 18 liars, which can overflow
   its socket: in one of two runs three of 20 restarted replicas dropped
@@ -1609,7 +1723,7 @@ Measured costs and limits:
   republication costs about 167 KiB per record in the network, once a day
   instead of every hour.
 
-## 22. How to reproduce
+## 23. How to reproduce
 
 Host limits, once per boot:
 
@@ -1619,8 +1733,13 @@ sudo sysctl -w net.core.netdev_max_backlog=16384
 ```
 
 P1 reads every node's counters around each publication and needs a
-backlog of 65536 (`testbed/README.md`), and so does the campaign of
-2026-12-13.
+backlog of 65536 (`testbed/README.md`). So do the campaign of 2026-12-13
+and S1 on `bf87ed7`, whose runners require that exact value, the pilot
+included:
+
+```bash
+sudo sysctl -w net.core.netdev_max_backlog=65536
+```
 
 The images, from commit `b4b8ef0`, and for D1 from `9e9b72e`, which adds
 `--data-dir` to the testbed (the first run), or from `03336ab`, its fix:
@@ -1691,6 +1810,17 @@ a half hours; its README says how the run stopped once and went on:
 bash experiments/2026-12-13-full-campaign/build.sh
 OUT=<new folder> experiments/2026-12-13-full-campaign/run_experiments.sh pilot
 OUT=<new folder> experiments/2026-12-13-full-campaign/run_experiments.sh   # or some of: compare attacks check sync outage data
+```
+
+S1 through both passes (section 21) builds the commit checked out and runs
+only the `sync` step, first as a pilot. On `bf87ed7` use the
+[original runner](experiments/2026-12-14-s1/README.md). From `0e47b1f`
+the wrapper below also writes one JSON event per run. Use a new directory
+for each attempt and review the pilot before the full series.
+
+```bash
+python3 tools/s1_events.py <new folder>          # pilot, 2 rounds per condition
+python3 tools/s1_events.py <new folder> --full   # 20 rounds per condition
 ```
 
 One step by hand, for example E1 on WAN Europe:
