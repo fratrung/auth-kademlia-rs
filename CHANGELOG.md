@@ -77,6 +77,10 @@ application.
 
 ### Added
 
+- [S1 completion events](docs/maintenance/testing.md#s1-events) for shell
+  agents. Each pilot or full run saves its logs locally and reports a single
+  JSON result with a matching exit code.
+
 - Owner custody: the `custody` module, with the `Custody` trait and
   `FileCustody`, and the Python class `Custody`. A custody keeps a DID's
   seeds and codes, its calendar of rotations and its records in a

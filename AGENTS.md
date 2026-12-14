@@ -50,8 +50,10 @@ cargo check --features python --lib     # optional PyO3 binding
   for Docker. Never run `cache_bench` and `topology_analysis` together.
 - Keep `python` disabled in Rust-only deployments. Release the GIL for
   crypto, key-file I/O and async work. Return binary data as Python `bytes`.
-- For S1 use [the dedicated runner](testbed/README.md#startup-synchronization-s1).
-  It builds committed sources and defaults to the pilot.
+- For S1 run `python3 tools/s1_events.py NEW_DIR` as a blocking or background
+  shell task. Wait for exit and read `NEW_DIR/event.json` once. After a
+  successful pilot and log review, use `--full` in a fresh directory.
+  See [S1 events](docs/maintenance/testing.md#s1-events).
 
 ## Cross-module invariants
 

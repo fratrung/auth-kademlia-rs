@@ -165,6 +165,42 @@ each campaign with the script that ran it; rerun and update them when a
 change affects them. `testbed/README.md` keeps the measurements that led to
 fixes.
 
+#### S1 events
+
+Any shell agent can wrap the [dedicated S1 runner](../../testbed/README.md#startup-synchronization-s1).
+For both phases check the campaign host settings before building. The
+runner requires `gc_thresh1/2/3` of 4096, 16384 and 32768 and
+`net.core.netdev_max_backlog=65536` even for the pilot.
+From the repository root, choose a new output directory for each attempt.
+
+```sh
+python3 tools/s1_events.py /tmp/s1-pilot
+# After reviewing the pilot, on the same revision
+python3 tools/s1_events.py /tmp/s1-full --full
+```
+
+Wait for process exit using the shell or the agent's background task
+completion notification. Allow enough time for the whole phase. There is
+no need to stream logs to the agent. The wrapper writes one JSON object
+to stdout and atomically saves it as `event.json` in the output directory.
+Another agent can read that file directly. The `directory` field uses a
+repository-relative path for runs inside the checkout and an absolute
+path elsewhere. Run `python3 tools/test_s1_events.py` to test the wrapper
+without Docker.
+
+| Exit | Event | Action |
+|---|---|---|
+| 0 | `completed` | Review the seven counts in `current` and the two network log reports in `data/`. |
+| 1 | `stopped` | Read `reason`, `console.log` and, if present, `data/runner.log`. Check for a testbed left running before retrying. |
+| 2 | `review_required` | The runner returned success but the logs, configuration or rounds failed validation. Investigate before continuing. |
+
+With simulated faults a finished pull can leave a replica empty. An empty
+baseline, unexpected record, failed write or incomplete counter snapshot
+requires review. The wrapper never starts the next phase. If no event
+exists, check whether the original process is still running. Setup errors
+such as reusing a directory and abrupt process termination can prevent
+event creation. Never reuse an earlier attempt's event for a new run.
+
 ### Resilience / attack test (`resilience/docker-compose.yaml`)
 ```
 cd resilience
