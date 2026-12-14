@@ -1442,10 +1442,23 @@ raw data and a README.
   empty when the rotation came, whose check adds a round trip; in A1
   across the Atlantic it was, in 19 of 20 rounds (20 of 20 on
   2026-11-26).
-- **S1 with `k` = 3 and 2 liars**: of the 3 restarts that stayed empty,
+- **S1 with `k` = 3 and 2 liars**: of the 3 restarts empty at observation,
   in 2 the liars were the other two replicas of the key; in 1 an honest
   replica was one of them, and the restarted node did not get the record
   from it (2 of 6 on 2026-11-26).
+
+**Limit of the S1 measurement on `7053285`.** The driver stopped polling
+at the first refill or after 35 s. A partial first pass allows a second
+pass up to 95 s from the start of synchronization. The driver took the
+network counters, switched off the lies, then read the restarted node's
+counters and storage again. In round 2 of
+[`sync-k3-wan-eu-liars2`](experiments/2026-12-13-full-campaign/full-2/sync-k3-wan-eu-liars2.json.gz)
+the network snapshot counted 132 `ListKeys` datagrams while the later
+reading of node-10 alone counted 145. The file does not establish whether
+node-10 selected node-6, the other responsible node outside the two liars,
+or whether its retry finished under the same conditions. The 17/20 and
+7/20 above describe the observations in that run. Measuring recovery
+through both passes requires a new run with the updated S1 driver.
 
 The attacks on a replica restarted empty, in the two runs: in every
 race and burst step, at 10 and 127 nodes, the restarted replica was
@@ -1564,7 +1577,8 @@ Measured costs and limits:
   node knew 4 or 5 of 9 nodes and asked only those, and 2 of 20 restarts
   missed an honest replica. Since `42aa05c` a join looks up a random id
   in each bucket further away than its closest neighbour, as Kademlia's;
-  on 2026-12-13 1 of 20 restarts still missed one (section 20). Open.
+  on 2026-12-13 1 of 20 restarts was still empty at observation with an
+  honest responsible node. The cause remains open (section 20).
 - **Liars around an empty replica** make its check fetch up to `k − 1`
   records at once, about 108 datagrams with 18 liars, which can overflow
   its socket: in one of two runs three of 20 restarted replicas dropped

@@ -250,6 +250,10 @@ impl KademliaProtocol {
                     StoreStatus::Conflict
                 }
             };
+            #[cfg(feature = "testbed")]
+            if matches!(status, StoreStatus::Stored) {
+                self.note_install(digest_bytes(&value), sender_id, false);
+            }
             if matches!(status, StoreStatus::Stored | StoreStatus::AlreadyStored) {
                 // The bytes are those of a verified record: the sender enters
                 // the routing table, never after a refusal.

@@ -91,6 +91,12 @@ async fn the_retry_asks_current_neighbours_and_fetches_only_missing_records() {
     advance(Duration::from_secs(29)).await;
     tokio::task::yield_now().await;
     assert!(next.try_recv(&mut [0; 1500]).is_err());
+    #[cfg(feature = "testbed")]
+    {
+        let trace = node.synchronization_trace();
+        assert_eq!(trace["finished"], false);
+        assert_eq!(trace["passes"][0]["result"]["end"], "partial");
+    }
     advance(Duration::from_secs(7)).await;
     resume();
     let mut entries = vec![entry(held.key, 0, &a), entry(missing.key, 0, &b)];
@@ -111,9 +117,49 @@ async fn the_retry_asks_current_neighbours_and_fetches_only_missing_records() {
         matches!(answer(&node, &next, RpcMessage::FindValueHit {value:b.clone()}).await, RpcMessage::FindValue {key,..} if key == missing.key)
     );
     wait_for_end(&node).await;
-    assert_eq!(node.storage.get(&held.key), Some(a));
-    assert_eq!(node.storage.get(&missing.key), Some(b));
+    assert_eq!(node.storage.get(&held.key).as_ref(), Some(&a));
+    assert_eq!(node.storage.get(&missing.key).as_ref(), Some(&b));
+    #[cfg(feature = "testbed")]
+    {
+        let trace = node.synchronization_trace();
+        assert_eq!(node.record_origin(&a)["pass"], 1);
+        assert_eq!(node.record_origin(&b)["pass"], 2);
+        assert_eq!(node.record_origin(&b)["peer"], hex::encode([3; ID_LEN]));
+        assert!(node.record_origin(b"untracked").is_null());
+        assert_eq!(trace["finished"], true);
+        let passes = &trace["passes"];
+        assert_eq!(passes[0]["neighbours"][0], hex::encode([2; ID_LEN]));
+        assert_eq!(passes[1]["neighbours"][0], hex::encode([3; ID_LEN]));
+        assert_eq!(passes[1]["result"]["end"], "complete");
+        assert_eq!(passes[1]["result"]["taken"], 1);
+    }
     assert!(next.try_recv(&mut [0; 1500]).is_err());
+}
+
+#[cfg(feature = "testbed")]
+#[tokio::test]
+async fn a_store_and_its_renewal_are_not_a_pull() {
+    use crate::protocol::StoreStatus;
+    let node = test_protocol(Arc::new(CountingDidHandler::new()), false).await;
+    let owner = TreeOwner::new(1);
+    let record = owner.record(0, None);
+    let (peer, _) = raw_peer([2; ID_LEN]).await;
+    let port = peer.local_addr().expect("address").port();
+    for (id, status) in [(2, StoreStatus::Stored), (3, StoreStatus::AlreadyStored)] {
+        let result = node
+            .rpc_store(
+                [id; ID_LEN],
+                ("127.0.0.1".into(), port),
+                owner.key,
+                record.clone(),
+            )
+            .await;
+        assert_eq!(result, Some(status));
+    }
+    let origin = node.record_origin(&record);
+    assert_eq!(origin["peer"], hex::encode([2; ID_LEN]));
+    assert_eq!(origin["pass"], serde_json::Value::Null);
+    node.shutdown_tasks().await;
 }
 
 #[tokio::test]
@@ -129,6 +175,8 @@ async fn a_second_partial_pass_ends_the_pull() {
     ));
     wait_for_end(&node).await;
     assert!(node.synchronization_started());
+    #[cfg(feature = "testbed")]
+    assert!(node.trace().finished);
 }
 
 #[tokio::test]
@@ -155,6 +203,8 @@ async fn an_empty_final_list_completes_the_first_pass() {
     )
     .await;
     wait_for_end(&node).await;
+    #[cfg(feature = "testbed")]
+    assert!(node.trace().finished);
 }
 
 #[tokio::test]

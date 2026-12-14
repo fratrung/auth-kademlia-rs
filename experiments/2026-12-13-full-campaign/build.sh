@@ -19,7 +19,11 @@ git clone --quiet --no-checkout . "$work/src"
 git -C "$work/src" checkout --quiet "$revision"
 cp Cargo.lock "$work/src/Cargo.lock"
 testbed/testbed.py build --tag "$image" --context "$work/src"
-label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
+docker_query() {
+    python3 -I -c 'import subprocess, sys
+sys.exit(subprocess.run(["docker", *sys.argv[1:]], timeout=30).returncode)' "$@"
+}
+label=$(docker_query image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
 [[ $label == "$revision" ]] || { echo "$image is labelled $label, not $revision" >&2; exit 1; }
 sha256sum Cargo.lock
-docker run --rm --network none --entrypoint sha256sum "$image" /app/testbed_node /app/testbed_attacker
+docker_query run --rm --network none --entrypoint sha256sum "$image" /app/testbed_node /app/testbed_attacker

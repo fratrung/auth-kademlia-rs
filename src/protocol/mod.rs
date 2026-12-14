@@ -80,6 +80,8 @@ pub struct KademliaProtocol {
     /// it should hold, after a lookup of its own id (`start_synchronization`):
     /// once per `listen`.
     sync_started: AtomicBool,
+    #[cfg(feature = "testbed")]
+    sync_trace: StdMutex<sync::SyncTrace>,
     /// Set while this node builds a page of keys for a neighbour that asked
     /// (`rpc_list_keys`): one at a time.
     building_page: AtomicBool,
@@ -160,6 +162,8 @@ impl KademliaProtocol {
             sig_cache,
             joined,
             sync_started: AtomicBool::new(false),
+            #[cfg(feature = "testbed")]
+            sync_trace: StdMutex::default(),
             building_page: AtomicBool::new(false),
             welcome_in_flight: DashMap::new(),
             welcome_permits: Arc::new(Semaphore::new(WELCOME_CONCURRENCY)),

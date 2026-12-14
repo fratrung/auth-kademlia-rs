@@ -22,6 +22,8 @@ sys.dont_write_bytecode = True  # no __pycache__ inside the repository
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import control  # noqa: E402
 import measure  # noqa: E402
+import run_s1  # noqa: E402
+import s1  # noqa: E402
 import testbed  # noqa: E402
 
 CONFIG = {"nodes": 10, "k": 3, "profile": "lan", "data_dir": False, "no_sync": False}
@@ -38,7 +40,7 @@ def publish_args(**changes):
 def sync_args(**changes):
     """The arguments of `measure.py sync` with its defaults."""
     args = {"owner": "node-1", "rounds": 1, "rotations": 1, "liars": 0, "counters": False,
-            "settle": 0, "wait": 1}
+            "settle": 0, "wait": measure.SYNC_WAIT}
     return argparse.Namespace(**(args | changes))
 
 
@@ -72,20 +74,29 @@ class FakeTestbed:
     The rotation ends with `rotation`, `complete` or a rejection, which
     leaves it pending. The nodes in `stopped` are not running."""
 
-    def __init__(self, holders=(3,), list_keys=0, rotation="complete", stopped=()):
+    def __init__(self, holders=(3,), list_keys=3, rotation="complete", stopped=()):
         self.holders = list(holders)
         self.list_keys = list_keys
         self.rotation = rotation
         self.stopped = set(stopped)
+        self.snapshots = None
+        self.sample = {}
         self.round = -1
 
     def live_nodes(self, nodes):
         return [node for node in nodes if node not in self.stopped]
 
-    def ctl(self, node, *command, check=True):
+    def ctl(self, node, *command, check=True, timeout=None):
         if command[0] == "new":
             self.round += 1
             return {"did": DID}
+        if command[0] == "sync":
+            peer = measure.node_id("node-1").hex()
+            sample = {"sync_schema": 2, "signing_key": "k1", "records_held": 1,
+                      "origin": {"peer": peer, "pass": 1},
+                      "sync": {"finished": True, "lying": False,
+                               "passes": [{"neighbours": [peer], "result": {"end": "complete", "taken": 1}}]}}
+            return sample | self.sample if command[1] == DID else sample
         answers = {
             "publish": {"record": {"did": DID, "seq": 0, "signing_key": "k0"},
                         "outcome": "complete", "stored": 2, "already_present": 1,
@@ -95,6 +106,7 @@ class FakeTestbed:
                        "pending_rotation": self.rotation.startswith("rejected")},
             "republish": {"outcome": "complete", "ms": 1.0},
             "storage": {"records": []},
+            "lie": {"listening": True, "lying": False},
             "counters": {"counters": {"sent": {"ListKeys": {"datagrams": self.list_keys, "bytes": 0}}}},
             "get": {"record": {"signing_key": "k1"}, "found": True, "ms": 1.0, "local_copy": False},
             "push": {"answers": {}},
@@ -115,10 +127,14 @@ class FakeTestbed:
             mock.patch.object(measure, "run"),
             mock.patch.object(measure, "set_liars"),
             mock.patch.object(measure, "wait_answering", return_value=True),
+            mock.patch.object(measure, "ready_after_restart", return_value=True),
+            mock.patch.object(measure, "sync_instances", return_value=["container"]),
+            mock.patch.object(measure, "local_signer", side_effect=lambda n, did: "k1" if
+                              self.holders[min(self.round, len(self.holders) - 1)] else None),
             mock.patch.object(measure, "keys_of", side_effect=self.keys_of),
             mock.patch.object(measure, "record_key", return_value="k1"),
             mock.patch.object(measure, "GENERATED", Path(out)),
-            mock.patch.object(measure, "all_counters", return_value={}),
+            mock.patch.object(measure, "all_counters", side_effect=self.snapshots, return_value={}),
             mock.patch.object(measure, "live_nodes", side_effect=self.live_nodes),
             contextlib.redirect_stdout(io.StringIO()) as printed,
         ):
@@ -161,13 +177,177 @@ class SyncRounds(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             return testbed.run(out, measure.cmd_sync, args, "sync")
 
-    def test_each_round_records_the_list_keys_the_replica_sent(self):
-        for sent in (0, 3):
-            result = self.run_sync(FakeTestbed(list_keys=sent), sync_args())
-            self.assertEqual([r["list_keys_sent"] for r in result["rounds"]], [sent])
+    def invalid_run(self, bed, args):
+        with tempfile.TemporaryDirectory() as out:
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+                bed.run(out, measure.cmd_sync, args, "sync")
+            self.assertNotEqual(stopped.exception.code, 0)
+            (path,) = Path(out).glob("sync-*.json")
+            return json.loads(path.read_text())
+
+    def test_zero_and_missing_list_keys_are_invalid(self):
+        for args in (sync_args(), sync_args(counters=True)):
+            result = self.invalid_run(FakeTestbed(list_keys=0), args)
+            self.assertIn("ListKeys", result["rounds"][0]["invalid"])
+
+    def test_completed_pull_without_the_record_is_valid(self):
+        bed = FakeTestbed()
+        bed.sample = {"origin": None, "signing_key": None, "records_held": 0}
+        (result,) = self.run_sync(bed, sync_args())["rounds"]
+        self.assertEqual((result["source"], result["holds"]), ("none", "none"))
+        self.assertIn("current 0/1", bed.printed)
+
+    def test_a_store_or_an_untracked_write_cannot_count_as_a_pull(self):
+        for origin, expected in [(None, "unknown"), ({"peer": measure.node_id("node-2").hex(), "pass": None}, "store")]:
+            bed = FakeTestbed()
+            bed.sample = {"origin": origin}
+            (entry,) = self.invalid_run(bed, sync_args())["rounds"]
+            self.assertEqual(entry["source"], expected)
+            self.assertIn("invalid", entry)
+
+    def test_control_error_in_round_two_keeps_round_one_and_resume_does_not_repeat_it(self):
+        with tempfile.TemporaryDirectory() as out:
+            bed = FakeTestbed()
+            original = bed.ctl
+
+            def interrupted(node, *command, **kwargs):
+                if command[0] == "new" and bed.round == 0:
+                    raise SystemExit(1)
+                return original(node, *command, **kwargs)
+
+            with mock.patch.object(bed, "ctl", side_effect=interrupted), self.assertRaises(SystemExit):
+                bed.run(out, measure.cmd_sync, sync_args(rounds=2), "sync")
+            (path,) = Path(out).glob("sync-*.json")
+            first = json.loads(path.read_text())["rounds"]
+            self.assertEqual(len(first), 1)
+            resume = sync_args(rounds=2, resume=str(path))
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                s1.Checkpoint(Path(out), CONFIG | {"image_id": "changed"}, resume)
+            restarted = FakeTestbed()
+            data = restarted.run(out, measure.cmd_sync, resume, "sync")
+            self.assertEqual(data["resumed_after"], [1])
+            self.assertEqual(data["rounds"][:1], first)
+            self.assertEqual([r["round"] for r in data["rounds"]], [1, 2])
+            self.assertEqual(restarted.round, 0)
+
+    def test_failed_replace_leaves_the_previous_checkpoint(self):
+        with tempfile.TemporaryDirectory() as out:
+            path = Path(out) / "sync.json"
+            s1.save(path, {"rounds": [1]})
+            with mock.patch.object(s1.os, "replace", side_effect=OSError), self.assertRaises(OSError):
+                s1.save(path, {"rounds": [1, 2]})
+            self.assertEqual(json.loads(path.read_text()), {"rounds": [1]})
+            self.assertEqual(list(Path(out).iterdir()), [path])
+
+    def test_old_image_is_rejected_before_publication(self):
+        bed = FakeTestbed()
+        with (mock.patch.object(bed, "ctl", return_value={"error": "unknown command"}),
+              contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+            self.run_sync(bed, sync_args())
+        self.assertEqual(bed.round, -1)
+
+    def test_failed_cleanup_checks_all_nodes_and_stops(self):
+        with (mock.patch.object(measure, "ctl", side_effect=[None, {"listening": True, "lying": False}]) as command,
+              contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+            measure.restore_sync_nodes(["node-2", "node-3"])
+        self.assertEqual(command.call_count, 2)
+
+    def test_a_previous_pull_must_finish_before_a_new_series(self):
+        with (mock.patch.object(measure.time, "monotonic", side_effect=[0, 0, 101]),
+              mock.patch.object(measure.time, "sleep"),
+              mock.patch.object(measure, "ctl", return_value={"sync_schema": 2,
+                                "sync": {"finished": False, "lying": False}}),
+              contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+            pool = mock.Mock()
+            pool.map.side_effect = map
+            measure.check_sync_nodes(pool, ["node-2"])
+
+    def test_control_deadline_applies_to_the_docker_process(self):
+        with mock.patch.object(testbed.subprocess, "run", side_effect=subprocess.TimeoutExpired("docker", 2)) as run:
+            self.assertIsNone(testbed.ctl("node-1", "stats", check=False, timeout=2))
+            self.assertEqual(run.call_args.kwargs["timeout"], 2)
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                testbed.ctl("node-1", "sync", DID, timeout=2)
+
+    def test_inventory_requires_the_expected_image_on_every_container(self):
+        names = ["node-1", "node-2"]
+        with mock.patch.object(measure, "run", return_value=done("a img\nb img\n")):
+            self.assertEqual(measure.sync_instances(names, "img"), ["a", "b"])
+        for reply in ("a img\n", "a img\nb old\n"):
+            with (mock.patch.object(measure, "run", return_value=done(reply)),
+                  contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+                measure.sync_instances(names, "img")
+
+    def test_installation_requires_the_peer_in_the_reported_pass(self):
+        bed = FakeTestbed()
+        bed.sample = {"origin": {"peer": measure.node_id("node-9").hex(), "pass": 1}}
+        (entry,) = self.invalid_run(bed, sync_args())["rounds"]
+        self.assertIn("inconsistent", entry["invalid"])
+
+    def test_a_partial_retry_can_finish_without_finding_a_record(self):
+        bed = FakeTestbed()
+        step = {"neighbours": [measure.node_id("node-1").hex()], "result": {"end": "partial", "taken": 0}}
+        bed.sample = {"origin": None, "signing_key": None, "records_held": 0,
+                      "sync": {"finished": True, "passes": [step, step]}}
+        self.run_sync(bed, sync_args())
+        self.assertIn("two passes observed: 1", bed.printed)
+        self.assertIn("current 0/1", bed.printed)
+
+    def test_waits_for_the_retry_even_if_the_first_pass_restored_the_record(self):
+        for early in (True, False):
+            with self.subTest(early=early):
+                first = {"neighbours": [measure.node_id("node-2").hex()], "result": {"end": "partial"}}
+                second = {"neighbours": [measure.node_id("node-3").hex()], "result": {"end": "complete"}}
+                samples = [
+                    {"sync_schema": 2, "signing_key": "k1" if early else None, "records_held": int(early),
+                     "sync": {"finished": False, "passes": [first]}},
+                    {"sync_schema": 2, "signing_key": "k1", "records_held": 2,
+                     "sync": {"finished": True, "passes": [first, second]}},
+                ]
+                with (
+                    mock.patch.object(measure, "ctl", side_effect=samples),
+                    mock.patch.object(measure.time, "monotonic", side_effect=[0, 1, 93, 94]),
+                    mock.patch.object(measure.time, "sleep"),
+                ):
+                    result = measure.observe_sync("node-4", DID, ["k1"], ["node-2", "node-3"], measure.SYNC_WAIT)
+                self.assertEqual(result["refilled_ms"], 1000 if early else 94000)
+                self.assertEqual(result["observed_ms"], 94000)
+                self.assertEqual(result["records_held"], 2)
+                self.assertEqual([p["neighbours"] for p in result["sync"]["passes"]], [["node-2"], ["node-3"]])
+
+    def test_a_short_observation_is_not_a_completed_miss(self):
+        bed = FakeTestbed(list_keys=5)
+        bed.sample = {"signing_key": None, "records_held": 0,
+                      "sync": {"finished": False, "passes": [{"neighbours": [], "result": None}]}}
+        result = self.invalid_run(bed, sync_args(wait=0.001, rounds=2))
+        self.assertFalse(result["rounds"][0]["sync"]["finished"])
+        self.assertEqual(bed.round, 0)
+        self.assertIn("deadline", result["rounds"][0]["invalid"])
+
+    def test_a_holder_selected_only_on_retry_is_distinct_from_a_missing_holder(self):
+        data = {"current_holders_before": ["node-1", "node-2"], "liars": ["node-2"],
+                "victim": "node-1", "sync": {"passes": [{"neighbours": ["node-2"]}]}}
+        self.assertEqual(measure.sync_miss(data), "no_observed_holder")
+        data["current_holders_before"].append("node-3")
+        self.assertEqual(measure.sync_miss(data), "holder_not_selected")
+        data["sync"]["passes"].append({"neighbours": ["node-3"]})
+        self.assertEqual(measure.sync_miss(data), "holder_selected")
+
+    def test_list_keys_and_network_counts_use_the_same_snapshot(self):
+        bed = FakeTestbed(list_keys=145)
+        nodes = [f"node-{i}" for i in range(1, CONFIG["nodes"] + 1)]
+        replicas = measure.closest(nodes, measure.dht_key(DID), CONFIG["k"])
+        victim = next(n for n in replicas if n != "node-1")
+        after = snapshot(0)
+        after["sent"]["ListKeys"] = {"datagrams": 132, "bytes": 11160}
+        bed.snapshots = [{}, {victim: after}]
+        (entry,) = self.run_sync(bed, sync_args(counters=True))["rounds"]
+        self.assertEqual(entry["list_keys_sent"], 132)
+        self.assertEqual(entry["counters"]["sent"]["ListKeys"]["datagrams"], 132)
+        self.assertEqual(entry["current_holders_before"], replicas)
 
     def test_a_round_that_cannot_be_measured_is_recorded(self):
-        result = self.run_sync(FakeTestbed(holders=[0, 3]), sync_args(rounds=2))
+        result = self.invalid_run(FakeTestbed(holders=[0, 3]), sync_args(rounds=2))
         self.assertEqual(len(result["rounds"]), 2)
         self.assertIn("skipped", result["rounds"][0])
         self.assertNotIn("skipped", result["rounds"][1])
@@ -180,6 +360,32 @@ class SyncRounds(unittest.TestCase):
             (written,) = Path(out).glob("sync-*.json")
             rounds = json.loads(written.read_text())["rounds"]
         self.assertEqual([("skipped" in r) for r in rounds], [True, True])
+
+
+class SyncRunner(unittest.TestCase):
+    def test_dirty_inputs_stop_before_a_clean_build(self):
+        with (mock.patch.object(run_s1, "read", return_value=" M testbed/node.rs"),
+              contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+            run_s1.revision()
+
+    def test_image_must_match_revision_and_control_schema(self):
+        for answers in (["sha256:id old"], ["sha256:id new", "1"]):
+            with (mock.patch.object(run_s1, "read", side_effect=answers),
+                  contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+                run_s1.verify_image("tag", "new")
+
+    def test_pilot_by_default_and_only_s1_in_both_modes(self):
+        for args, tail in [([], ["pilot", "sync"]), (["--full"], ["sync"])]:
+            with (tempfile.TemporaryDirectory() as out,
+                  mock.patch.object(sys, "argv", ["run_s1.py", out] + args),
+                  mock.patch.object(Path, "is_file", return_value=True),
+                  mock.patch.object(run_s1, "read", side_effect=["", "new", "", "sha256:id new", "2", "", "new"]),
+                  mock.patch.object(run_s1.subprocess, "run") as call):
+                run_s1.main()
+            build, run = call.call_args_list
+            self.assertEqual(build.kwargs["env"]["COMMIT"], "new")
+            self.assertEqual(run.kwargs["env"]["IMAGE"], "sha256:id")
+            self.assertEqual(run.args[0][2:], tail)
 
 
 class Victims(unittest.TestCase):

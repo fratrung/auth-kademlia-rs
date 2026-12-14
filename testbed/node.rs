@@ -18,8 +18,8 @@
 //!
 //! Commands: `info`, `new`, `publish`, `update`, `republish`, `discard`,
 //! `forget`, `get <did>`, `watch <did> <ms>`, `push <did>`, `lie on|v0|list|off`,
-//! `stats`, `counters`, `lookups`, `storage [did]`, `routing`. A DID may be given as
-//! its suffix, without `did:iiot:`.
+//! `stats`, `counters`, `lookups`, `sync <did>`, `storage [did]`, `routing`.
+//! A DID may be given as its suffix, without `did:iiot:`.
 //! Each answers with one JSON line. Times named `*_unix_ms` are wall-clock
 //! milliseconds: containers share the host clock, so they compare across
 //! nodes.
@@ -41,7 +41,7 @@ use auth_kademlia_rs::protocol::Lie;
 use auth_kademlia_rs::storage::{
     ForgetfulStorage, IStorage, DEFAULT_MAX_STORAGE_BYTES, DEFAULT_TTL,
 };
-use auth_kademlia_rs::utils::digest;
+use auth_kademlia_rs::utils::{digest, ID_LEN};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -51,6 +51,7 @@ mod did;
 use did::{describe, new_did, position, signing_key_of};
 
 const STATS_EVERY: Duration = Duration::from_secs(30);
+const SYNC_SCHEMA: u8 = 2;
 const WATCH_PAUSE: Duration = Duration::from_millis(5);
 
 fn env_or<T: std::str::FromStr>(name: &str, default: T) -> T {
@@ -136,13 +137,20 @@ async fn handle(node: &Node, line: &str) -> Value {
         "stats" => stats(node).await,
         "counters" => counters(node).await,
         "lookups" => lookups(node).await,
+        "sync" => match words
+            .next()
+            .and_then(|target| key_of_did(&did_of_target(target)))
+        {
+            Some(key) => sync_status(node, key).await,
+            None => json!({ "error": "usage: sync <did>" }),
+        },
         "storage" => storage(node, words.next()).await,
         "routing" => routing(node).await,
         other => json!({
             "error": format!("unknown command '{other}'"),
             "commands": ["info", "new", "publish", "update", "republish", "discard", "forget",
                          "get <did>", "watch <did> <ms>", "push <did>", "lie on|v0|list|off", "stats",
-                         "counters", "lookups",
+                         "counters", "lookups", "sync <did>",
                          "storage [did]", "routing"],
         }),
     }
@@ -518,6 +526,26 @@ async fn lookups(node: &Node) -> Value {
     json!({ "name": node.name, "lookups": lookups })
 }
 
+/// Read the pass state first. A finished snapshot must include any record
+/// the final pass installed. This command never performs a network GET.
+async fn sync_status(node: &Node, key: [u8; ID_LEN]) -> Value {
+    let server = node.server.read().await;
+    let trace = server.protocol.as_ref().map(|p| p.synchronization_trace());
+    let held = server.storage.get(&key);
+    let origin = server
+        .protocol
+        .as_ref()
+        .zip(held.as_deref())
+        .map(|(p, record)| p.record_origin(record));
+    json!({
+        "sync_schema": SYNC_SCHEMA,
+        "sync": trace,
+        "origin": origin,
+        "signing_key": held.as_deref().map(signing_key_of),
+        "records_held": server.storage.live_count(),
+    })
+}
+
 async fn storage(node: &Node, target: Option<&str>) -> Value {
     let server = node.server.read().await;
     let entries = if let Some(target) = target {
@@ -729,6 +757,10 @@ async fn run(ctl_port: u16) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("sync-schema") {
+        println!("{SYNC_SCHEMA}");
+        return;
+    }
     let ctl_port = env_or("CTL_PORT", 7000u16);
 
     if args.first().map(String::as_str) == Some("ctl") {
@@ -762,4 +794,66 @@ fn main() {
         .build()
         .expect("tokio runtime")
         .block_on(run(ctl_port));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn sync_reports_the_local_record_and_the_finished_pass_together() {
+        let handler = Arc::new(DIDSignatureVerifierHandler::new("unused"));
+        let mut seed = Server::new(handler.clone(), 3, 3, None, None, false);
+        seed.listen(0, "127.0.0.1").await.expect("seed");
+        let port = seed
+            .protocol
+            .as_ref()
+            .expect("listening")
+            .socket
+            .local_addr()
+            .expect("address")
+            .port();
+        let (_, _, did, record) = new_did();
+        let signing_key = signing_key_of(&record);
+        assert_eq!(seed.set(&did, record).await, Some(true));
+
+        let mut server = Server::new(handler, 3, 3, None, None, false);
+        server.listen(0, "127.0.0.1").await.expect("replica");
+        let replica = Node {
+            name: "replica".into(),
+            address: "127.0.0.1".into(),
+            server: RwLock::new(server),
+            identity: Mutex::new(None),
+        };
+        let command = format!("sync {did}");
+        let before = handle(&replica, &command).await;
+        assert_eq!(before["sync"]["finished"], false);
+        assert!(before["signing_key"].is_null());
+        replica
+            .server
+            .read()
+            .await
+            .bootstrap(vec![("127.0.0.1".into(), port)])
+            .await;
+        let sample = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let sample = handle(&replica, &command).await;
+                if sample["sync"]["finished"] == true {
+                    break sample;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("synchronization");
+        assert_eq!(sample["signing_key"], signing_key);
+        assert_eq!(sample["sync_schema"], 2);
+        assert_eq!(sample["origin"]["peer"], hex::encode(seed.node.id));
+        assert_eq!(sample["records_held"], 1);
+        let pass = &sample["sync"]["passes"][0];
+        assert_eq!(pass["neighbours"][0], hex::encode(seed.node.id));
+        assert_eq!(pass["result"]["end"], "complete");
+        replica.server.write().await.stop().await;
+        seed.stop().await;
+    }
 }

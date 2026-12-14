@@ -423,6 +423,11 @@ A replica that refuses the record counts only once it shows why:
 verifies it. A refusal it cannot back up only means that replica did not
 store the record, and is counted in `unproven_refusals`.
 
+The publisher checks its own copy first, even when it holds that copy
+only on disk. If the record proves a conflict or a higher position,
+`set_detailed` returns the reason before contacting any replica. In that
+case all report counts are zero.
+
 | Outcome | Meaning | Action |
 |---|---|---|
 | `complete` | Every replica that answered holds the record | None |

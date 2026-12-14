@@ -43,6 +43,7 @@ from testbed import (  # noqa: E402
 )
 from attack import keys_of, record_key, wait_answering  # noqa: E402
 from control import persistent_channels  # noqa: E402
+import s1  # noqa: E402
 
 
 def summary(values):
@@ -1072,16 +1073,132 @@ def cmd_outage(args):
     print(f"  details: {shown(out)}")
 
 
+# Two 30 s passes with up to 35 s between them, plus polling margin.
+SYNC_WAIT = 100
+
+
+def sync_instances(nodes, expected_image):
+    """Container ids survive a restart and change on network recreation."""
+    reply = run(["docker", "inspect", "--format", "{{.Id}} {{.Image}}",
+                 *map(container, nodes)], capture=True, timeout=30)
+    rows = [line.split() for line in reply.stdout.splitlines()]
+    if len(rows) != len(nodes) or any(len(row) != 2 or row[1] != expected_image for row in rows):
+        fail("S1 containers do not all use the configured image")
+    return [row[0] for row in rows]
+
+
+def check_sync_nodes(pool, nodes):
+    """Check all control sockets before publishing or restarting anything.
+    No earlier startup pull may still be active when the series begins."""
+    deadline = time.monotonic() + SYNC_WAIT
+
+    def ready(node):
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                fail(f"{node}: earlier synchronization is still running")
+            sample = ctl(node, "sync", "did:iiot:" + "A" * 43, timeout=min(10, left))
+            if sample.get("sync_schema") != s1.SCHEMA or not sample.get("sync"):
+                fail(f"{node}: incompatible S1 control command, rebuild the testbed image")
+            trace = sample["sync"]
+            if trace["lying"]:
+                fail(f"{node}: test switch still enabled before the series")
+            if trace["finished"]:
+                return
+            time.sleep(min(0.5, left))
+
+    list(pool.map(ready, nodes))
+
+
+def restore_sync_nodes(nodes):
+    """Attempt every reset even if a control socket stopped answering."""
+    failed = []
+    for node in nodes:
+        reply = ctl(node, "lie", "off", check=False, timeout=10) or {}
+        if not reply.get("listening") or reply.get("lying") is not False:
+            failed.append(node)
+    if failed:
+        fail(f"cannot confirm return to normal operation on {failed}")
+
+
+def ready_after_restart(node):
+    deadline = time.monotonic() + 20
+    while (left := deadline - time.monotonic()) > 0:
+        if ctl(node, "stats", check=False, timeout=min(3, left)):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def local_signer(node, did):
+    records = ctl(node, "storage", did)["records"]
+    return records[0]["record"]["signing_key"] if records else None
+
+
+def observe_sync(victim, did, versions, nodes, wait):
+    """Keep the first refill time, even when a partial pass schedules a
+    retry. A deadline without a terminal trace leaves the round unfinished."""
+    started = time.monotonic()
+    refilled_ms = None
+    left = wait
+    while True:
+        sample = ctl(victim, "sync", did, timeout=min(10, left))
+        trace = sample.get("sync")
+        if not trace or sample.get("sync_schema") != s1.SCHEMA:
+            fail(f"{victim} did not report synchronization passes: rebuild the testbed image")
+        elapsed = time.monotonic() - started
+        holds = version_label(versions)(sample["signing_key"])
+        if holds == "current" and refilled_ms is None:
+            refilled_ms = elapsed * 1000
+        if elapsed > wait:
+            trace["finished"] = False
+        if trace["finished"] or elapsed >= wait:
+            break
+        time.sleep(min(0.1, wait - elapsed))
+        left = wait - (time.monotonic() - started)
+        if left <= 0:
+            break
+
+    names = {node_id(n).hex(): n for n in nodes}
+    for step in trace["passes"]:
+        step["neighbours"] = [names.get(peer, peer) for peer in step["neighbours"]]
+    origin = sample.get("origin")
+    source = "none" if holds == "none" else "unknown"
+    if origin and holds != "none":
+        origin["peer"] = names.get(origin["peer"], origin["peer"])
+        source = "store" if origin["pass"] is None else "sync"
+    return {"sync": trace, "holds": holds, "source": source, "origin": origin,
+            "records_held": sample["records_held"],
+            "refilled_ms": refilled_ms, "observed_ms": elapsed * 1000}
+
+
+def sync_miss(round_data):
+    """Which previously observed copies could have supplied the record?
+    Selection alone says nothing about the answers or the version listed."""
+    candidates = set(round_data["current_holders_before"]) - set(round_data["liars"]) - {round_data["victim"]}
+    if not candidates:
+        return "no_observed_holder"
+    if any(candidates.intersection(step["neighbours"]) for step in round_data["sync"]["passes"]):
+        return "holder_selected"
+    return "holder_not_selected"
+
+
 def cmd_sync(args):
     """Each round: the owner creates and publishes a new DID and rotates its
     key `--rotations` times; then a replica holding the current version
     crashes and comes back empty, with no rotation after it, while the
     `--liars` nodes closest to it (never the owner) lie in ListKeys: they list
     the keys they hold far ahead under made-up hashes, then made-up keys page
-    after page. Nobody sends the restarted replica its records: it asks its
-    neighbours for them once it has looked itself up. How long until it
-    holds the current version again, and what it holds after `--wait`."""
+    after page. The restarted replica asks its neighbours for the records
+    once it has looked itself up. How long until it
+    holds the current version again, and what it holds at the end of the pull."""
     config = load_config()
+    if not math.isfinite(args.wait) or args.wait <= 0:
+        fail("sync --wait must be a positive finite number of seconds")
+    if args.rounds < 1 or not 0 <= args.liars <= config["nodes"] - 2:
+        fail("sync needs positive rounds and enough nodes for the owner and the restarted replica")
+    if not math.isfinite(args.settle) or args.settle < 0 or not 0 <= args.rotations <= 62:
+        fail("sync needs a finite nonnegative settle time and 0 to 62 rotations")
     # A replica that keeps its records on disk holds them again as soon as
     # it starts, and one that does not synchronize stays empty: neither
     # shows the synchronization, and a record read back from disk was
@@ -1091,7 +1208,7 @@ def cmd_sync(args):
              "start the testbed without --data-dir and --no-sync")
     check_node(args.owner, config)
     nodes = [f"node-{i}" for i in range(1, config["nodes"] + 1)]
-    rounds = []
+    config = config | {"containers": sync_instances(nodes, config.get("image_id"))}
     print(
         f"sync: {args.rounds} rounds, {args.rotations} rotation(s) each, {args.liars} liar(s) in ListKeys "
         f"around the restarted replica, owner {args.owner}, {config['nodes']} nodes, k={config['k']}, "
@@ -1099,7 +1216,10 @@ def cmd_sync(args):
     )
     print(f"{'round':>5}  {'victim':<9} {'holds':<8} {'refilled':>10}  {'ListKeys':>8}  records held")
     with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
-        for number in range(1, args.rounds + 1):
+        check_sync_nodes(pool, nodes)
+        checkpoint = s1.Checkpoint(GENERATED, config, args)
+        rounds = checkpoint.rounds
+        for number in range(len(rounds) + 1, args.rounds + 1):
             did = ctl(args.owner, "new")["did"]
             published = ctl(args.owner, "publish")
             versions = [published["record"]["signing_key"]]
@@ -1110,70 +1230,65 @@ def cmd_sync(args):
                 rotations.append(update.get("outcome"))
                 note_rotation(update, versions)
             time.sleep(args.settle)
-            replicas = [n for n in closest(nodes, dht_key(did), config["k"]) if n != args.owner]
-            held = keys_of(replicas, did)
-            holders = [n for n in replicas if held[n] == versions[-1]]
+            replicas = closest(nodes, dht_key(did), config["k"])
+            # A failed control call is not an empty holder.
+            held = dict(zip(replicas, pool.map(lambda n: local_signer(n, did), replicas)))
+            holders = [n for n in replicas if n != args.owner and held[n] == versions[-1]]
             if not holders:
                 # Recorded, out of every measure but counted: a round left
                 # out of the file hid it from the denominators.
                 print(f"{number:>5}  no replica holds the current version: skipped")
-                rounds.append({"did": did, "versions": versions, "rotations": rotations,
-                               "skipped": "no replica holds the current version"})
+                checkpoint.append({"did": did, "versions": versions, "rotations": rotations,
+                                   "skipped": "no eligible replica holds the current version"})
                 continue
             victim = holders[(number - 1) % len(holders)]
             # The nodes closest to the victim: those it asks first.
             others = [n for n in nodes if n not in (args.owner, victim)]
             liars = closest(others, node_id(victim), args.liars)
-            set_liars(liars, True, "list")
-            before = all_counters(pool, nodes) if args.counters else None
-            # A crash: no Leave, and the node comes back with its id and no records.
-            run(["docker", "kill", container(victim)], capture=True)
-            run(["docker", "start", container(victim)], capture=True)
-            if not wait_answering(victim):
-                fail(f"{victim} did not come back")
-            answering = time.monotonic()
-            refilled_ms = None
-            while time.monotonic() - answering < args.wait:
-                if record_key(victim, did) == versions[-1]:
-                    refilled_ms = (time.monotonic() - answering) * 1000
-                    break
-                time.sleep(0.1)
             counters = None
-            if before is not None:
-                time.sleep(args.settle)
-                after = all_counters(pool, nodes)
-                # The restarted replica counts again from zero.
-                if after.get(victim):
-                    before[victim] = zeroed(after[victim])
-                counters = counters_delta(before, after)
-            set_liars(liars, False)
-            # Evidence that the synchronization ran: the ListKeys the replica
-            # sent since it started, its counters counting again from zero.
-            sent = ((ctl(victim, "counters", check=False) or {}).get("counters") or {}).get("sent")
-            list_keys = None if sent is None else sent.get("ListKeys", {}).get("datagrams", 0)
-            label = version_label(versions)
-            storage = ctl(victim, "storage", check=False) or {}
-            entry = {
-                "did": did,
-                "victim": victim,
-                "liars": liars,
-                "versions": versions,
-                "rotations": rotations,
-                "holds": label(record_key(victim, did)),
-                "refilled_ms": refilled_ms,
-                "list_keys_sent": list_keys,
-                "records_held": len(storage.get("records", [])),
-            }
-            if counters is not None:
-                entry["counters"] = counters
-            rounds.append(entry)
+            try:
+                set_liars(liars, True, "list")
+                before = all_counters(pool, nodes) if args.counters else None
+                # A crash: no Leave, and the node comes back with its id and no records.
+                run(["docker", "kill", container(victim)], capture=True)
+                run(["docker", "start", container(victim)], capture=True)
+                if not ready_after_restart(victim):
+                    fail(f"{victim} did not come back")
+                observation = observe_sync(victim, did, versions, nodes, args.wait)
+                if before is not None:
+                    time.sleep(args.settle)
+                    after = all_counters(pool, nodes)
+                    # The restarted replica counts again from zero. Use the same
+                    # snapshot for its ListKeys count and the network totals.
+                    snapshot = after.get(victim)
+                    if snapshot:
+                        before[victim] = zeroed(snapshot)
+                    counters = counters_delta(before, after)
+                else:
+                    snapshot = (ctl(victim, "counters", check=False) or {}).get("counters")
+                sent = (snapshot or {}).get("sent")
+                list_keys = None if sent is None else sent.get("ListKeys", {}).get("datagrams", 0)
+                entry = {
+                    "did": did,
+                    "victim": victim,
+                    "liars": liars,
+                    "versions": versions,
+                    "rotations": rotations,
+                    "current_holders_before": [n for n in replicas if held[n] == versions[-1]],
+                    **observation,
+                    "list_keys_sent": list_keys,
+                }
+                if counters is not None:
+                    entry["counters"] = counters
+                checkpoint.append(entry)
+            finally:
+                restore_sync_nodes(liars)
+            refilled_ms = entry["refilled_ms"]
             refilled = f"{refilled_ms:.0f} ms" if refilled_ms is not None else "-"
             asked = "-" if list_keys is None else list_keys
             print(f"{number:>5}  {victim:<9} {entry['holds']:<8} {refilled:>10}  {asked:>8}  {entry['records_held']}")
 
-    GENERATED.mkdir(exist_ok=True)
-    out = GENERATED / f"sync-{config['profile']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    out.write_text(json.dumps({"config": config, "args": vars(args) | {"func": None}, "rounds": rounds}, indent=2) + "\n")
+    out = checkpoint.path
     measured = [r for r in rounds if "skipped" not in r]
     if not measured:
         fail(f"no round could be measured: no replica held the current version (details: {shown(out)})")
@@ -1184,19 +1299,25 @@ def cmd_sync(args):
     print_not_taken(sum(1 for r in measured if any(o not in ACCEPTED for o in r["rotations"])))
     if args.liars:
         print(f"  liars in ListKeys: the {args.liars} node(s) closest to the restarted replica, every round")
-    held = {name: sum(1 for r in measured if r["holds"] == name) for name in ("current", "older", "other", "none")}
-    print(f"  restarted replica after {args.wait:g} s: current {held['current']}/{len(measured)}, "
+    print(f"  two passes observed: {sum(len(r['sync']['passes']) == 2 for r in measured)}")
+    held = Counter(r["holds"] for r in measured)
+    print(f"  restarted replica at the end of synchronization: current {held['current']}/{len(measured)}, "
           f"older {held['older']}, other {held['other']}, none {held['none']}")
+    installed = Counter(r["origin"]["pass"] for r in measured if r["holds"] == "current")
+    print(f"  current version installed on first pass: {installed[1]}, on retry: {installed[2]}")
+    late = sum(r["refilled_ms"] is not None and r["refilled_ms"] > 35_000 for r in measured)
+    print(f"  first seen current after the old 35 s window: {late}")
+    misses = Counter(sync_miss(r) for r in measured if r["holds"] != "current")
+    if misses:
+        print(f"  missing current version at end, considering other observed holders outside the liars: "
+              f"none observed {misses['no_observed_holder']}, "
+              f"none selected {misses['holder_not_selected']}, selected {misses['holder_selected']}")
     print(f"  time to hold the current version, from when it answers again: "
           f"{summary([r['refilled_ms'] for r in measured if r['refilled_ms'] is not None])}")
     print(f"  records held by the restarted replica: {summary_counts([r['records_held'] for r in measured])}")
-    silent = sum(1 for r in measured if r["list_keys_sent"] == 0)
-    unknown = sum(1 for r in measured if r["list_keys_sent"] is None)
-    if silent or unknown:
-        print(f"  rounds in which the restarted replica sent no ListKeys: {silent}, "
-              f"its counters unreadable: {unknown}: those rounds do not measure the synchronization")
     print_counters(measured, per="restart")
-    print(f"  details: {shown(out)}")
+    if len(measured) != args.rounds:
+        fail(f"only {len(measured)} of {args.rounds} S1 rounds are valid (details: {shown(out)})")
 
 
 def main():
@@ -1286,9 +1407,10 @@ def main():
                     help="read every node's counters before the restart and after the wait (image with counters)")
     sy.add_argument("--settle", type=float, default=0.3,
                     help="seconds after the publication and each rotation, and before reading the counters")
-    sy.add_argument("--wait", type=float, default=35,
-                    help="seconds the restarted replica has to hold the current version again "
-                         "(the synchronization stops after 30)")
+    sy.add_argument("--wait", type=float, default=SYNC_WAIT,
+                    help="seconds to observe both synchronization passes after readiness "
+                         "(default %(default)s, including the retry delay)")
+    sy.add_argument("--resume", help="continue an interrupted series from its matching S1 JSON")
     sy.set_defaults(func=cmd_sync)
     args = parser.parse_args()
     args.func(args)

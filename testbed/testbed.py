@@ -82,8 +82,21 @@ def fail(message):
     sys.exit(1)
 
 
-def run(args, capture=False, check=True):
-    result = subprocess.run(args, capture_output=capture, text=True)
+def run(args, capture=False, check=True, *, timeout=None):
+    if timeout is None and args[0] == "docker":
+        # Interactive streams (e.g. logs -f) have no natural deadline.
+        if args[1] == "build":
+            timeout = 1800
+        elif args[1] == "compose" and "logs" not in args:
+            timeout = 600
+        elif args[1] in ("ps", "inspect", "image", "start", "kill", "rm"):
+            timeout = 90
+    try:
+        result = subprocess.run(args, capture_output=capture, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if not check:
+            return subprocess.CompletedProcess(args, 124, "", f"command timed out after {timeout:g}s\n")
+        fail(f"command timed out after {timeout:g}s: {' '.join(args)}")
     if check and result.returncode != 0:
         if capture:
             sys.stderr.write(result.stderr)
@@ -190,11 +203,14 @@ def generate(args):
     return "\n".join(lines) + "\n"
 
 
-def ctl(node, *command, check=True):
+def ctl(node, *command, check=True, timeout=None):
+    if timeout is None and command and command[0] != "watch":
+        timeout = 60
     result = run(
         ["docker", "exec", container(node), "/app/testbed_node", "ctl", *command],
         capture=True,
         check=False,
+        timeout=timeout,
     )
     if result.returncode != 0:
         if check:

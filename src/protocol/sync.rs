@@ -46,6 +46,76 @@ pub(super) const PAGE_ENTRIES: usize = 19;
 /// is a last bound. A partial pass keeps all installed records.
 const SYNC_DEADLINE: Duration = Duration::from_secs(30);
 
+/// One startup, at most two passes. Keep no lists or record contents.
+#[cfg(feature = "testbed")]
+#[derive(Default, serde::Serialize)]
+pub(super) struct SyncTrace {
+    finished: bool,
+    no_retry_neighbours: bool,
+    passes: Vec<SyncPass>,
+    #[serde(skip)]
+    writes: BTreeMap<[u8; RECORD_HASH_LEN], Origin>,
+}
+
+#[cfg(feature = "testbed")]
+#[derive(serde::Serialize)]
+struct Origin {
+    peer: String,
+    // A STORE has no pass. Its sender's reason for sending is unknown.
+    pass: Option<usize>,
+}
+
+#[cfg(feature = "testbed")]
+#[derive(serde::Serialize)]
+struct SyncPass {
+    neighbours: Vec<String>,
+    result: Option<Progress>,
+}
+
+#[cfg(feature = "testbed")]
+impl KademliaProtocol {
+    fn trace(&self) -> std::sync::MutexGuard<'_, SyncTrace> {
+        self.sync_trace
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A snapshot for the testbed's control socket. Reading it never resets it.
+    pub fn synchronization_trace(&self) -> serde_json::Value {
+        let mut trace = serde_json::json!(&*self.trace());
+        trace["lying"] = serde_json::json!(self.lie() != super::Lie::Honest);
+        trace
+    }
+
+    /// Record only writes that installed new bytes. Seeing or renewing a
+    /// record never changes its origin. Bound the testbed's memory per listen.
+    pub(super) fn note_install(
+        &self,
+        hash: [u8; RECORD_HASH_LEN],
+        peer: [u8; ID_LEN],
+        pulled: bool,
+    ) {
+        let mut trace = self.trace();
+        if trace.writes.len() < 4096 {
+            let pass = pulled.then_some(trace.passes.len());
+            trace.writes.insert(
+                hash,
+                Origin {
+                    peer: hex::encode(peer),
+                    pass,
+                },
+            );
+        }
+    }
+
+    /// Match the exact bytes returned by the local read. An untracked
+    /// record has no inferred origin, even when the pull took other keys.
+    pub fn record_origin(&self, record: &[u8]) -> serde_json::Value {
+        let hash = record_hash(record);
+        serde_json::json!(self.trace().writes.get(&hash))
+    }
+}
+
 /// Pages asked of one neighbour at most, about 1,200 keys: the records of
 /// DIDs take one or two. A neighbour that lists made-up keys page after page
 /// fills no more memory than this before the deadline; keys beyond them come
@@ -209,6 +279,12 @@ impl KademliaProtocol {
             tokio::time::sleep(delay).await;
             let neighbours = protocol.to_ask(&[]).await;
             if neighbours.is_empty() {
+                #[cfg(feature = "testbed")]
+                {
+                    let mut trace = protocol.trace();
+                    trace.no_retry_neighbours = true;
+                    trace.finished = true;
+                }
                 log::warn!("Synchronization remains partial: no healthy neighbours for the retry");
                 return;
             }
@@ -217,6 +293,11 @@ impl KademliaProtocol {
     }
 
     async fn pull_once(self: &Arc<Self>, neighbours: &[Node]) -> End {
+        #[cfg(feature = "testbed")]
+        self.trace().passes.push(SyncPass {
+            neighbours: neighbours.iter().map(|n| hex::encode(n.id)).collect(),
+            result: None,
+        });
         log::info!("Synchronizing with {} neighbours", neighbours.len());
         let mut progress = Progress::default();
         if tokio::time::timeout(SYNC_DEADLINE, self.synchronize(neighbours, &mut progress))
@@ -225,6 +306,14 @@ impl KademliaProtocol {
         {
             progress.partial();
             log::warn!("Synchronization reached its deadline");
+        }
+        #[cfg(feature = "testbed")]
+        {
+            let mut trace = self.trace();
+            if let Some(pass) = trace.passes.last_mut() {
+                pass.result = Some(progress.clone());
+            }
+            trace.finished = progress.end != End::Partial || trace.passes.len() == 2;
         }
         let Progress { end, listed, taken } = progress;
         let counts = format!("{listed} keys listed, {taken} records taken");
@@ -378,7 +467,14 @@ impl KademliaProtocol {
                     fetched
                 };
                 let what = match fetched {
-                    Fetched::Listed(record) => return self.write_pulled(&key, record).await,
+                    Fetched::Listed(record) => {
+                        let taken = self.write_pulled(&key, record).await;
+                        #[cfg(feature = "testbed")]
+                        if taken == Taken::Written {
+                            self.note_install(claim.hash, source.node.id, true);
+                        }
+                        return taken;
+                    }
                     Fetched::Broken => "did not show the record it listed",
                     Fetched::Moved => "showed a position above the one it listed",
                     Fetched::Silent => "did not answer for the record it listed",
@@ -763,6 +859,11 @@ impl Taken {
 }
 
 /// A completed pass covers the lists received, never a global snapshot.
+#[cfg_attr(
+    feature = "testbed",
+    derive(Clone, serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
 #[derive(Debug, Default, PartialEq, Eq)]
 enum End {
     #[default]
@@ -772,6 +873,7 @@ enum End {
     WriteFailed,
 }
 
+#[cfg_attr(feature = "testbed", derive(Clone, serde::Serialize))]
 #[derive(Default)]
 struct Progress {
     listed: usize,

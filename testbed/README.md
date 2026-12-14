@@ -182,6 +182,7 @@ default; Y.1541 bounds delay variation at 50 ms for classes 0 and 1.
 | `ctl NODE lie on` / `lie v0` / `lie list` / `lie off` | Answer every `FindHash` with a made-up position far ahead, or with position 0 under a made-up hash, neither of which it can show; or answer `ListKeys` with the keys it holds far ahead under made-up hashes, then made-up keys page after page; or stop (testbed builds only) |
 | `ctl NODE get DID` | Read a DID; `get TARGET --from NODE` also takes a node name |
 | `ctl NODE storage` | Records this node holds, with their signing key |
+| `ctl NODE sync DID` | Local signing key for the DID, its installation source, live record count and startup passes. No network lookup |
 | `ctl NODE counters` | What this node sent since it started (`src/counters.rs`) |
 | `ctl NODE lookups` | The lookups this node ended since the last `lookups`, and the most requests it had waiting at one time; then starts both again |
 | `ctl NODE routing` | This node's closest contacts |
@@ -557,29 +558,87 @@ is counted as the current version, an older one, another record (signed by a
 key of no version of the DID: a forgery) or nothing. With the persistent
 attacker running, forged records are sent to every node throughout.
 
+### Startup synchronization (S1)
+
+From the repository root, with the host settings for the 127-node testbed,
+run the two-round pilot first. Use a new directory for the full S1 series.
+
+```bash
+python3 testbed/run_s1.py /tmp/s1-pilot
+python3 testbed/run_s1.py /tmp/s1-full --full
 ```
-testbed/measure.py sync --rounds 20 [--liars 5] [--counters]
-```
+
+Each invocation builds the current commit with the local `Cargo.lock`.
+Uncommitted changes to the build inputs, drivers or runner stop it before
+the clean checkout. It checks the revision label and asks the isolated
+binary for its control schema, then passes the immutable image id and
+only the `sync` section to the campaign runner. The pilot runs two rounds
+per condition, the full series 20. Both use the existing seven conditions.
+Check the pilot logs before starting the longer run.
+
+For a single series on an already running testbed use
+`testbed/measure.py sync --rounds 20 --counters`. Before publication the
+driver checks every container's image, control schema and startup state.
+It waits at most 100 s for earlier pulls to end. Docker control requests
+have deadlines, including a limit of 10 s or the remaining observation
+time, whichever is shorter, for each sample.
 
 `measure.py sync` measures the synchronization of a node that starts. Each
 round the owner publishes a new DID and rotates `--rotations` times (1);
 then a replica holding the current position crashes and comes back empty,
-with no rotation after it, so that nobody sends it the record: it asks its
-neighbours once it has looked itself up. With `--liars L` the `L` nodes
+with no rotation after it. It asks its neighbours once it has looked
+itself up. With `--liars L` the `L` nodes
 closest to it, never the owner, lie in `ListKeys` (`ctl <node> lie list`)
-for the round. It prints, from when the replica answers again, how long it
-takes to hold the current position (it polls its storage every 100 ms, up
-to `--wait`, 35 s, beyond the 30 s of a synchronization), how many
-`ListKeys` it sent since it started, from its counters, and how many
-records it holds then: a made-up key is never shown, so never stored. A
-round in which it sent no `ListKeys` does not measure the synchronization,
-and the summary counts those rounds. A round in which no replica holds the
-current position is recorded as skipped, with the reason, out of every
-measure; the summary gives the rounds measured of those run, and if none
-could be, the file is written and the command fails. It refuses a testbed started with
+for the round. Rebuild the testbed image for the `sync DID` command.
+The driver polls it at 100 ms intervals from when the replica answers,
+records the first observation of the current position (`refilled_ms`) and
+keeps the same conditions through the last pass and the counter snapshot.
+A partial first pass can take 30 s, wait 30–35 s, then run another 30 s.
+The default `--wait` is 100 s. A successful first pass ends the wait early.
+Even an early refill can be followed by a retry for other records.
+
+The JSON records the responsible nodes seen holding the current position
+before the restart (`current_holders_before`), each pass's selected neighbours
+and result (`sync.passes`), the final sample time (`observed_ms`) and the
+record held then (`holds`). A selected neighbour need not have answered.
+`sync.finished` means the task ended, even if the second pass was partial
+or no healthy neighbour remained for the retry.
+
+The node tracks up to 4096 installations by SHA-256 per listen. For the
+exact bytes held, `origin.peer` gives the neighbour and `origin.pass`
+gives 1 or 2 for a pull. A STORE has a null pass. A renewal leaves the
+origin unchanged. A STORE alone does not identify why the sender sent
+it. A STORE or an unknown origin for the target invalidates the S1 round.
+An empty replica after a finished pull is a valid negative result.
+With `--counters`, the replica's `ListKeys` count and the network totals
+use the same snapshot. They cover the entire pull, so traffic can include
+a retry that earlier measurements missed.
+The summary counts refills first seen beyond the old 35 s window. For
+each missing version it checks whether another responsible node outside
+the liars was seen holding it before the restart and, if so, whether
+either pass selected such a node. These counts describe the neighbours
+selected. They cannot establish which records a neighbour returned.
+
+An unfinished pull, a missing or zero `ListKeys` count or an inconsistent
+trace stops the series after saving the sample. The driver attempts to
+restore every test switch even on error and requires confirmation before
+continuing. A skipped round (no eligible current holder) also makes the
+series exit unsuccessfully. The driver refuses a testbed started with
 `--data-dir`, whose replica holds its records again as soon as it starts
 (a record read back from disk was counted as refilled in about a
 millisecond), or with `--no-sync`, whose replica never asks.
+
+**Recovery.** The driver prints the checkpoint path at the start. Each
+round replaces the JSON atomically after flushing it, then flushes its
+directory. The runner keeps these files in `OUT/checkpoints/`. A manual
+run uses `testbed/.generated/`. After an interruption repeat the individual
+`measure.py sync` command from the log with the same arguments and
+`--resume PATH` pointing to that checkpoint. The driver checks the
+configuration, image, container ids, arguments and all saved rounds,
+marks the resumption in `resumed_after` and starts at the next round.
+This resumes one series on the same live testbed. A completed series, an
+invalid round or a recreated network requires a fresh series. Keep the
+original data for diagnosis.
 
 Measured on 2026-11-26 before `9faef5c`, 10 nodes, `k` = 3, LAN, an image
 of the working tree: a replica restarted empty among honest neighbours

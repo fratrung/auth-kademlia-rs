@@ -59,7 +59,12 @@ else
     R=20 R_LOSS=40 R_COUNTERS=10 CHURN_SECS=600 OUTAGE_ROUNDS=5
     OUTAGE_LOST="4 7 8 12 16" READS_LOST="8 12 16 20" DATA_LOST="4 8 12 16 20"
 fi
-if [ -n "$(docker ps -a --filter name=tb- --format '{{.Names}}')" ]; then
+docker_query() {
+    python3 -I -c 'import subprocess, sys
+sys.exit(subprocess.run(["docker", *sys.argv[1:]], timeout=30).returncode)' "$@"
+}
+containers=$(docker_query ps -a --filter name=tb- --format '{{.Names}}') || exit 1
+if [ -n "$containers" ]; then
     echo "testbed containers are already there: take that network down first" >&2
     exit 1
 fi
@@ -349,7 +354,7 @@ data_dir() { # D1: the crashes of A2, E4, L1 and L2 with every node's
 
 echo "=== $(date '+%F %T') start ($([ "$PILOT" -eq 1 ] && echo "pilot: ")$SECTIONS) on $IMAGE," \
     "swap ${SWAP_START} MiB" | tee -a "$LOG"
-provenance=$(docker image inspect --format \
+provenance=$(docker_query image inspect --format \
     '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE") \
     || stop_run "no image $IMAGE"
 echo "=== $IMAGE $provenance" | tee -a "$LOG"

@@ -24,9 +24,9 @@ what changed and what it fixed. This file keeps what a change must not break.
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 530 tests on Linux
-cargo test --features counters       # 535: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 539: also the testbed's lie switches and the skip of the synchronization
+cargo test                           # all 532 tests on Linux
+cargo test --features counters       # 537: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 543: also the lie switches, synchronization skip, origins and control command
 cargo test <name>                    # single test, e.g. test_key_rotation_is_published_with_set
 cargo test --lib retry_tests -- --nocapture  # STORE requests, receipts and copies after a fixed lookup
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
@@ -481,9 +481,10 @@ All RPCs are serialised with `bincode` and framed with a
   lower position is `Stale`; another record at the stored position is
   `Conflict` once its signature verifies, and the stored record stays. The
   network check runs only at a replica that holds nothing.
-- **`set()` publishes every position and reads no copy first** (ADR 0005,
-  open point 27): one node lookup, then the STOREs, so an identical retry
-  completes missing replicas. Remote candidates plus the local node are
+- **`set()` publishes every position without a prior value lookup** (ADR 0005,
+  open point 27). Check the local copy before the node lookup and again
+  on a local refusal, including a live copy held only on disk
+  (`current_served`, `Turn::Wait`). Remote candidates plus the local node are
   truncated to `k` (`select_responsible_nodes`); the local copy is written by
   the rules of a replica, without the network check. A refusal (`Conflict`,
   `Stale`) counts only once the replica shows its record (`FindValue`, all at
@@ -720,7 +721,8 @@ All RPCs are serialised with `bincode` and framed with a
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
-| `src/**` (inline) | 404 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 4 more |
+| `testbed/node.rs` | 1 with `--features testbed` | The synchronization trace and local record on the control socket |
+| `src/**` (inline) | 406 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 5 more |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.
@@ -824,6 +826,10 @@ testbed/testbed.py ctl node-3 publish
 testbed/testbed.py down
 ```
 The binaries are built only with `--features testbed` (the image enables it).
+For S1 use `testbed/run_s1.py` from the revision to measure. It defaults
+to the pilot. `testbed/s1.py` keeps atomic round checkpoints and separates
+an unsuccessful pull from an invalid measurement. The testbed tracks
+installations by record hash. A renewal must preserve the original source.
 `up --data-dir` keeps every node's records across restarts; `up --no-sync`
 (`Server::skip_synchronization`) keeps a replica restarted empty empty, which
 the attacks on a restarted replica (A1, A4, A5 of `EXPERIMENTS.md`) need.

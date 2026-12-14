@@ -271,6 +271,18 @@ application.
 - The Docker demonstration shares the new DID between publisher and retriever
   through a temporary volume.
 
+### Fixed
+
+- The testbed's `measure.py sync` now observes both passes, attributes
+  the target record to its actual installation and saves each round
+  atomically. An unfinished pull or a missing measurement fails the series.
+  The new S1 runner checks the image and control command before the pilot.
+
+- `set_detailed` now checks a live local record held only on disk before
+  publishing and again if the local replica refuses the write. Previously,
+  the publisher could report `ReplicaConflict` even when its own copy proved
+  `SignedAgain`, `OtherDocument` or `NewerVersion`.
+
 ### Removed
 
 - DIDs based on UUIDs, the `auth_signature` of updates, the `Update` request,

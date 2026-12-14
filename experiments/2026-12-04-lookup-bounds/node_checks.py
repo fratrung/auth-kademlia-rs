@@ -23,16 +23,19 @@ from pathlib import Path
 CGROUPS = Path("/sys/fs/cgroup/system.slice")
 
 
+def docker(*args, check=True):
+    """Bound each daemon request, including the fallback inside a container."""
+    return subprocess.run(["docker", *args], timeout=30, capture_output=True, text=True, check=check)
+
+
 def running_nodes():
-    names = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True,
-                           text=True, check=True).stdout.split()
+    names = docker("ps", "--format", "{{.Names}}").stdout.split()
     return sorted((n for n in names if re.fullmatch(r"tb-node-\d+", n)), key=lambda n: int(n.rsplit("-", 1)[1]))
 
 
 def cgroups():
     nodes = running_nodes()
-    ids = subprocess.run(["docker", "inspect", "--format", "{{.Name}} {{.Id}}", *nodes],
-                         capture_output=True, text=True, check=True).stdout.split("\n")
+    ids = docker("inspect", "--format", "{{.Name}} {{.Id}}", *nodes).stdout.splitlines()
     stats = {}
     for line in filter(None, ids):
         name, full_id = line.strip().lstrip("/").split()
@@ -49,8 +52,7 @@ def udp():
     nodes = running_nodes()
     stats = {}
     if nodes:
-        containers = subprocess.run(["docker", "inspect", "--format", "{{.Name}} {{.State.Pid}}", *nodes],
-                                    capture_output=True, text=True, check=True).stdout.splitlines()
+        containers = docker("inspect", "--format", "{{.Name}} {{.State.Pid}}", *nodes).stdout.splitlines()
         for line in containers:
             name, pid = line.strip().lstrip("/").split()
             if pid == "0":
@@ -58,8 +60,7 @@ def udp():
             try:
                 snmp = (Path("/proc") / pid / "net/snmp").read_text()
             except OSError:
-                snmp = subprocess.run(["docker", "exec", name, "cat", "/proc/net/snmp"],
-                                      capture_output=True, text=True, check=True).stdout
+                snmp = docker("exec", name, "cat", "/proc/net/snmp").stdout
             fields, values = (row.split()[1:] for row in snmp.splitlines() if row.startswith("Udp:"))
             counts = dict(zip(fields, map(int, values), strict=True))
             if not {"RcvbufErrors", "InErrors"} <= counts.keys():
@@ -71,7 +72,7 @@ def udp():
 def logs():
     report = {"errors": {}, "panics": {}, "warnings": Counter(), "unread": {}}
     for node in running_nodes() + stopped_nodes():
-        out = subprocess.run(["docker", "logs", node], capture_output=True, text=True, check=False)
+        out = docker("logs", node, check=False)
         if out.returncode:
             # The log may have stopped partway: what came is still checked.
             # Docker's message is the last line on stderr.
@@ -94,8 +95,7 @@ def logs():
 def stopped_nodes():
     """Nodes killed during the run: their logs are kept until the network is
     taken down."""
-    names = subprocess.run(["docker", "ps", "--all", "--filter", "status=exited", "--format", "{{.Names}}"],
-                           capture_output=True, text=True, check=True).stdout.split()
+    names = docker("ps", "--all", "--filter", "status=exited", "--format", "{{.Names}}").stdout.split()
     return [n for n in names if re.fullmatch(r"tb-node-\d+", n)]
 
 

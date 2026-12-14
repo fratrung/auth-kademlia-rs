@@ -375,10 +375,12 @@ node has no live contact, retries its bootstrap seeds.
 *Source: [`docs/design/publish.mmd`](docs/design/publish.mmd).*
 
 SET publishes a record of any position: the first publication of a DID and
-every rotation are the same operation. The owner finds the `k` closest nodes
-with a node lookup and sends them the record as STORE, the owner included if
-it is one of them. It reads no copy first: the replicas decide by what they
-hold and check the network themselves (section 7). A replica that refuses
+every rotation are the same operation. The publisher checks its own copy,
+including a live record held only on disk. If that copy proves a conflict
+or a higher position, publication stops here. Otherwise a node lookup finds
+the `k` closest nodes and the publisher sends them the record as STORE,
+itself included if it is one of them. There is no prior value lookup.
+The replicas check the network themselves (section 7). A replica that refuses
 counts only once it shows why: the owner asks it for its record, checks that
 a replica holding it would refuse, and verifies it. The outcome is reported
 per replica:

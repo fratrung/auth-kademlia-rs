@@ -1,8 +1,8 @@
 //! SET: publish a record of any position on the `k` nodes closest to its
 //! key, and report how many of them hold it (`SetReport`, `SetOutcome`).
 //!
-//! `set` reads no copy first: it finds the closest nodes and sends them the
-//! record (Kademlia, section 2.3). A replica that refuses counts only once it
+//! `set` checks its local copy, then finds the closest nodes and sends them
+//! the record (Kademlia, section 2.3). A replica that refuses counts only once it
 //! shows a record that proves why, a higher position or another record at
 //! the same position, with a valid signature. Any other refusal, and any
 //! number of them, is a replica that did not store.
@@ -13,7 +13,7 @@ use crate::auth_handler::rules::{decide_locally, shown_against, Conflict, Held, 
 use crate::crawling::{LookupNodes, NodeSpiderCrawl, RPCFindResponse, SpiderProtocol};
 use crate::node::{select_responsible_nodes, Node};
 use crate::protocol::StoreStatus;
-use crate::storage::{ReplaceStatus, StorageWriteStatus};
+use crate::storage::{ReplaceStatus, StorageWriteStatus, Turn};
 use crate::utils::{digest, digest_bytes, ID_LEN, STATUS_LIST_KEY};
 
 use super::{dht_key, Server};
@@ -233,8 +233,8 @@ impl Server {
             };
         }
 
-        // This node's own copy is evidence like any replica's.
-        let Some((local, _)) = self.storage.current(&dkey).await else {
+        // This node's own copy is evidence even when held only on disk.
+        let Some((local, _)) = self.storage.current_served(&dkey, Turn::Wait).await else {
             return SetOutcome::Rejected {
                 reason: SetRejection::Unavailable,
                 report: SetReport::default(),
@@ -408,8 +408,8 @@ impl Server {
             report.expected_replicas
         );
 
-        // What the replicas that refused show: this node's copy as it is, the
-        // others' fetched by `FindValue`, all at once.
+        // The local copy may have changed during discovery. Read it again
+        // on refusal and fetch the other replicas' copies by `FindValue`.
         let mut shown: Vec<Option<Vec<u8>>> = vec![];
         if store_local {
             let status = self.store_locally(&dkey, &value).await;
@@ -417,7 +417,7 @@ impl Server {
             if is_refusal(status) {
                 shown.push(
                     self.storage
-                        .current(&dkey)
+                        .current_served(&dkey, Turn::Wait)
                         .await
                         .and_then(|(record, _)| record),
                 );
@@ -477,6 +477,8 @@ impl Server {
 mod tests {
     use crate::auth_handler::test_tree::TreeOwner;
     use crate::auth_handler::DIDSignatureVerifierHandler;
+    use crate::durable::test_dir::TestDir;
+    use crate::storage::{ForgetfulStorage, IStorage, DEFAULT_MAX_STORAGE_BYTES, DEFAULT_TTL};
 
     use super::*;
 
@@ -622,6 +624,91 @@ mod tests {
             let proven = shown.iter().fold(Proof::Nothing, |a, b| weightier(a, *b));
             assert_eq!(proven, decides, "{shown:?}");
         }
+    }
+
+    async fn publisher_with_disk_copy(dir: &TestDir, owner: &TreeOwner, held: &[u8]) -> Server {
+        let open = |budget| {
+            ForgetfulStorage::persistent(dir.path(), DEFAULT_TTL, budget).expect("data directory")
+        };
+        assert_eq!(
+            open(DEFAULT_MAX_STORAGE_BYTES).set(owner.key.to_vec(), held.to_vec()),
+            StorageWriteStatus::Stored
+        );
+        // Restart with room for the position and digest alone.
+        let store = Arc::new(open(128));
+        let (cached, remembered) = store.snapshot(&owner.key);
+        assert!(cached.is_none());
+        assert!(remembered.is_some_and(|r| r.on_disk));
+        let handler = Arc::new(DIDSignatureVerifierHandler::new("unused"));
+        let mut publisher = Server::new(handler, 20, 3, None, Some(store), false);
+        publisher.listen(0, "127.0.0.1").await.expect("listen");
+        publisher
+    }
+
+    #[tokio::test]
+    async fn a_disk_copy_proves_a_refusal_before_and_after_the_lookup() {
+        let owner = TreeOwner::new(1);
+        let v5 = owner.record(5, Some(b"4"));
+        let held = owner.record(6, Some(&v5));
+        let dir = TestDir::new();
+        let mut publisher = publisher_with_disk_copy(&dir, &owner, &held).await;
+        for (incoming, reason) in [
+            (owner.record(6, Some(&v5)), SetRejection::SignedAgain),
+            (owner.record(6, Some(b"other")), SetRejection::OtherDocument),
+            (v5, SetRejection::NewerVersion),
+        ] {
+            assert_ne!(incoming, held);
+            assert_eq!(
+                publisher.set_detailed(&owner.did, incoming.clone()).await,
+                SetOutcome::Rejected {
+                    reason,
+                    report: SetReport::default()
+                }
+            );
+            // Enter after discovery as if the copy arrived during the lookup.
+            let stale = reason == SetRejection::NewerVersion;
+            assert_eq!(
+                publisher
+                    .set_digest_detailed(&owner.did, owner.key, incoming, LookupNodes::default())
+                    .await,
+                SetOutcome::Rejected {
+                    reason,
+                    report: SetReport {
+                        expected_replicas: 1,
+                        conflict_rejections: usize::from(!stale),
+                        stale_rejections: usize::from(stale),
+                        ..SetReport::default()
+                    },
+                }
+            );
+        }
+        assert_eq!(publisher.get(&owner.did).await, Some(held));
+        assert!(publisher.storage.snapshot(&owner.key).0.is_none());
+        publisher.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_damaged_disk_copy_leaves_a_local_refusal_unproven() {
+        let owner = TreeOwner::new(1);
+        let held = owner.record(6, Some(b"5"));
+        let dir = TestDir::new();
+        let mut publisher = publisher_with_disk_copy(&dir, &owner, &held).await;
+        let file = dir.path().join(format!("{}.rec", hex::encode(owner.key)));
+        std::fs::write(file, b"damaged").expect("damage the record file");
+        let incoming = owner.record(6, Some(b"other"));
+        assert_eq!(
+            publisher.set_detailed(&owner.did, incoming).await,
+            SetOutcome::Rejected {
+                reason: SetRejection::ReplicaConflict,
+                report: SetReport {
+                    expected_replicas: 1,
+                    conflict_rejections: 1,
+                    unproven_refusals: 1,
+                    ..SetReport::default()
+                },
+            }
+        );
+        publisher.stop().await;
     }
 
     /// A lookup that stopped at its bound with nodes left to ask may have
