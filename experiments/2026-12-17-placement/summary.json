@@ -1,0 +1,132 @@
+{
+  "before": {
+    "due_v0": 1260
+  },
+  "after_restart": {
+    "due_v0": 1260
+  },
+  "extra_dids": 0,
+  "extra_nodes": 0,
+  "initial_reads": {
+    "remote": {
+      "v0": 6741
+    },
+    "total": {
+      "v0": 8001
+    },
+    "due_local": {
+      "v0": 1260
+    }
+  },
+  "evidence": {
+    "list": {
+      "count": 0,
+      "peer_outside": 0,
+      "global_closer": {
+        "n": 0
+      },
+      "sender_closer": {
+        "n": 0
+      },
+      "receiver_closer": {
+        "n": 0
+      },
+      "detectable": 0
+    },
+    "welcome": {
+      "count": 0,
+      "peer_outside": 0,
+      "global_closer": {
+        "n": 0
+      },
+      "sender_closer": {
+        "n": 0
+      },
+      "receiver_closer": {
+        "n": 0
+      },
+      "detectable": 0
+    }
+  },
+  "restart_passes": {
+    "complete": 64
+  },
+  "drops": 0,
+  "remote_v0": [],
+  "rotations": {
+    "complete": 63
+  },
+  "after_rotation": {
+    "due_v1": 1260
+  },
+  "reads": {
+    "remote": {
+      "v1": 6741
+    },
+    "total": {
+      "v1": 8001
+    },
+    "due_local": {
+      "v1": 1260
+    }
+  },
+  "after_reads": {
+    "due_v1": 1260
+  },
+  "owner": {
+    "due_v1": 1260
+  },
+  "owner_reports": {
+    "complete": 63
+  },
+  "after_actions": {
+    "due_v1": 1260
+  },
+  "elapsed": 2.0392021110019414,
+  "last_reads": {
+    "remote": {
+      "v1": 6741
+    },
+    "total": {
+      "v1": 8001
+    },
+    "due_local": {
+      "v1": 1260
+    }
+  },
+  "final": {
+    "due_v1": 1260
+  },
+  "arms": {
+    "wait": {
+      "count": 0,
+      "dids": 0,
+      "outcomes": {},
+      "ms": {
+        "n": 0
+      }
+    },
+    "push": {
+      "count": 0,
+      "dids": 0,
+      "outcomes": {},
+      "ms": {
+        "n": 0
+      }
+    },
+    "repair": {
+      "count": 0,
+      "dids": 0,
+      "outcomes": {},
+      "ms": {
+        "n": 0
+      }
+    }
+  },
+  "other_writes": [],
+  "udp": {
+    "InDatagrams": 528687,
+    "NoPorts": 3,
+    "OutDatagrams": 522572
+  }
+}

@@ -4,7 +4,8 @@ Status: Accepted, 2026-12-12 (proposed 2026-11-25). Point 6 was implemented
 in `164bace`. The [retry tests](../../src/protocol/sync/tests/retry.rs)
 cover a second pass after a partial list, contention, a failed write and
 shutdown. The earlier [S1 experiments](../../EXPERIMENTS.md) measured the
-original startup pull before the retry was added.
+original startup pull before the retry was added. Point 7 adds the
+receiver's placement check on 2026-12-17.
 
 ## Context
 
@@ -173,7 +174,8 @@ a lower position than the one that exists.
    messages in reassembly), none from a neighbour after two records it
    listed and did not show, verifies on the blocking pool capped at the
    number of cores, and stops at its storage budget and 30 s after it
-   sends its first list request. Each pass keeps what it wrote. With neighbours that answer, an empty node takes
+   sends its first list request. Each pass keeps what it wrote. The
+   following estimates predate point 7. With neighbours that answer, an empty node takes
    the records of DIDs in about 0.1 s at a round trip of 13.6 ms and 0.6 s
    at 70.4 ms (the testbed's WAN Europe and Trans-Atlantic profiles), and
    in about 1 and 5 s with ten times as many records; a lost request adds
@@ -209,6 +211,49 @@ a lower position than the one that exists.
    is no third pass. Stopping the node cancels the wait or the pull.
    A write already admitted to the disk thread can still finish.
 
+7. **Check new DID placements at the receiver (2026-12-17).** The
+   neighbour's routing table can omit closer contacts. An extra copy can
+   remain readable at an old sequence after rotation. After merging the
+   lists, check each distinct new DID in priority order with the same
+   node lookup and placement rule as publication. Run at most three such
+   lookups concurrently, with 350 ms each and two seconds shared inside
+   the 30 second pass. Exclude only on a complete lookup with no known
+   unresponsive IDs and `k` closer respondents. The local table alone
+   can include departed contacts. On uncertainty fetch normally without
+   adding a retry. Preserve the existing rules for updates, including
+   disk-only copies, and the Status List. See [experiments 2B through
+   2G](../../EXPERIMENTS.md) and the [regression tests](../../src/protocol/sync/tests/placement.rs).
+
+## Evidence behind the restart policy
+
+- **Rebuild contacts after join.** Reuse the [configured routing ID](../integration.md#routing-identity)
+  to keep XOR distances stable and discover live contacts from seeds.
+  A saved table would still need liveness checks. It cannot say which
+  contacts now belong near each DID. At `k = 20`, the [routing comparison](../../experiments/2026-12-15-routing/README.md)
+  found the same ten neighbours under all four policies. Refreshing by
+  common prefix length raised mean join traffic from 112 to 251 KiB
+  with the current table. That simulation did not test persistence.
+- **Check the merged keys at the receiver.** This avoids repeating a
+  lookup at each lister. A local count saved about 7 ms per healthy
+  restart in [2D](../../experiments/2026-12-17-budget/README.md), but
+  in [2E](../../experiments/2026-12-17-churn/README.md) it would have
+  rejected 12 of 16 newly required placements after a contact left.
+- **Limit verification and preserve availability.** Three concurrent
+  lookups reduced the mean healthy batch from 380 to 151 ms in 2D.
+  With one paused peer, 62 of 65 intended keys timed out in parallel
+  mode. Requiring confirmation would have withheld those fetches.
+  The 350 ms and two-second limits reserve time for fetching. They are
+  operating choices tested on WAN Europe. Slower links can leave more
+  checks inconclusive and permit extra copies.
+- **Keep one retry after 30–35 seconds.** In [2G](../../experiments/2026-12-17-retry/README.md),
+  maintenance often restored a contact about 20 seconds after the first
+  pass when the holder returned after 10 or 15 seconds. The current
+  window recovered 40 of 60 records, against 20 with 10–15 seconds and
+  14 with 5–10 seconds. The random offset spreads requests across nodes.
+  None of these windows covered every outage. In [S1](../../EXPERIMENTS.md#21-s1-through-both-passes-on-bf87ed7)
+  repeating the same lists from persistently dishonest peers added no
+  records in 99 second passes.
+
 ## Consequences
 
 A complete pass covers the work visible in the lists. A neighbour can
@@ -220,9 +265,10 @@ With DID records only a node holds about `k` records, so
 a synchronization is one page from each of ten neighbours with `k` = 20,
 about 14 KB, plus the records it fetches: about twenty, 140 KB, for an
 empty node, and none for a node that missed nothing. Each record travels
-once, whatever the number of neighbours that list it. An empty node's
-synchronization costs about what one republication of one record costs,
-167 KiB (`EXPERIMENTS.md`, R1) for one complete pass. The join's refreshes add
+once, whatever the number of neighbours that list it. These estimates
+exclude the additional node lookups for new DID candidates in point 7.
+More distinct offers can increase that traffic even when no record
+is eventually fetched. The join's refreshes add
 one node lookup per bucket further away than the closest neighbour, a few
 with 127 nodes, once per start, and fill the routing table that the
 synchronization and the welcome replication use, which waited an hour
@@ -353,6 +399,9 @@ tests choose.
 | A node restarts from its data directory after a rotation it missed | It holds the higher position without a republication |
 | A node restarts from its data directory after a record it should hold was first published | It holds that record |
 | A node restarts from its data directory and nothing changed | It fetches no record |
+| A complete lookup returns `k` closer respondents for a new DID | Skip that fetch |
+| The lookup is inconclusive or its budget expires | Keep the ordinary verified fetch eligible |
+| A live copy falls outside the closest `k` | Still accept a verified rotation |
 | A neighbour lists the position the node holds, under another hash | Nothing is fetched; the record held stays |
 | Twenty nodes answered its lookup | It asks ten: the closest first, then each time the farthest from those chosen |
 | `k` = 3: three nodes answered its lookup, its table holds more | It asks the ten closest it knows |

@@ -1,0 +1,245 @@
+{
+  "before": {
+    "due_v0": 1260
+  },
+  "after_restart": {
+    "due_v0": 1260,
+    "extra_v0": 114
+  },
+  "extra_dids": 41,
+  "extra_nodes": 35,
+  "initial_reads": {
+    "due_local": {
+      "v0": 1260
+    },
+    "total": {
+      "v0": 8001
+    },
+    "remote": {
+      "v0": 6741
+    }
+  },
+  "evidence": {
+    "list": {
+      "count": 114,
+      "peer_outside": 24,
+      "global_closer": {
+        "n": 114,
+        "median": 23.0,
+        "p95": 28,
+        "p99": 30,
+        "max": 32,
+        "mean": 23.271929824561404,
+        "min": 20
+      },
+      "sender_closer": {
+        "n": 114,
+        "median": 16.0,
+        "p95": 19,
+        "p99": 19,
+        "max": 19,
+        "mean": 15.842105263157896,
+        "min": 7
+      },
+      "receiver_closer": {
+        "n": 114,
+        "median": 15.0,
+        "p95": 25,
+        "p99": 27,
+        "max": 32,
+        "mean": 16.605263157894736,
+        "min": 6
+      },
+      "detectable": 30
+    },
+    "welcome": {
+      "count": 0,
+      "peer_outside": 0,
+      "global_closer": {
+        "n": 0
+      },
+      "sender_closer": {
+        "n": 0
+      },
+      "receiver_closer": {
+        "n": 0
+      },
+      "detectable": 0
+    }
+  },
+  "restart_passes": {
+    "complete": 64
+  },
+  "drops": 0,
+  "remote_v0": [
+    [
+      "node-82",
+      "did:iiot:iA8MQHk7-WI_hdZ2jq6Sudr8nSsbV3eyB_tn5tocNl0"
+    ],
+    [
+      "node-82",
+      "did:iiot:mlCstBc8bW6pMq0QhU9cO9BPj1seBEgd8M-NlXy8IEc"
+    ],
+    [
+      "node-82",
+      "did:iiot:mkLEIYapBUXx5cYf50KY2wnLN8rQp2-MRMKkDxu5RDg"
+    ]
+  ],
+  "rotations": {
+    "complete": 63
+  },
+  "after_rotation": {
+    "due_v1": 1260,
+    "extra_v0": 114
+  },
+  "reads": {
+    "due_local": {
+      "v1": 1260
+    },
+    "total": {
+      "v1": 7884,
+      "v0": 117
+    },
+    "remote": {
+      "v1": 6624,
+      "v0": 3
+    },
+    "extra_local": {
+      "v0": 114
+    }
+  },
+  "after_reads": {
+    "due_v1": 1260,
+    "extra_v0": 114,
+    "extra_v1": 2
+  },
+  "owner": {
+    "due_v1": 1260,
+    "extra_v0": 114,
+    "extra_v1": 2
+  },
+  "owner_reports": {
+    "complete": 63
+  },
+  "after_actions": {
+    "due_v1": 1260,
+    "extra_v1": 80,
+    "extra_v0": 36
+  },
+  "elapsed": 6.022153631000037,
+  "last_reads": {
+    "due_local": {
+      "v1": 1260
+    },
+    "total": {
+      "v1": 7965,
+      "v0": 36
+    },
+    "remote": {
+      "v1": 6625
+    },
+    "extra_local": {
+      "v1": 80,
+      "v0": 36
+    }
+  },
+  "final": {
+    "due_v1": 1260,
+    "extra_v1": 80,
+    "extra_v0": 36
+  },
+  "arms": {
+    "wait": {
+      "count": 37,
+      "dids": 14,
+      "outcomes": {
+        "v0": 36,
+        "v1": 1
+      },
+      "ms": {
+        "n": 0
+      }
+    },
+    "push": {
+      "count": 36,
+      "dids": 13,
+      "outcomes": {
+        "v1": 36,
+        "repaired": 36,
+        "saw_stale": 36
+      },
+      "ms": {
+        "n": 36,
+        "median": 81.45,
+        "p95": 114.5,
+        "p99": 114.9,
+        "max": 114.9,
+        "mean": 88.76944444444445,
+        "min": 63.6
+      }
+    },
+    "repair": {
+      "count": 41,
+      "dids": 14,
+      "outcomes": {
+        "v1": 41,
+        "confirmed": 41
+      },
+      "ms": {
+        "n": 41,
+        "median": 16.0,
+        "p95": 16.8,
+        "p99": 30.6,
+        "max": 30.6,
+        "mean": 16.48780487804878,
+        "min": 15.7
+      }
+    }
+  },
+  "other_writes": [
+    {
+      "node": "node-59",
+      "peer": "node-93",
+      "rank": 21,
+      "new": false,
+      "origin": {
+        "pass": null,
+        "peer": "f1b474d1f2d5ca1dcd6ab2ae77f353b9925dadfe7b990ffd32fda7ff82977ad3"
+      },
+      "welcome_counts": [
+        20
+      ]
+    },
+    {
+      "node": "node-61",
+      "peer": "node-119",
+      "rank": 21,
+      "new": true,
+      "origin": {
+        "pass": null,
+        "peer": "44d7098515ac8a25bb0dda135fa64a333e714e52429bc68cfb495c77d4113277"
+      },
+      "welcome_counts": [
+        20
+      ]
+    },
+    {
+      "node": "node-71",
+      "peer": "node-85",
+      "rank": 21,
+      "new": true,
+      "origin": {
+        "pass": null,
+        "peer": "ca47a70eaa7a87d4c2a3a75910fa41cf65169b231507c6525595f5d973f384cf"
+      },
+      "welcome_counts": [
+        19
+      ]
+    }
+  ],
+  "udp": {
+    "InDatagrams": 507812,
+    "NoPorts": 3,
+    "OutDatagrams": 501896
+  }
+}

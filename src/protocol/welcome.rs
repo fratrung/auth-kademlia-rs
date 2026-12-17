@@ -28,6 +28,28 @@ pub(super) const WELCOME_SCAN_CHUNK: usize = 256;
 
 const REPLICATION_CONCURRENCY: usize = 4;
 
+/// The closest existing holder sends the record. The sorted neighbours
+/// exclude both the sender and the recipient, so count the sender too
+/// when deciding whether the recipient is among the k closest.
+fn should_replicate(
+    sender: &Node,
+    recipient: &Node,
+    key: &Node,
+    neighbors: &[Node],
+    k: usize,
+) -> bool {
+    let own = sender.distance_to(key);
+    if neighbors
+        .first()
+        .is_some_and(|first| first.distance_to(key) <= own)
+    {
+        return false;
+    }
+    let distance = recipient.distance_to(key);
+    let closer = neighbors.partition_point(|peer| peer.distance_to(key) < distance);
+    closer + usize::from(own < distance) < k
+}
+
 /// A node's place in the replication queue (`take_place`), given back when
 /// dropped: once its replication is over, and also when it panics or its
 /// task is aborted.
@@ -121,13 +143,10 @@ impl KademliaProtocol {
     }
 
     /// Send a node that just joined or just came back the records it should
-    /// hold. Replication fires only when `new_node_close` AND `this_closest`
-    /// are both true; `node` is left out of the neighbours it is compared
-    /// with.
+    /// hold according to this node's routing table.
     async fn replicate_to(self: &Arc<Self>, node: &Node) {
         log::info!("Discovered or returning node: {}", node);
 
-        let self_node = self.source_node.clone();
         // Compact the list in place. No record bytes are needed to choose
         // a recipient, and later sends may need a newer position.
         let mut keys = self.storage.replication_keys(0);
@@ -142,16 +161,7 @@ impl KademliaProtocol {
 
                 let neighbors = router.find_neighbors(&key_node, Some(node));
 
-                let new_node_close = match neighbors.last() {
-                    Some(last) => node.distance_to(&key_node) < last.distance_to(&key_node),
-                    None => true,
-                };
-                let this_closest = match neighbors.first() {
-                    Some(first) => self_node.distance_to(&key_node) < first.distance_to(&key_node),
-                    None => true,
-                };
-
-                if new_node_close && this_closest {
+                if should_replicate(&self.source_node, node, &key_node, &neighbors, self.ksize) {
                     keys[selected] = key;
                     selected += 1;
                 }
@@ -272,6 +282,32 @@ mod tests {
         id
     }
 
+    #[test]
+    fn welcome_matches_xor_placement_even_with_fewer_than_k_contacts() {
+        let key = Node::from_id(welcome_key());
+        let peers: Vec<_> = (2..=24).map(|d| Node::from_id(id_at_distance(d))).collect();
+        for k in [1, 3, 5, 20] {
+            for count in 0..=k {
+                for (sender, recipient) in [(&peers[0], &peers[22]), (&peers[22], &peers[0])] {
+                    let others = &peers[1..1 + count];
+                    let mut candidates = others.to_vec();
+                    candidates.push(recipient.clone());
+                    let (_, selected) =
+                        crate::node::select_responsible_nodes(sender, &key, candidates, k);
+                    let closest = others
+                        .iter()
+                        .all(|p| sender.distance_to(&key) < p.distance_to(&key));
+                    assert_eq!(
+                        should_replicate(sender, recipient, &key, others, k),
+                        closest && selected.contains(recipient),
+                        "k={k}, contacts={count}, sender={:?}",
+                        sender.id
+                    );
+                }
+            }
+        }
+    }
+
     /// A node that holds the record of `welcome_key`, serving.
     async fn node_with_record() -> Arc<KademliaProtocol> {
         let protocol = test_protocol(Arc::new(TestHandler::new(true, true)), false).await;
@@ -280,6 +316,43 @@ mod tests {
             .set(welcome_key().to_vec(), b"record".to_vec());
         serve(&protocol);
         protocol
+    }
+
+    /// With the sender at distance one and a contact at distance 22,
+    /// either candidate beats the farthest of the 20 other contacts.
+    /// Only the first belongs in the 20 closest including the sender.
+    #[tokio::test]
+    async fn welcome_sends_to_rank_twenty_but_not_twenty_one() {
+        let protocol = node_with_record().await;
+        let (twentieth, inside) = raw_peer(id_at_distance(20)).await;
+        let (twenty_first, outside) = raw_peer(id_at_distance(21)).await;
+        {
+            let mut router = protocol.router.write().await;
+            for d in (2..=19).chain([22]) {
+                router.add_contact(Node::from_id(id_at_distance(d)));
+            }
+            router.add_contact(inside.clone());
+            router.add_contact(outside.clone());
+            for peer in [&inside, &outside] {
+                let contacts = router.find_neighbors(&Node::from_id(welcome_key()), Some(peer));
+                assert_eq!(contacts.len(), 20);
+                assert_eq!(contacts.last().unwrap().id, id_at_distance(22));
+            }
+        }
+
+        let ack = async {
+            let (frame, from) = read_frame(&twentieth).await;
+            assert!(matches!(frame.message, RpcMessage::Store { key, .. } if key == welcome_key()));
+            let reply = RpcMessage::StoreResult {
+                status: crate::protocol::StoreStatus::Stored,
+            };
+            send_raw(&twentieth, from, frame.msg_id, false, reply).await;
+        };
+        tokio::join!(protocol.replicate_to(&inside), ack);
+        tokio::select! {
+            _ = protocol.replicate_to(&outside) => {}
+            _ = read_frame(&twenty_first) => panic!("sent a record to the 21st node"),
+        }
     }
 
     /// A peer at `distance` from the key makes contact and is sent the record,

@@ -1,12 +1,17 @@
 # Experiments
 
-This file collects the experiments that validate how AuthKademlia nodes and the
-DHT behave, run on the Docker testbed (`testbed/`) against the current code:
-how fast a record is published, rotated and read, what it costs in traffic,
-what an attacker who reads the network can achieve, and how many copies of a
-record survive crashes; and, without Docker, what a node takes in memory
-and on disk and what it writes (R1). The measurements that led to fixes are in
-`testbed/README.md` and in the commit history; they are not repeated here.
+This file records measurements of publication, rotation, reads, resource
+use and recovery across successive revisions. Each campaign uses the
+code and conditions identified in its section.
+
+**Current startup policy, 17 December 2026.** The receiver checks new
+DID placements after merging lists. In the [latest 2B run](experiments/2026-12-17-placement/README.md)
+the check averaged 126 ms across 64 empty restarts. All 1,260 expected
+copies held V1 after rotation. The [readiness study](experiments/2026-12-17-readiness/README.md)
+separates reachability, remote resolution and local placement.
+The [decision record](docs/adr/0007-pull-records-when-a-node-starts.md#evidence-behind-the-restart-policy)
+links the tradeoffs to their measurements. The earlier full campaigns
+and S1 timings below predate receiver verification.
 
 The results are those of the current record format (ADR 0006): a DID commits
 to a tree of 64 rotation keys, a record proves its own key against the DID, an
@@ -18,8 +23,8 @@ of answers) and, where it was measured, with `main` before it (ADR 0004).
 Since ADR 0007 a node that starts asks its neighbours for the records it
 should hold. The whole campaign was run again on that code (2026-11-26):
 each experiment gives its results next to those of ADR 0006, and S1
-measures the synchronization itself. A replica restarted empty now refills
-itself within about 65 ms in WAN Europe, before the rotation or the attack
+measured the synchronization itself. In that run a replica restarted empty
+refilled itself in about 65 ms in WAN Europe, before the rotation or the attack
 that followed its restart in E4, A1, A4 and A5: those runs no longer
 exercise the check of an empty replica at a later position, and the results
 of that check under attack were those of ADR 0006 (section 1) until the
@@ -27,7 +32,7 @@ whole campaign ran again on `7053285` (2026-12-13, section 20), with those
 attacks on a replica that does not synchronize at start.
 
 Each experiment states the question it answers, how it is run, what is
-measured, the results and how to read them. The raw data of the current runs
+measured, the results and how to read them. The raw data of the November campaigns
 is in `experiments/2026-11-26-adr0007/` and `experiments/2026-11-23-adr0006/`
 (section 1); that of the comparisons in `experiments/2026-11-11-adr0005/`
 and `experiments/2026-11-11-owner-outage/`. K1 compares lookups in rounds
@@ -63,6 +68,9 @@ passes of the pull (2026-12-14) in `experiments/2026-12-14-s1/`.
 19. [P1. A second STORE after a receipt](#19-p1-a-second-store-after-a-receipt)
 20. [The campaign again on `7053285`](#20-the-campaign-again-on-7053285)
 21. [S1 through both passes on `bf87ed7`](#21-s1-through-both-passes-on-bf87ed7)
+    - [Routing comparison](#routing-table-and-join-refresh-15-december), [baseline](#stable-network-before-restart-16-december) and [empty restarts](#empty-restarts-16-december)
+    - [2B and Welcome](#2b-extra-copies-after-rotation-16-december), [2C lookup accuracy](#2c-receiver-lookups-before-fetching-17-december), [2D budget](#2d-receiver-verification-under-a-time-budget-17-december) and [2E churn](#2e-a-closer-peer-leaves-after-join-17-december)
+    - [2F readiness](#2f-readiness-during-synchronization-17-december), [2G retry](#2g-second-pass-delay-and-contact-recovery-17-december) and [2B with the production check](#2b-repeated-with-the-receiver-check-enabled-17-december)
 22. [Summary](#22-summary)
 23. [How to reproduce](#23-how-to-reproduce)
 
@@ -1614,9 +1622,236 @@ first sample in which its pull had ended.
   independent uniform DID keys, the ten fixed node ids and three current
   responsible replicas before each restart.
 
+### Follow-up on loopback
+
+Two checks on the protocol of `df60a92` isolate the questions left by
+S1. They contribute no rounds to the table above.
+
+- **A holder temporarily unavailable.** A listening replica knew one
+  holder. Its first list request and all copies went unanswered. The
+  first pass ended partial with no record. The holder began serving on
+  the same address with its record already in storage. The maintenance
+  probe restored the contact. The replica still held nothing until the
+  second pass fetched the exact record from that holder. The first test
+  used the real retry delay and finished in 35.18 s. The regression test
+  advances Tokio time only after the probe succeeds. This checks recovery
+  when the contact becomes healthy before the retry.
+- **The neighbours of node-10.** In two series of 20 joins on Linux,
+  the other nine nodes were honest and reachable on distinct loopback
+  addresses. They held no records. With the ten S1 ids, `k = 3` and
+  seeds 1, 2 and 3, node-10 selected every healthy primary contact in
+  its table, six or seven per join. In all 40 joins node-7 was absent
+  even from the replacement list. Giving node-10 all nine addresses as
+  seeds selected all nine in both controls.
+
+The bucket containing node-10 had depth one in all 40 joins. Node-7
+shares that first bit with node-10. The three closest other nodes to
+node-10 are 3, 4 and 1. Once the lookup of its own id ends, the join
+refreshes buckets outside its own, so it makes no further lookup targeted
+inside that half of the id space. This explains how discovery can miss
+node-7. The original round 8 recorded only the selected neighbours, so
+we cannot reconstruct its exact table. The loopback check starts peers
+sequentially and stops node-10 cleanly between joins.
+
+**Does repeating bootstrap help?** The extended loopback check starts
+node-10 with the same 32-byte id and an empty routing table on each
+trial. After its first pull ends it calls `bootstrap` twice more with
+seeds 1, 2 and 3. A separate fresh start per trial tries a single extra
+node lookup instead. Its target shares the prefix of the local bucket,
+flips the next bit of the joining node's id and takes the remaining
+bits from a digest of the trial number. It needs no information about
+node-7. The lookup is confined to the test.
+
+One run of [the check](tests/s1_join.rs), 20 starts per group. Contacts
+are the sum of healthy contacts across all starts after each step.
+Traffic counts just what node-10 sent in that step, including the pull
+in the initial join. The other nine nodes stay up between trials.
+
+| Group and step | Healthy contacts / 20 | Node-7 healthy | Datagrams sent | Bytes sent |
+|---|---:|---:|---:|---:|
+| Repeated bootstrap, initial join | 130 / 20 | 0/20 | 380 | 26350 |
+| Second bootstrap | 137 / 20 | 0/20 | 237 | 18225 |
+| Third bootstrap | 139 / 20 | 0/20 | 253 | 19585 |
+| Local lookup, initial join | 126 / 20 | 0/20 | 372 | 25794 |
+| One lookup in the other half of the local bucket | 156 / 20 | 13/20 | 90 | 7650 |
+
+Neither extra bootstrap sent a ListKeys request. The synchronization
+trace stayed unchanged. The local lookup raised the mean contact count
+from 6.3 to 7.8. In these trials every time node-7 was registered it
+was healthy. Refresh targets vary between runs. This comparison measures
+discovery in one topology with no records. Whether an extra lookup
+before the first pull improves recovery remains open.
+
+```sh
+cargo test --features testbed --lib a_holder_back_after_a_timeout
+cargo test --features testbed --test s1_join -- --nocapture
+```
+
+### Routing table and join refresh, 15 December
+
+The [offline comparison](experiments/2026-12-15-routing/README.md)
+ran the node crawl on 32 sets of ids for each network size from 10
+to 10,000. It varied the table and the refresh at the end of the join.
+A refresh by common prefix length (CPL) searches each distance band
+farther than the closest known contact, including bands inside the
+local bucket. The model counts which holders a pull would ask.
+All peers answer. No record is transferred.
+
+With the current table and one uniformly chosen current copy among
+the other replicas, changing only the refresh raised coverage from
+92.27% to 98.71% at `k = 3` and from 89.98% to 98.03% at `k = 5`.
+Mean join traffic rose by 19% and 35%. Fixed and progressively split
+CPL tables kept fewer contacts and had slightly lower single-copy
+coverage. They did slightly better when every copy was current.
+
+At `k = 20`, all four policies chose the same ten neighbours on each
+of 1,280 restarts. Single-copy coverage was 40.75%. With all copies
+current it was 99.83%. Mean join traffic rose from 112 to 251 KiB
+with the CPL refresh on the current table. These bytes count requests
+and answers up to the start of the pull. The next comparison for that
+setting should vary which neighbours the pull asks. For smaller k,
+test the CPL refresh before the first pull on live nodes.
+
+### Stable network before restart, 16 December
+
+The [127-node baseline](experiments/2026-12-16-baseline/README.md)
+used WAN Europe, k = 20 and alpha = 3. Each node published one DID
+and read all 127. All 16,129 GETs returned the expected record.
+The 13,589 remote reads averaged 15.46 ms (p95 15.8 ms), including
+15.35 ms in the lookup and 3.016 requests on average. The 2,540 local
+reads averaged 0.45 ms. Before and after the reads, all 2,540 expected
+replicas held the published version and no other node held a copy.
+There were no restarts or rotations.
+
+### Empty restarts, 16 December
+
+The [restart experiment](experiments/2026-12-16-restart/README.md)
+started with fresh DIDs and all 2,540 expected replicas on 127 nodes.
+Each node in turn restarted with its original ID and empty storage,
+then read every DID. All 16,129 reads matched. Remote GET averaged
+15.70 ms and 3.50 requests immediately after restart. Each startup
+pull ended in one pass. Among the expected copies, 2,531 arrived
+through the pull and nine through STORE.
+
+After all restarts the network also held 743 copies outside the
+global top 20, including 339 supplied by earlier extra holders.
+Another sweep with four readers left seven further copies via STORE.
+There were no rotations. Experiment 2B below tests extra copies after
+a rotation on a fresh network.
+
+In a separate 154-node control, none of a restarting replica's 20
+nearest neighbours held its DID. The pull finished with no keys.
+Given the DID, two remote GETs returned it in 15.2 and 14.7 ms with
+three requests each. Neither installed it locally.
+
+### 2B. Extra copies after rotation, 16 December
+
+The [instrumented run](experiments/2026-12-16-rotation/README.md)
+kept 63 owners up and restarted 64 other nodes in turn. All 114
+extra copies came through startup synchronization. The sender counted
+7 to 19 closer nodes where the global count was 20 to 32. The receiver
+already knew at least 20 in 30 cases.
+
+All 1,260 intended copies reached V1. All 114 extras stayed at V0,
+even after owner republication. The first read sweep after rotation
+returned V0 locally on all 114 extras and remotely on 3 of 6,627
+network reads. Explicit repair using the expected public key hash
+updated 41/41 copies. A push from the extra holder updated 36/36.
+One of 37 untreated copies received V1 via STORE during that window.
+The daily timer and expiry were outside this test.
+
+### Welcome placement after counting the sender, 16 December
+
+The [2B rerun](experiments/2026-12-16-rotation/welcome/README.md)
+compared the two welcome rules using the same contacts at each decision.
+The old rule would have sent five records to nodes ranked 21st to 24th.
+The new rule skipped all five because the sender already knew 20 closer
+nodes including itself. The UDP regression separately verifies delivery
+at rank 20. All 1,260 intended copies were restored. The 130 additional
+copies came through ListKeys and were still at V0 after owner republication.
+
+### 2C. Receiver lookups before fetching, 17 December
+
+The [diagnostic build and replay](experiments/2026-12-17-listkeys/README.md)
+ran a node lookup for every distinct key without enforcing the decision.
+The 64 restarted nodes recovered all 646 intended copies they had lost.
+No other key was offered in this run. All 1,260 placements were present
+and all 8,001 reads after rotation returned V1. The lookups averaged
+330 ms and 202 outgoing FindNode datagrams per restart.
+
+On fresh restarts using the 812 archived receiver/key pairs from the
+welcome rerun, the lookup would keep all 682 intended copies and reject
+all 130 extras. A separate interrupted replay with an unavailable node
+hit both synchronization deadlines. A serial lookup batch ahead of all
+fetches can exhaust the time available to recover records.
+
+### 2D. Receiver verification under a time budget, 17 December
+
+The [60 diagnostic restarts](experiments/2026-12-17-budget/README.md)
+compared normal fetching with serial, three concurrent and locally
+prefiltered concurrent lookups. All finished in one pass. Each lookup
+had 350 ms within a shared two-second budget. The hybrid check averaged
+144 ms with healthy peers and 1,354 ms when an owner was paused after
+listing. Under silence it identified all three extra offers but timed
+out for 62 of 65 intended placements. All records were still fetched.
+Requiring a positive decision would sacrifice availability in this case.
+
+### 2E. A closer peer leaves after join, 17 December
+
+In [48 boundary probes](experiments/2026-12-17-churn/README.md) every
+lookup correctly excluded the receiver with all nodes up. When a closer
+peer left, local counting would have excluded 12 of 16 newly intended
+placements. All 24 departure lookups timed out. Preserving candidates
+on timeout would keep the 16 intended placements and allow eight extras.
+This replay measured decisions only, with no documents published.
+
+### 2F. Readiness during synchronization, 17 December
+
+Across [36 empty restarts](experiments/2026-12-17-readiness/README.md)
+the first remote GET after bootstrap succeeded before all intended
+records were present. With the experimental parallel filter enabled,
+mean times from container start to a PONG, remote GET completion and
+full expected placement were 234, 422 and 629 ms. With one owner paused
+before restart they were 226, 2,891 and 4,263 ms. Most of the wait for
+the remote GET was in bootstrap. All passes completed without a retry.
+
+### 2G. Second-pass delay and contact recovery, 17 December
+
+In [180 real-time loopback trials](experiments/2026-12-17-retry/README.md)
+one of ten contacts held the only record and missed the first pass.
+For equal numbers of returns 2, 5, 10, 15, 25 and 40 seconds after that
+pass, retrying after 5–10, 10–15 and 30–35 seconds recovered 14, 20
+and 40 records out of 60 respectively. Only the current window covered
+returns after 10 or 15 seconds. No window covered the last two cases.
+All second passes reported complete, including 106 that asked only
+the nine healthy contacts without the record. These are controlled
+outage scenarios, not a population estimate.
+
+### 2B repeated with the receiver check enabled, 17 December
+
+The [production check on 127 nodes](experiments/2026-12-17-placement/README.md)
+averaged 126 ms over 64 restarts. All 638 expected offers were installed.
+All 1,260 placements held V1 after rotation and all 8,001 subsequent
+reads returned V1. This run received no extra offers. In a separate
+controlled test, a holder listed V0 to rank 21. With the check disabled
+that receiver installed V0 and served it after the 20 closest holders
+had V1. With the check enabled it skipped the extra copy and read V1.
+
 ## 22. Summary
 
-Validated on the code of ADR 0006, again with the synchronization at
+**Startup studies, 15–17 December.** Each study below used different
+inputs. The times refer to different parts of startup.
+
+| Study | Finding |
+|---|---|
+| Routing and baseline | At `k = 20`, four simulated policies selected the same neighbours. The stable Docker network resolved all 16,129 reads. |
+| Empty restarts and 2B | All 2,540 expected copies returned, with 743 extras. In the separate Welcome rerun, all 130 extras still held V0 after rotation. |
+| 2C–2E | Network lookups classified all 812 replayed pairs correctly in 2C. Three parallel checks averaged 151 ms per healthy batch in 2D. In 2E a local veto would have lost 12 of 16 newly required placements. |
+| 2F | In all 36 restarts the remote GET succeeded before local alignment. With the experimental filter and healthy peers, mean times from container start were 234 ms to PONG, 422 ms to GET completion and 629 ms to alignment. |
+| 2G | The existing 30–35 s retry recovered 40/60 records in the controlled outage grid. All 106 misses across the three windows still reported a complete second pass. |
+| Production check | Mean time from container start to observed completion was 712 ms, including 126 ms of placement checking. No extra keys were offered. A separate controlled rotation showed the benefit of rejecting rank 21. |
+
+**Historical campaigns.** Validated on the code of ADR 0006, again with the synchronization at
 start of ADR 0007, once more on `7053285` (section 20), and S1 again on
 `bf87ed7` (section 21):
 - **Publication and availability.** 100 first publications in a network of
@@ -1632,8 +1867,8 @@ start of ADR 0007, once more on `7053285` (section 20), and S1 again on
   taken the position before from its neighbours when the rotation comes,
   and a rotation takes half as long on WAN (46 ms in Europe, 219 ms across
   the Atlantic).
-- **Synchronization at start** (S1). A replica restarted empty holds its
-  records again in about 65 ms in WAN Europe. At 127 nodes this cost about
+- **Synchronization at start** (S1, before receiver verification). A replica
+  refilled in about 65 ms in WAN Europe. At 127 nodes this cost about
   47 KiB in all on 2026-11-26 and about 110 KiB since the join's lookups of
   `42aa05c`. Neighbours that lie in `ListKeys` made no replica write a
   wrong record in 140 rounds, then in 140 more observed through both

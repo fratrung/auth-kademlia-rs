@@ -51,6 +51,92 @@ fn incomplete_page() -> RpcMessage {
     }
 }
 
+/// One known holder misses every copy of the first list request. Let the
+/// server's maintenance tick rediscover it before the second pass.
+#[cfg(feature = "testbed")]
+#[tokio::test]
+async fn a_holder_back_after_a_timeout_supplies_the_record_on_the_second_pass() {
+    use crate::network::Server;
+    use tokio::time::sleep;
+
+    let owner = TreeOwner::new(1);
+    let record = owner.record(0, None);
+    let (socket, contact) = raw_peer([2; ID_LEN]).await;
+    let mut replica = Server::new(
+        Arc::new(CountingDidHandler::new()),
+        3,
+        3,
+        Some([1; ID_LEN]),
+        None,
+        false,
+    );
+    replica.listen(0, "127.0.0.1").await.unwrap();
+    let protocol = replica.protocol.as_ref().unwrap();
+    protocol.router.write().await.add_contact(contact.clone());
+    protocol.start_synchronization(&[]).await;
+    let (frame, _) = read_frame(&socket).await;
+    assert!(matches!(frame.message, RpcMessage::ListKeys { .. }));
+    timeout(RPC_TIMEOUT + Duration::from_secs(2), async {
+        while protocol.synchronization_trace()["passes"][0]["result"].is_null() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("first pass did not time out");
+    let first = protocol.synchronization_trace();
+    assert_eq!(first["passes"][0]["result"]["end"], "partial");
+    assert_eq!(first["passes"][0]["result"]["taken"], 0);
+    assert!(protocol.router.read().await.has_failures(&contact.id));
+    assert!(!replica.storage.contains_live(&owner.key));
+
+    // Discard the unanswered copies. Start serving on the same endpoint
+    // with an existing record, so there is no welcome STORE.
+    while socket.try_recv(&mut [0; 1500]).is_ok() {}
+    let storage = Arc::new(ForgetfulStorage::new(-1));
+    storage.set(owner.key.to_vec(), record.clone());
+    let holder = Arc::new(KademliaProtocol::new(
+        contact.clone(),
+        Arc::new(socket),
+        storage,
+        3,
+        3,
+        Arc::new(CountingDidHandler::new()),
+        None,
+    ));
+    serve(&holder);
+    timeout(Duration::from_secs(12), async {
+        while protocol.router.read().await.live_contacts() == 0 {
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("maintenance did not restore the contact");
+    assert!(!replica.storage.contains_live(&owner.key));
+    // Both the RPC timeout and the recovery probe ran in real time.
+    // Skip only the remainder of the 30–35 second retry delay.
+    pause();
+    advance(Duration::from_secs(36)).await;
+    resume();
+    timeout(Duration::from_secs(5), async {
+        while protocol.synchronization_trace()["finished"] != true {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("retry did not end");
+    let trace = protocol.synchronization_trace();
+    assert_eq!(trace["passes"].as_array().unwrap().len(), 2);
+    assert_eq!(trace["passes"][1]["result"]["end"], "complete");
+    assert_eq!(trace["passes"][1]["result"]["taken"], 1);
+    assert_eq!(replica.storage.get(&owner.key).as_ref(), Some(&record));
+    assert_eq!(protocol.record_origin(&record)["pass"], 2);
+    assert_eq!(
+        protocol.record_origin(&record)["peer"],
+        hex::encode(contact.id)
+    );
+    replica.stop().await;
+}
+
 #[tokio::test]
 async fn the_retry_asks_current_neighbours_and_fetches_only_missing_records() {
     let held = TreeOwner::new(1);
@@ -69,6 +155,10 @@ async fn the_retry_asks_current_neighbours_and_fetches_only_missing_records() {
     assert!(
         matches!(answer(&node, &peer, incomplete_page()).await, RpcMessage::ListKeys { after: Some(k), .. } if k == held.key)
     );
+    assert!(matches!(
+        answer(&node, &peer, RpcMessage::FindNodeResult { nodes: vec![] }).await,
+        RpcMessage::FindNode { key, .. } if key == held.key
+    ));
     assert!(
         matches!(answer(&node, &peer, RpcMessage::FindValueHit {value: a.clone()}).await, RpcMessage::FindValue {key, ..} if key == held.key)
     );
@@ -112,6 +202,10 @@ async fn the_retry_asks_current_neighbours_and_fetches_only_missing_records() {
         )
         .await,
         RpcMessage::ListKeys { after: None, .. }
+    ));
+    assert!(matches!(
+        answer(&node, &next, RpcMessage::FindNodeResult { nodes: vec![] }).await,
+        RpcMessage::FindNode { key, .. } if key == missing.key
     ));
     assert!(
         matches!(answer(&node, &next, RpcMessage::FindValueHit {value:b.clone()}).await, RpcMessage::FindValue {key,..} if key == missing.key)

@@ -2,6 +2,8 @@
 # peer2 waits for that file and retrieves the record (ADR 0005). The DID is
 # the hash of the first document, so it changes on every run: like a real
 # verifier, the retriever learns it from outside, here the shared volume.
+# Public routing ids are fixed for this demo only. Provision a different
+# random id for each device when deploying a network.
 
 services:
   seed:
@@ -9,6 +11,7 @@ services:
     container_name: dht_seed
     environment:
       - NODE_PORT=5678
+      - NODE_ID=c865f7143f516fbf0c79c8a573eb8f62d5d7742f77f8fbb80aa3d808d6ff4595
       - IS_SEED=true
       - RUST_LOG=info
     networks:
@@ -22,6 +25,7 @@ services:
     container_name: dht_peer_1
     environment:
       - NODE_PORT=5679
+      - NODE_ID=8e722b12de84f0d09f7b8333e6b8081bd433ec7da53fc7b3f8d4d6472d37448c
       - BOOTSTRAP_ADDR=172.20.0.10:5678
       - ROLE=publisher
       - RUST_LOG=info
@@ -38,6 +42,7 @@ services:
     container_name: dht_peer_2
     environment:
       - NODE_PORT=5680
+      - NODE_ID=f464cfc74920cea9109b5847209c2439e1cc1736bb45288f1ce76b3d8eec9b1c
       - BOOTSTRAP_ADDR=172.20.0.10:5678
       - ROLE=retriever
       - RUST_LOG=info
@@ -54,6 +59,7 @@ services:
     container_name: dht_peer_3
     environment:
       - NODE_PORT=5681
+      - NODE_ID=2eac0d11df67496da11bf92f8cc9695c5fef25be54adf03a568e217a31416363
       - BOOTSTRAP_ADDR=172.20.0.10:5678
       - ROLE=publisher
       - RUST_LOG=info

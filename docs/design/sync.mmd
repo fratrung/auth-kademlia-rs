@@ -1,28 +1,40 @@
 sequenceDiagram
     autonumber
-    participant B as Node that starts,<br/>empty or from its disk
-    participant N as Neighbours it asks
-    participant L as A neighbour that listed<br/>the highest position
-    Note over B: join over: a lookup of its own id, then one<br/>in each bucket farther than its closest neighbour.<br/>Of the closest nodes it knows, max(k/2, 10)<br/>spread across the tree, one per IP address
-    par to each neighbour asked
-        loop page after page, while more follow, within 5 s
-            B->>N: ListKeys(after the last key received)
-            N-->>B: KeyList: key, position, SHA-256 of the keys<br/>B should hold, one datagram
+    participant A as Restarted node A
+    participant N as Neighbours near A
+    participant P as Peers near the key
+    participant H as Holder listing the key
+    Note over A,N: After join, synchronize in the background.<br/>At k = 20 and alpha = 3, ask up to 10<br/>of the 20 closest known neighbours.
+    loop First pass and at most one retry, 30 s per pass
+        loop Pages in key order, up to 5 s for all lists
+            A->>N: ListKeys(cursor)
+            N-->>A: KeyList(key, sequence, SHA-256)
         end
-    end
-    Note over N: one page at a time, whoever asks:<br/>a request that comes meanwhile gets no answer
-    Note over B: per key, the highest position listed,<br/>only if B lacks it or holds a lower one,<br/>the keys listed by more neighbours first
-    loop at most 4 at once, 2 per neighbour, within 30 s
-        B->>L: FindValue(key)
-        L-->>B: its record, or nothing
-        alt it hashes to the entry, is in the tree at that position<br/>and its signature verifies
-            rect rgba(47, 143, 78, 0.10)
-            Note over B: written by the rules of a replica
+        Note over A,N: Merge by key. Prioritize keys listed by more neighbours.<br/>Check the highest sequence first.
+        loop New DID candidates only, up to 3 lookups at once
+            A->>P: Iterative FindNode(key)
+            P-->>A: Nearest known contacts
+            Note over A,P: Allow 350 ms per lookup within 2 s for the batch.
+            alt Complete lookup with k closer respondents and no failures
+                rect rgba(201, 138, 27, 0.10)
+                Note over A,P: Recheck local state. Skip the fetch if this is still a new replica.
+                end
+            else A belongs in the replica set, or the result is uncertain
+                Note over A,P: Keep the candidate, including on timeout or exhausted budget.
             end
-        else not shown, or not the record listed
-            rect rgba(201, 138, 27, 0.10)
-            Note over B: the next neighbour that listed it,<br/>then a lower position, else a republication brings it
-            Note over B: a neighbour that twice does not show a record it listed,<br/>nor a higher position, is asked for no more records
+        end
+        loop Eligible records and updates, 4 fetches at once, 2 per holder
+            A->>H: FindValue(key)
+            H-->>A: Record or no value
+            alt Listed record matches and verifies
+                rect rgba(47, 143, 78, 0.10)
+                Note over A,H: Apply local replica rules before writing.
+                end
+            else Missing or invalid record
+                Note over A,H: Try another source, then a lower listed position if eligible.
             end
+        end
+        opt Only after a partial first pass
+            Note over A,N: Wait 30–35 s. Select healthy neighbours again.<br/>Start fresh lists if any are available.
         end
     end

@@ -120,10 +120,13 @@
   router's read lock per `WELCOME_SCAN_CHUNK` (256) records, since the insert
   needs the write lock. A full bucket's oldest contact is pinged at most once
   at a time (`oldest_pings_in_flight`).
-- **Replication to a new node** (`replicate_to`, §2.5, as Python
-  AuthKademlia): only when the new node is closer than the farthest of the `k`
-  neighbours and this node closer than the nearest. The new node, already in
-  the table, is left out of the comparison.
+- **Replication to a new or returning node** (`replicate_to`, §2.5).
+  Exclude the recipient when finding the sorted neighbours. The sender
+  must be closer to the key than every other existing contact. Count
+  contacts closer than the recipient, including the sender if closer.
+  Send only when that count is below `k`, even with a sparse table.
+  Comparing against the farthest of `k` other contacts admitted rank
+  `k + 1` (`welcome_sends_to_rank_twenty_but_not_twenty_one`).
 - `schedule_stats_log()` logs a `[stats]` line every 60 s; it counts records
   with `live_count`, which copies none.
 
@@ -149,7 +152,17 @@
     page at a time (`building_page`); a request meanwhile gets no answer.
   - The requester takes at most `MAX_PAGES` (64) per neighbour, drops a page
     out of order or too long, waits `LIST_DEADLINE` (5 s) for the lists, and
-    fetches per key the highest position listed when it would take it
+    merges entries by key. `check_placement` runs up to three node lookups
+    concurrently in merge order. Each has 350 ms within two seconds shared
+    per pass. The lookup owns its RPC tasks and cancellation drops them.
+    Only complete results with no unresponsive IDs and at least `k` answers
+    may exclude a new DID via `select_responsible_nodes`. A timeout alone
+    leaves the fetch eligible and does not trigger a retry. Preserve
+    updates to live records (including disk-only ones), busy keys and
+    Status List semantics. Recheck excluded keys before skipping a fetch
+    in case a concurrent STORE installed a record. See
+    `src/protocol/sync/tests/placement.rs`.
+  - The requester fetches per key the highest position listed when it would take it
     (`would_take`): keys listed by more neighbours first (`merge`), four at
     once and two per neighbour. A neighbour that has `BROKEN_LISTS_LIMIT` (2)
     times not shown a record it listed (none, another that is not higher, one

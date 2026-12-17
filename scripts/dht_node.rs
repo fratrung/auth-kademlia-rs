@@ -3,6 +3,8 @@
 /// Environment variables
 /// ─────────────────────
 /// NODE_PORT       UDP port to listen on (default: 5678)
+/// NODE_ID         stable routing id, 32 bytes as 64 hex digits. Assign
+///                 once per node. Omit for a temporary random id.
 /// IS_SEED         if set, skip bootstrap and act as permanent seed
 /// BOOTSTRAP_ADDR  <ip>:<port> of the seed to bootstrap from
 /// ROLE            "publisher" (default) | "retriever"
@@ -26,6 +28,7 @@ use auth_kademlia_rs::auth_handler::owner::OwnerTree;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
 use auth_kademlia_rs::network::Server;
 use auth_kademlia_rs::storage::{ForgetfulStorage, DEFAULT_MAX_STORAGE_BYTES, DEFAULT_TTL};
+use auth_kademlia_rs::utils::ID_LEN;
 
 use auth_kademlia_rs::crypto::mldsa;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -122,7 +125,29 @@ fn decode_record(record: &[u8]) -> Option<String> {
     serde_json::to_string_pretty(&doc).ok()
 }
 
+fn configured_id(value: Option<std::ffi::OsString>) -> std::io::Result<Option<[u8; ID_LEN]>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let mut id = [0; ID_LEN];
+    let invalid = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "NODE_ID must contain exactly {} hexadecimal digits",
+                ID_LEN * 2
+            ),
+        )
+    };
+    hex::decode_to_slice(value.to_str().ok_or_else(invalid)?, &mut id).map_err(|_| invalid())?;
+    Ok(Some(id))
+}
+
 async fn start_server(port: u16, max_storage_bytes: usize) -> std::io::Result<Server> {
+    let node_id = configured_id(std::env::var_os("NODE_ID"))?;
+    if node_id.is_none() {
+        log::warn!("NODE_ID unset: using a temporary routing id for this process");
+    }
     let issuer_path = PathBuf::from("issuer.bin");
     if !issuer_path.exists() {
         log::warn!(
@@ -138,9 +163,12 @@ async fn start_server(port: u16, max_storage_bytes: usize) -> std::io::Result<Se
             )?,
             Err(_) => ForgetfulStorage::with_max_storage_bytes(DEFAULT_TTL, max_storage_bytes),
         };
-    let mut server = Server::new(handler, 20, 3, None, Some(Arc::new(storage)), true);
+    let mut server = Server::new(handler, 20, 3, node_id, Some(Arc::new(storage)), true);
     server.listen(port, "0.0.0.0").await?;
-    log::info!("Node listening on 0.0.0.0:{}", port);
+    log::info!(
+        "Node listening on 0.0.0.0:{port}, id {}",
+        hex::encode(server.node.id)
+    );
     Ok(server)
 }
 
@@ -346,4 +374,41 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     server.stop().await;
     log::info!("Node stopped gracefully");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_configured_id_survives_reconstruction_without_a_routing_table() {
+        let value = "00Ab".repeat(16);
+        let make_server = || {
+            Server::new(
+                Arc::new(DIDSignatureVerifierHandler::new("unused")),
+                20,
+                3,
+                configured_id(Some(value.clone().into())).unwrap(),
+                None,
+                false,
+            )
+        };
+        let first = make_server().node.id;
+        assert_eq!(hex::encode(first), value.to_ascii_lowercase());
+        assert_eq!(make_server().node.id, first);
+        assert_eq!(configured_id(None).unwrap(), None);
+    }
+
+    #[test]
+    fn a_bad_configured_id_never_falls_back_to_random() {
+        for value in [
+            String::new(),
+            "a".repeat(63),
+            "b".repeat(65),
+            "g".repeat(64),
+        ] {
+            let err = configured_id(Some(value.into())).unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        }
+    }
 }

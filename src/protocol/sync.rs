@@ -23,8 +23,8 @@ use tokio::sync::Semaphore;
 
 use crate::auth_handler::rules::{decide_locally, Held, Local};
 use crate::auth_handler::tree::tree_form;
-use crate::crawling::{RPCFindResponse, SpiderProtocol};
-use crate::node::Node;
+use crate::crawling::{LookupNodes, NodeSpiderCrawl, RPCFindResponse, SpiderProtocol};
+use crate::node::{select_responsible_nodes, Node};
 use crate::protocol::messages::{record_hash, KeyEntry, RpcMessage, RECORD_HASH_LEN};
 use crate::routing::RoutingTable;
 use crate::storage::{Remembered, StorageWriteStatus};
@@ -140,6 +140,11 @@ const FETCHES_PER_NEIGHBOUR: usize = 2;
 /// with `k` = 3, the 3 closest held no copy of 4% to 6% of the keys a node
 /// should hold, the 10 closest of none.
 const MIN_ASKED: usize = 10;
+
+// Bound the extra work before fetching, within the existing pass deadline.
+const PLACEMENT_LOOKUPS: usize = 3;
+const PLACEMENT_TIMEOUT: Duration = Duration::from_millis(350);
+const PLACEMENT_BUDGET: Duration = Duration::from_secs(2);
 
 /// Records a neighbour may fail to show, of those it listed, before it is
 /// asked for no more: it says it holds none, shows another record that is
@@ -372,8 +377,12 @@ impl KademliaProtocol {
         let wanted = merge(&lists);
         drop(lists);
         progress.listed = wanted.len();
+        let excluded = self.check_placement(&wanted).await;
         let sources: Vec<Source> = neighbours.iter().map(Source::new).collect();
-        let mut pending = wanted.iter();
+        // A concurrent STORE may have made this an update since the lookup.
+        let mut pending = wanted
+            .iter()
+            .filter(|item| !excluded.contains(&item.key) || !self.needs_placement_check(item));
         let mut running = FuturesUnordered::new();
         // Drain admitted fetches after a storage failure. The only await
         // in this loop polls all the fetches (DESIGN, section 12).
@@ -393,6 +402,85 @@ impl KademliaProtocol {
                 Some(Taken::Failed) => progress.end = End::WriteFailed,
             }
         }
+    }
+
+    /// Only new DID placements need a lookup. Keep updates, including those
+    /// to live disk-only records, on the ordinary verification path.
+    fn needs_placement_check(&self, item: &Wanted) -> bool {
+        let key = &item.key;
+        if *key == digest(STATUS_LIST_KEY) || self.storage.writing(key) {
+            return false;
+        }
+        match self.storage.snapshot(key) {
+            (Some(_), _) => false,
+            (None, Some(marker)) => {
+                !marker.on_disk
+                    && item
+                        .claims
+                        .iter()
+                        .any(|claim| marker.accepts(claim.seq, || claim.hash))
+            }
+            (None, None) => true,
+        }
+    }
+
+    /// Preserve merge priority for both lookups and fetches. Unfinished and
+    /// unstarted keys remain eligible when the shared budget runs out.
+    async fn check_placement(self: &Arc<Self>, wanted: &[Wanted]) -> HashSet<[u8; ID_LEN]> {
+        let end = tokio::time::Instant::now() + PLACEMENT_BUDGET;
+        let mut excluded = HashSet::new();
+        let mut running = FuturesUnordered::new();
+        let mut pending = wanted.iter();
+        loop {
+            while running.len() < PLACEMENT_LOOKUPS {
+                let Some(item) = pending.next() else { break };
+                if tokio::time::Instant::now() >= end {
+                    return excluded;
+                }
+                if self.needs_placement_check(item) {
+                    running.push(self.check_key(item.key, end));
+                }
+            }
+            match running.next().await {
+                Some(Some(key)) => {
+                    excluded.insert(key);
+                }
+                Some(None) => {}
+                None => return excluded,
+            }
+        }
+    }
+
+    async fn check_key(
+        self: &Arc<Self>,
+        key: [u8; ID_LEN],
+        end: tokio::time::Instant,
+    ) -> Option<[u8; ID_LEN]> {
+        let target = Node::from_id(key);
+        let deadline = end.min(tokio::time::Instant::now() + PLACEMENT_TIMEOUT);
+        let lookup = async {
+            let nearest = self.router.read().await.find_neighbors(&target, None);
+            NodeSpiderCrawl::new(
+                Arc::clone(self),
+                target.clone(),
+                nearest,
+                self.ksize,
+                self.alpha,
+            )
+            .find_lookup_nodes()
+            .await
+        };
+        let found = tokio::time::timeout_at(deadline, lookup).await.ok()?;
+        self.outside_replica_set(&target, found).then_some(key)
+    }
+
+    fn outside_replica_set(&self, target: &Node, found: LookupNodes) -> bool {
+        if found.cut_short || found.unresponsive != 0 || found.nodes.len() < self.ksize {
+            return false;
+        }
+        let (local, _) =
+            select_responsible_nodes(&self.source_node, target, found.nodes, self.ksize);
+        !local
     }
 
     /// The keys `neighbour` lists for this node, page after page, up to
@@ -896,6 +984,7 @@ impl Progress {
 
 #[cfg(test)]
 mod tests {
+    mod placement;
     mod retry;
 
     use crate::storage::IStorage;

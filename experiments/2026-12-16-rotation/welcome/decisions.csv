@@ -1,0 +1,6 @@
+sender,recipient,did,decision,known_closer,global_closer
+node-21,node-112,did:iiot:6AoXkSEKeQyoJ6hDQU8Bfco-8zcNQxmB0W-kr6rrENA,blocked,20,20
+node-60,node-12,did:iiot:uDSnvO7aAUd4f7rEL2gf6LMavdKa72JdgJhX8hOZmfY,blocked,20,23
+node-60,node-5,did:iiot:uDSnvO7aAUd4f7rEL2gf6LMavdKa72JdgJhX8hOZmfY,blocked,20,21
+node-60,node-14,did:iiot:uDSnvO7aAUd4f7rEL2gf6LMavdKa72JdgJhX8hOZmfY,blocked,20,20
+node-89,node-65,did:iiot:z6AQsIz2I_ILMjnZJV3bbUX_YUYG81QU1ZR3OjmPdv0,blocked,20,20

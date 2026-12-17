@@ -45,7 +45,7 @@ cargo check --features python --lib     # optional PyO3 binding
 ```
 
 - Run suites sharing loopback ports sequentially. For new integration
-  tests allocate unused ports from 16098 up and update the
+  tests allocate unused ports from 16108 up and update the
   [port table](docs/maintenance/testing.md#test-port-allocation). Reserve 15900
   for Docker. Never run `cache_bench` and `topology_analysis` together.
 - Keep `python` disabled in Rust-only deployments. Release the GIL for

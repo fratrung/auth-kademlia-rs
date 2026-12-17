@@ -628,7 +628,9 @@ any list the issuer signed, an older one included.
 
 - **New nodes** receive the records they become responsible for (Kademlia
   §2.5): when a node learns of a new contact, it sends that contact the records
-  for which the contact is now among the closest and this node is the closest.
+  for which the contact is among the `k` closest nodes it knows, counting
+  itself. Only the closest existing node in that local view sends. An
+  incomplete routing table can still admit extra copies.
   These STOREs go through the rules of section 7. Finding those records means
   scanning the whole storage, so new nodes wait for their records in a queue,
   one at a time (section 12). A node beyond the queue's bound is still added
@@ -715,7 +717,14 @@ any list the issuer signed, an older one included.
   last key received. The node
   waits for the lists 5 s at most and merges the pages received by then,
   so a neighbour slow to send its pages holds the fetches back no longer.
-  It takes, per key, the highest position listed, only if it lacks the key or
+  For each distinct new DID candidate, the receiver looks up the nodes
+  closest to that key and applies the publication placement rule. It skips
+  a fetch only when a complete lookup with no known failures puts the
+  receiver outside the closest `k`. A timeout, a short result or an
+  exhausted budget leaves the key eligible. Local contacts can be stale.
+  A live replica in memory or on disk can still take a rotation even
+  outside the closest `k`. This check does not apply to the Status List.
+  It takes, per eligible key, the highest position listed, only if it lacks the key or
   holds a lower position, the keys listed by more neighbours first: a key it
   should hold is listed by most of them, a key one neighbour made up by that
   one alone. It fetches the record from a neighbour that listed it
@@ -734,7 +743,7 @@ any list the issuer signed, an older one included.
   request sent again included, so it has most likely left. One that shows
   a higher position is still asked, since its list may predate a rotation.
 
-![Sequence diagram of the synchronization of a node that starts: lists of keys from the neighbours it asks, page after page, then the records it lacks or holds at a lower position, fetched from a neighbour that listed them and written once they verify](docs/design/sync.png)
+![After join the receiver merges ListKeys pages, checks new DID placements with FindNode and fetches eligible records. Only a partial first pass triggers a retry.](docs/design/sync.png)
 
 *Source: [`docs/design/sync.mmd`](docs/design/sync.mmd).*
 
@@ -850,7 +859,8 @@ any list the issuer signed, an older one included.
   apply separately. An excess request is dropped.
 - One task per `listen` asks the neighbours for records at startup
   (section 11). Each pass takes at most 64 pages per neighbour in 5 s,
-  fetches four records at once and at most two per neighbour, and ends
+  checks placement with up to three concurrent node lookups (350 ms each,
+  two seconds shared), fetches four records at once and at most two per neighbour, and ends
   within 30 s. An incomplete list, a missing fetch, temporary write
   contention or a deadline makes a pass partial. Only a partial first
   pass gets one retry, after a random 30–35 s. It uses fresh lists from
@@ -897,12 +907,26 @@ any list the issuer signed, an older one included.
 
 ## 13. Known limits
 
+- **A complete pass can miss a replica.** The receiver checks only keys
+  its neighbours list. In the [154-node control](experiments/2026-12-16-restart/README.md)
+  the receiver ranked 20th but saw no keys. Both later GETs resolved the
+  DID remotely and left its storage empty. In [2G](experiments/2026-12-17-retry/README.md)
+  even a complete second pass could miss a returning holder whose
+  contact had yet to recover. Completion describes the visible work.
+- **Placement can change after a lookup.** A timeout or an exhausted
+  budget leaves a new candidate eligible for a verified fetch. Even a
+  correct placement can become an extra copy when a closer peer returns.
+  In [2F](experiments/2026-12-17-readiness/README.md) node-71 moved from
+  20th among available peers to 21st. Later rotations can bypass that
+  copy. A DID GET may return it locally while its signature still verifies.
+  Callers needing a specific position must compare the credential and
+  use explicit repair as described in section 8.
 - **An empty replica can store a superseded record.** When no holder of a
   higher position answers its check in time, because there is none among the
   nodes it knows, because made-up nodes pushed it out of the lookup, or
   because of a partition, it stores the authentic but older record it is
-  sent. A node that synchronizes at start does the same when every
-  neighbour it asks lists that older position, or hides the key. It serves it until a higher one reaches it, from a holder's
+  sent. A node that synchronizes at start can do the same when the
+  only position its neighbours show is the older one. It serves it until a higher one reaches it, from a holder's
   republication or the owner's, which it then takes. Meanwhile readers rely
   on the credential check of section 8, and repair their copy.
 - **Made-up ids cannot forge, but they cost.** A node answering under many

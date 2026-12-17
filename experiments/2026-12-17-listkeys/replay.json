@@ -1,0 +1,60 @@
+{
+  "counts": {
+    "exact_top20": 812,
+    "silent": 0,
+    "cut_short": 0,
+    "keep_due": 682,
+    "local_exclude_extra": 120,
+    "exclude_extra": 130,
+    "extra_installed_and_flagged": 130,
+    "extra_installed_unflagged": 0
+  },
+  "errors": [],
+  "distributions": {
+    "lookups": {
+      "n": 64,
+      "median": 12.5,
+      "p95": 19,
+      "p99": 23,
+      "max": 23,
+      "mean": 12.6875,
+      "total": 812
+    },
+    "filter_ms": {
+      "n": 64,
+      "median": 410.743,
+      "p95": 558.73,
+      "p99": 676.158,
+      "max": 676.158,
+      "mean": 393.58965625,
+      "total": 25189.738
+    },
+    "find_node_datagrams": {
+      "n": 64,
+      "median": 250.0,
+      "p95": 380,
+      "p99": 460,
+      "max": 460,
+      "mean": 253.75,
+      "total": 16240
+    },
+    "find_node_bytes": {
+      "n": 64,
+      "median": 21250.0,
+      "p95": 32300,
+      "p99": 39100,
+      "max": 39100,
+      "mean": 21568.75,
+      "total": 1380400
+    },
+    "lookup_ms": {
+      "n": 812,
+      "median": 29.3865,
+      "p95": 44.328,
+      "p99": 46.529,
+      "max": 74.551,
+      "mean": 30.976924876847292,
+      "total": 25153.263
+    }
+  }
+}

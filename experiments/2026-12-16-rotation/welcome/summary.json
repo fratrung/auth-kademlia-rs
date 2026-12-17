@@ -1,0 +1,188 @@
+{
+  "before": {
+    "due_v0": 1260
+  },
+  "after_restart": {
+    "due_v0": 1260,
+    "extra_v0": 130
+  },
+  "extra_dids": 44,
+  "extra_nodes": 36,
+  "initial_reads": {
+    "remote": {
+      "v0": 6741
+    },
+    "total": {
+      "v0": 8001
+    },
+    "due_local": {
+      "v0": 1260
+    }
+  },
+  "evidence": {
+    "list": {
+      "count": 130,
+      "peer_outside": 31,
+      "global_closer": {
+        "n": 130,
+        "median": 23.0,
+        "p95": 29,
+        "p99": 32,
+        "max": 32,
+        "mean": 23.7,
+        "min": 20
+      },
+      "sender_closer": {
+        "n": 130,
+        "median": 16.0,
+        "p95": 19,
+        "p99": 19,
+        "max": 19,
+        "mean": 16.076923076923077,
+        "min": 8
+      },
+      "receiver_closer": {
+        "n": 130,
+        "median": 16.0,
+        "p95": 27,
+        "p99": 32,
+        "max": 32,
+        "mean": 16.553846153846155,
+        "min": 7
+      },
+      "detectable": 23
+    },
+    "welcome": {
+      "count": 0,
+      "peer_outside": 0,
+      "global_closer": {
+        "n": 0
+      },
+      "sender_closer": {
+        "n": 0
+      },
+      "receiver_closer": {
+        "n": 0
+      },
+      "detectable": 0
+    }
+  },
+  "restart_passes": {
+    "complete": 64
+  },
+  "drops": 0,
+  "remote_v0": [],
+  "rotations": {
+    "complete": 63
+  },
+  "after_rotation": {
+    "due_v1": 1260,
+    "extra_v0": 130
+  },
+  "reads": {
+    "remote": {
+      "v1": 6611
+    },
+    "total": {
+      "v1": 7871,
+      "v0": 130
+    },
+    "due_local": {
+      "v1": 1260
+    },
+    "extra_local": {
+      "v0": 130
+    }
+  },
+  "after_reads": {
+    "due_v1": 1260,
+    "extra_v0": 130
+  },
+  "owner": {
+    "due_v1": 1260,
+    "extra_v0": 130
+  },
+  "owner_reports": {
+    "complete": 63
+  },
+  "after_actions": {
+    "due_v1": 1260,
+    "extra_v1": 80,
+    "extra_v0": 50
+  },
+  "elapsed": 6.049346281999533,
+  "last_reads": {
+    "remote": {
+      "v1": 6611
+    },
+    "total": {
+      "v1": 7951,
+      "v0": 50
+    },
+    "due_local": {
+      "v1": 1260
+    },
+    "extra_local": {
+      "v0": 50,
+      "v1": 80
+    }
+  },
+  "final": {
+    "due_v1": 1260,
+    "extra_v1": 80,
+    "extra_v0": 50
+  },
+  "arms": {
+    "wait": {
+      "count": 50,
+      "dids": 15,
+      "outcomes": {
+        "v0": 50
+      },
+      "ms": {
+        "n": 0
+      }
+    },
+    "push": {
+      "count": 39,
+      "dids": 14,
+      "outcomes": {
+        "v1": 39,
+        "repaired": 39,
+        "saw_stale": 39
+      },
+      "ms": {
+        "n": 39,
+        "median": 81.0,
+        "p95": 114.1,
+        "p99": 115.4,
+        "max": 115.4,
+        "mean": 82.95897435897436,
+        "min": 62.6
+      }
+    },
+    "repair": {
+      "count": 41,
+      "dids": 15,
+      "outcomes": {
+        "v1": 41,
+        "confirmed": 41
+      },
+      "ms": {
+        "n": 41,
+        "median": 16.1,
+        "p95": 16.8,
+        "p99": 17.1,
+        "max": 17.1,
+        "mean": 16.119512195121953,
+        "min": 15.5
+      }
+    }
+  },
+  "other_writes": [],
+  "udp": {
+    "InDatagrams": 505117,
+    "OutDatagrams": 493613,
+    "NoPorts": 3
+  }
+}

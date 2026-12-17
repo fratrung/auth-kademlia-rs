@@ -1,0 +1,25 @@
+{
+  "counts": {
+    "restarts": 64,
+    "due": 638,
+    "missing": 0,
+    "listed": 638,
+    "taken": 638,
+    "offered_extra": 0,
+    "excluded_extra": 0,
+    "excluded_due": 0,
+    "extra_held": 0,
+    "excluded_held": 0,
+    "due_unlisted": 0
+  },
+  "filter_ms": {
+    "mean": 125.98,
+    "median": 120.85,
+    "max": 212.64
+  },
+  "restart_ms": {
+    "mean": 711.62,
+    "median": 641.78,
+    "max": 1515.7
+  }
+}

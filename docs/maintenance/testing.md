@@ -12,9 +12,9 @@
 ```
 cargo build                          # library + dht_node binary
 cargo build --bin dht_node           # only the Docker entry point
-cargo test                           # all 532 tests on Linux
-cargo test --features counters       # 537: also the counters' own tests, and a node that synchronizes once per listen
-cargo test --features testbed        # 543: also the lie switches, synchronization skip, origins and control command
+cargo test                           # all 542 tests on Linux
+cargo test --features counters       # 547: also the counters' own tests, and a node that synchronizes once per listen
+cargo test --features testbed        # 555 on Linux: also the lie switches, synchronization skip, origins, recovery and join coverage
 cargo test test_key_rotation_is_published_with_set  # single test
 cargo test --lib retry_tests -- --nocapture  # STORE requests, receipts and copies after a fixed lookup
 RUST_LOG=debug cargo test -- --nocapture   # verbose output
@@ -42,8 +42,10 @@ x86-64/AArch64).
 | `tests/repair_tests.rs` | 3 | Repair over real UDP |
 | `tests/chain_tests.rs` | 8 | Positions of one DID over real UDP: rotations, refusals of `set`, forged and old records at empty replicas |
 | `tests/sync_tests.rs` | 4 (5 with `--features counters`) | The synchronization at start, each node at its own loopback address |
+| `tests/s1_join.rs` | 1 on Linux with `--features testbed` | Compare repeated bootstrap with an extra lookup for the ten S1 ids |
+| `scripts/dht_node.rs` | 2 | Reuse a configured routing id and reject malformed ids |
 | `testbed/node.rs` | 1 with `--features testbed` | The synchronization trace and local record on the control socket |
-| `src/**` (inline) | 406 | Module tests, including the acceptance cases of the custody, of the STORE rules (`src/protocol/acceptance_tests.rs`) and of lookups (`src/crawling/acceptance_tests.rs`); with `--features counters` 4 more, with `--features testbed` 5 more |
+| `src/**` (inline) | 414 | Module tests, including custody, STORE (`src/protocol/acceptance_tests.rs`), lookups (`src/crawling/acceptance_tests.rs`) and placement (`src/protocol/sync/tests/placement.rs`). The counters feature adds 4 tests and testbed adds 6 more. |
 
 All tests run on loopback and in parallel without interference when port
 ranges are respected.
@@ -99,14 +101,20 @@ ranges are respected.
 | 16085–16091 | a gateway reading 64 DIDs eight at a time from six holders (`tests/quorum_tests.rs`) |
 | 16092 | `listen` refused with an `alpha` below 3 (`src/network/mod.rs`) |
 | 16095–16097 | another document at the published position (`tests/chain_tests.rs`) |
+| 16098–16107 | S1 join coverage (`tests/s1_join.rs`), on 127.0.0.1 to 127.0.0.10 |
 | 15900 | resilience test: Node A victim (host-exposed UDP, Docker only) |
 | OS-assigned | STORE publication retries with a persistent replica and a relay (`src/network/publish/retry_tests.rs`) |
 | OS-assigned | GET, repair and STORE with expired records and mock neighbours (`src/protocol/acceptance_tests.rs`) |
 
-Use unallocated ports **16098+** for new integration tests and record them
+Use unallocated ports **16108+** for new integration tests and record them
 in this table. Keep port 15900 reserved for the Docker resilience test.
 
 ## Examples
+- [Routing comparison](../../experiments/2026-12-15-routing/README.md)
+  runs the node crawl on a virtual clock for four routing and refresh
+  policies. It opens no sockets. Run its four checks with
+  `cargo test --example routing_comparison` and the S1 control with
+  `cargo run --release --example routing_comparison -- 0`.
 - `examples/cache_bench.rs`: the signature cache, SET throughput with and
   without it, then ML-DSA-65 verification alone
   (`cargo run --release --example cache_bench`).
@@ -129,7 +137,8 @@ The publisher builds a new DID, publishes position 0 and writes the DID to
 `/shared/did` (a temporary file, then a rename) on a tmpfs volume it shares
 with the retriever, which waits for it and reads the record. No key or seed is
 in `.env` or the compose file (ADR 0005, open point 17). Environment
-variables: `NODE_PORT`, `IS_SEED`, `BOOTSTRAP_ADDR`, `ROLE`
+variables: `NODE_ID` (64 hex digits, fixed per service in the demo),
+`NODE_PORT`, `IS_SEED`, `BOOTSTRAP_ADDR`, `ROLE`
 (`publisher`|`retriever`), `RETRIEVE_KEY` (a DID to read instead of the file),
 `DATA_DIR` (records kept across restarts; in memory without it), `RUST_LOG`.
 

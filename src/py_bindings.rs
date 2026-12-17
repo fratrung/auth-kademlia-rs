@@ -13,10 +13,12 @@
 //! # Usage (Python)
 //! ```python
 //! import asyncio
+//! import os
 //! import authkademlia_py
 //!
 //! async def main():
-//!     node = authkademlia_py.Server(ksize=20, alpha=3, issuer_path="issuer.bin")
+//!     node_id = bytes.fromhex(os.environ["NODE_ID"])
+//!     node = authkademlia_py.Server(node_id=node_id, ksize=20, alpha=3, issuer_path="issuer.bin")
 //!     await node.listen(5678, "127.0.0.1")
 //!
 //!     # Bootstrap from a known peer
@@ -188,8 +190,9 @@ impl PyServer {
     ///                         file.  Required only for status-list key
     ///                         verification; pass ``None`` to skip issuer checks
     ///                         (self-signed DID records still work).
-    ///     node_id (bytes):    Fixed 32-byte node ID.  Pass ``None`` for a
-    ///                         random ID (recommended for most deployments).
+    ///     node_id (bytes):    Reuse the device's 32-byte routing ID after
+    ///                         restart. With ``None``, each Server gets a new
+    ///                         random ID, even with a data directory.
     ///     max_storage_bytes (int): Per-node key/value budget. Default: 512 MiB.
     ///     data_dir (str):     Directory where this replica keeps its records,
     ///                         so that it serves them again after a restart.

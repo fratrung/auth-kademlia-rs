@@ -1,0 +1,217 @@
+{
+  "healthy_base": {
+    "counts": {
+      "restarts": 6,
+      "due": 65,
+      "missing": 0,
+      "extras": 3,
+      "listed": 68,
+      "fetched": 68,
+      "offered_due": 65
+    },
+    "mean": {
+      "datagrams": 0,
+      "bytes": 0,
+      "batch_ms": 0.05,
+      "release_to_complete_ms": 99.62
+    },
+    "max_batch_ms": 0.07
+  },
+  "healthy_hybrid": {
+    "counts": {
+      "restarts": 6,
+      "due": 65,
+      "missing": 0,
+      "extras": 3,
+      "listed": 68,
+      "fetched": 68,
+      "offered_due": 65,
+      "live_keep_due": 65,
+      "lookups": 65,
+      "live_local_extra": 3
+    },
+    "mean": {
+      "datagrams": 216.67,
+      "bytes": 18416.67,
+      "batch_ms": 143.57,
+      "release_to_complete_ms": 243.68
+    },
+    "max_batch_ms": 185.39
+  },
+  "healthy_parallel": {
+    "counts": {
+      "restarts": 6,
+      "due": 65,
+      "missing": 0,
+      "extras": 3,
+      "listed": 68,
+      "fetched": 68,
+      "offered_due": 65,
+      "live_keep_due": 65,
+      "lookups": 68,
+      "live_exclude_extra": 3
+    },
+    "mean": {
+      "datagrams": 226.67,
+      "bytes": 19266.67,
+      "batch_ms": 151.12,
+      "release_to_complete_ms": 252.46
+    },
+    "max_batch_ms": 219.17
+  },
+  "healthy_serial": {
+    "counts": {
+      "restarts": 6,
+      "due": 65,
+      "missing": 0,
+      "extras": 3,
+      "listed": 68,
+      "fetched": 68,
+      "offered_due": 65,
+      "live_keep_due": 65,
+      "lookups": 68,
+      "live_exclude_extra": 3
+    },
+    "mean": {
+      "datagrams": 226.67,
+      "bytes": 19266.67,
+      "batch_ms": 379.52,
+      "release_to_complete_ms": 478.61
+    },
+    "max_batch_ms": 544.42
+  },
+  "mixed_hybrid": {
+    "counts": {
+      "restarts": 6,
+      "due": 65,
+      "missing": 0,
+      "extras": 0,
+      "listed": 65,
+      "fetched": 65,
+      "offered_due": 65,
+      "live_keep_due": 65,
+      "lookups": 122,
+      "history_local_extra": 35,
+      "history_keep_due": 54,
+      "history_exclude_extra": 3
+    },
+    "mean": {
+      "datagrams": 406.67,
+      "bytes": 34566.67,
+      "batch_ms": 240.35,
+      "release_to_complete_ms": 337.81
+    },
+    "max_batch_ms": 321.03
+  },
+  "mixed_parallel": {
+    "counts": {
+      "restarts": 6,
+      "due": 65,
+      "missing": 0,
+      "extras": 0,
+      "listed": 65,
+      "fetched": 65,
+      "offered_due": 65,
+      "live_keep_due": 65,
+      "lookups": 157,
+      "history_keep_due": 54,
+      "history_exclude_extra": 38
+    },
+    "mean": {
+      "datagrams": 523.33,
+      "bytes": 44483.33,
+      "batch_ms": 302.03,
+      "release_to_complete_ms": 400.06
+    },
+    "max_batch_ms": 386.47
+  },
+  "silent_base": {
+    "counts": {
+      "restarts": 6,
+      "due": 65,
+      "missing": 0,
+      "extras": 3,
+      "listed": 68,
+      "fetched": 68,
+      "offered_due": 65
+    },
+    "mean": {
+      "datagrams": 0,
+      "bytes": 0,
+      "batch_ms": 0.06,
+      "release_to_complete_ms": 927.75
+    },
+    "max_batch_ms": 0.1
+  },
+  "silent_hybrid": {
+    "counts": {
+      "restarts": 6,
+      "due": 65,
+      "missing": 0,
+      "extras": 3,
+      "listed": 68,
+      "fetched": 68,
+      "offered_due": 65,
+      "live_timeout_due": 62,
+      "lookups": 65,
+      "unknown": 62,
+      "live_keep_due": 3,
+      "live_local_extra": 3
+    },
+    "mean": {
+      "datagrams": 237.33,
+      "bytes": 20173.33,
+      "batch_ms": 1354.43,
+      "release_to_complete_ms": 2281.5
+    },
+    "max_batch_ms": 1756.09
+  },
+  "silent_parallel": {
+    "counts": {
+      "restarts": 6,
+      "due": 65,
+      "missing": 0,
+      "extras": 3,
+      "listed": 68,
+      "fetched": 68,
+      "offered_due": 65,
+      "live_timeout_due": 62,
+      "lookups": 68,
+      "unknown": 64,
+      "live_keep_due": 3,
+      "live_exclude_extra": 1,
+      "live_timeout_extra": 2
+    },
+    "mean": {
+      "datagrams": 248,
+      "bytes": 21080,
+      "batch_ms": 1405.23,
+      "release_to_complete_ms": 2333.2
+    },
+    "max_batch_ms": 1757.41
+  },
+  "silent_serial": {
+    "counts": {
+      "restarts": 6,
+      "due": 65,
+      "missing": 0,
+      "extras": 3,
+      "listed": 68,
+      "fetched": 68,
+      "offered_due": 65,
+      "live_timeout_due": 35,
+      "lookups": 38,
+      "unknown": 65,
+      "live_budget_due": 27,
+      "live_keep_due": 3,
+      "live_budget_extra": 3
+    },
+    "mean": {
+      "datagrams": 137.5,
+      "bytes": 11687.5,
+      "batch_ms": 1960.53,
+      "release_to_complete_ms": 2888.98
+    },
+    "max_batch_ms": 2001.7
+  }
+}

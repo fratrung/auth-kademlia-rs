@@ -35,10 +35,12 @@ Build the Python module with `maturin develop --features python` (see the
 [README](../README.md#python)). Every method of `Server` returns a coroutine.
 
 ```python
+import os
 import authkademlia_py
 
 async def start(port: int, seeds: list[tuple[str, int]]) -> authkademlia_py.Server:
-    node = authkademlia_py.Server(ksize=20, alpha=3, sig_cache=True)
+    node_id = bytes.fromhex(os.environ["NODE_ID"])
+    node = authkademlia_py.Server(node_id=node_id, ksize=20, alpha=3, sig_cache=True)
     await node.listen(port, "0.0.0.0")
     await node.bootstrap(seeds)
     return node
@@ -92,6 +94,32 @@ tree's secrets in memory, for tests and examples. The formats are in
 `auth_handler::tree` (`Tree`, `Genesis`, `document_at`) and
 `auth_handler::did` (`canonical_bytes`, `key_of_did`).
 
+### Routing identity
+
+Assign each device a unique random 32-byte routing ID during provisioning.
+For example, run `python3 -c 'import secrets; print(secrets.token_hex(32))'`
+once per device and keep the result in its configuration. Reuse it after a
+restart, including when the device keeps records only in RAM. Two live
+nodes sharing an ID compete for the same routing entry. The ID is public
+and independent of the DIDs the application publishes.
+
+| Entry point | How to supply the same ID at every start |
+|---|---|
+| `dht_node` | Set `NODE_ID` to exactly 64 hexadecimal digits. A malformed value stops startup before the store opens. |
+| Rust | Pass `Some(id)` as the fourth argument of `Server::new`, with `id: [u8; 32]`. |
+| Python | Pass `node_id=` with 32 bytes. The example above reads the environment in the application. |
+
+Omitting `NODE_ID` in the binary logs a warning and generates a temporary
+ID. The library generates a fresh ID for each new server constructed with
+`None`. A data directory retains records only. Stopping and listening
+again on the same server preserves its ID.
+
+Each listen begins with an empty routing table. Bootstrap with the current
+seed addresses. Repeating bootstrap can discover additional contacts, but
+the startup pull runs at most once per listen. An unchanged ID keeps the
+same XOR distances to the same keys. The set of live nodes can change
+which records this node should hold.
+
 ### Time at startup
 
 A persistent `Server` and the file custody require a trusted UTC reference
@@ -109,7 +137,8 @@ account for downtime.
 
 ```python
 clock = authkademlia_py.LocalClock.synchronized()
-node = authkademlia_py.Server(data_dir="/var/lib/dht", clock=clock)
+node = authkademlia_py.Server(node_id=bytes.fromhex(os.environ["NODE_ID"]),
+                             data_dir="/var/lib/dht", clock=clock)
 owner = authkademlia_py.Custody("/var/lib/device/custody", clock=clock)
 ```
 

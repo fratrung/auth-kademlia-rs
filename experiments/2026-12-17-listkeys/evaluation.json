@@ -1,0 +1,96 @@
+{
+  "counts": {
+    "exact_top20": 646,
+    "silent": 0,
+    "cut_short": 0,
+    "keep_due": 646,
+    "due_at_restart": 646,
+    "due_missing_at_restart": 0,
+    "extra_installed_and_flagged": 0,
+    "extra_installed_unflagged": 0
+  },
+  "errors": [],
+  "distributions": {
+    "lookups": {
+      "n": 64,
+      "median": 9.0,
+      "p95": 15,
+      "p99": 19,
+      "max": 19,
+      "mean": 10.09375,
+      "total": 646
+    },
+    "filter_ms": {
+      "n": 64,
+      "median": 300.08349999999996,
+      "p95": 498.77,
+      "p99": 572.022,
+      "max": 572.022,
+      "mean": 330.01953125,
+      "total": 21121.25
+    },
+    "find_node_datagrams": {
+      "n": 64,
+      "median": 180.0,
+      "p95": 300,
+      "p99": 380,
+      "max": 380,
+      "mean": 201.875,
+      "total": 12920
+    },
+    "find_node_bytes": {
+      "n": 64,
+      "median": 15300.0,
+      "p95": 25500,
+      "p99": 32300,
+      "max": 32300,
+      "mean": 17159.375,
+      "total": 1098200
+    },
+    "lookup_ms": {
+      "n": 646,
+      "median": 30.177999999999997,
+      "p95": 45.247,
+      "p99": 48.271,
+      "max": 61.009,
+      "mean": 32.64036996904025,
+      "total": 21085.679
+    },
+    "shadow_observed_ms": {
+      "n": 64,
+      "median": 816.6954564949265,
+      "p95": 1069.0145219996339,
+      "p99": 1180.661649996182,
+      "max": 1180.661649996182,
+      "mean": 844.1554573597614,
+      "total": 54025.94927102473
+    },
+    "shadow_startup_sent_bytes": {
+      "n": 64,
+      "median": 24074.0,
+      "p95": 33254,
+      "p99": 42179,
+      "max": 42179,
+      "mean": 24954.546875,
+      "total": 1597091
+    },
+    "welcome_observed_ms": {
+      "n": 64,
+      "median": 522.0590344997618,
+      "p95": 600.9989459998906,
+      "p99": 3767.464870999902,
+      "max": 3767.464870999902,
+      "mean": 618.5610668749746,
+      "total": 39587.90827999837
+    },
+    "welcome_startup_sent_bytes": {
+      "n": 64,
+      "median": 7796.5,
+      "p95": 9879,
+      "p99": 10559,
+      "max": 10559,
+      "mean": 8027.59375,
+      "total": 513766
+    }
+  }
+}

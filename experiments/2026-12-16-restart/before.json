@@ -1,0 +1,166 @@
+{
+  "publications": {
+    "complete": 127
+  },
+  "before": {
+    "expected": 2540,
+    "aligned": 2540,
+    "full_dids": 127,
+    "missing": [],
+    "different": [],
+    "extra": []
+  },
+  "after": {
+    "expected": 2540,
+    "aligned": 2540,
+    "full_dids": 127,
+    "missing": [],
+    "different": [],
+    "extra": []
+  },
+  "storage_unchanged": true,
+  "all_reads": {
+    "n": 16129,
+    "found": 16129,
+    "correct": 16129,
+    "get_ms": {
+      "n": 16129,
+      "median": 15.1,
+      "p95": 15.5,
+      "p99": 16.1,
+      "max": 43.9,
+      "mean": 12.899547399094798
+    }
+  },
+  "local": {
+    "n": 2540,
+    "found": 2540,
+    "correct": 2540,
+    "get_ms": {
+      "n": 2540,
+      "median": 0.4,
+      "p95": 0.6,
+      "p99": 0.7,
+      "max": 1.9,
+      "mean": 0.4516929133858268
+    }
+  },
+  "remote": {
+    "n": 13589,
+    "found": 13589,
+    "correct": 13589,
+    "get_ms": {
+      "n": 13589,
+      "median": 15.2,
+      "p95": 15.5,
+      "p99": 16.2,
+      "max": 43.9,
+      "mean": 15.226249172124513
+    }
+  },
+  "missing_replica_reads": {
+    "n": 0,
+    "found": 0,
+    "correct": 0,
+    "get_ms": {
+      "n": 0
+    }
+  },
+  "lookup_ms": {
+    "n": 13589,
+    "median": 15.055,
+    "p95": 15.408,
+    "p99": 16.087,
+    "max": 43.778,
+    "mean": 15.121932960482743
+  },
+  "asked": {
+    "n": 13589,
+    "median": 3,
+    "p95": 3,
+    "p99": 3,
+    "max": 6,
+    "mean": 3.0076532489513577
+  },
+  "requests": 40871,
+  "endings": {
+    "found": 13589
+  },
+  "cut_short": 0,
+  "traffic": {
+    "sent": {
+      "FindValue": {
+        "datagrams": 40871,
+        "bytes": 3474035
+      },
+      "FindValueHit": {
+        "datagrams": 244602,
+        "bytes": 289975671
+      },
+      "FindValueNodes": {
+        "datagrams": 104,
+        "bytes": 117993
+      }
+    },
+    "resends_to_measured_peers": 0,
+    "resends_to_unmeasured_peers": 0,
+    "checks": {
+      "accepted": 0,
+      "accepted_with_silence": 0,
+      "duration_ms": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "duration_total_us": 0,
+      "fetch_duration_ms": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fetches": 0,
+      "invalid": 0,
+      "nobody_to_ask": 0,
+      "rounds": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "superseded": 0,
+      "unshown_claims": 0
+    },
+    "restarted": [],
+    "unread": []
+  },
+  "softnet_drops": 0,
+  "contacts_start": {
+    "n": 127,
+    "median": 83,
+    "p95": 103,
+    "p99": 126,
+    "max": 126,
+    "mean": 84.48818897637796
+  },
+  "contacts_end": {
+    "n": 127,
+    "median": 99,
+    "p95": 114,
+    "p99": 126,
+    "max": 126,
+    "mean": 99.2992125984252
+  }
+}

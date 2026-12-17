@@ -77,6 +77,10 @@ application.
 
 ### Added
 
+- `dht_node` accepts a [stable routing ID](docs/integration.md#routing-identity)
+  in `NODE_ID`. The four Compose services each reuse a distinct ID after
+  restart and rebuild their routing tables from live contacts.
+
 - [S1 completion events](docs/maintenance/testing.md#s1-events) for shell
   agents. Each pilot or full run saves its logs locally and reports a single
   JSON result with a matching exit code.
@@ -190,6 +194,11 @@ application.
 
 ### Changed
 
+- Startup synchronization now checks new DID placements with bounded
+  Kademlia lookups. A completed lookup showing `k` closer respondents
+  prevents an extra fetch. Inconclusive checks still allow the usual
+  verified fetch. Existing replicas can still receive rotations.
+
 - With a data directory, a replica writes new and changed records on a
   dedicated thread. Other keys in the same shard remain readable. A GET
   that encounters a write of its own key waits up to one second and
@@ -276,6 +285,11 @@ application.
   through a temporary volume.
 
 ### Fixed
+
+- When sending records to a new or returning node, the sender now counts
+  itself among the replicas closer to each key. With `k = 20`, this keeps
+  a known 21st node out and allows a 20th node even when the sender knows
+  fewer than 20 other contacts.
 
 - The testbed's `measure.py sync` now observes both passes, attributes
   the target record to its actual installation and saves each round

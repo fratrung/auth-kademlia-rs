@@ -66,7 +66,9 @@ impl Server {
     /// - `signature_handler` — pluggable signature verification strategy.
     /// - `ksize`             — Kademlia k parameter (bucket size).
     /// - `alpha`             — lookup concurrency factor.
-    /// - `node_id`           — fixed node ID; `None` picks one at random.
+    /// - `node_id`           — reuse the device's 32-byte id after restart.
+    ///                         `None` generates a new id per server. Each
+    ///                         listen starts with an empty routing table.
     /// - `storage`           — custom storage; `None` uses the default TTL store.
     /// - `use_cache`         — enable the ML-DSA verification cache
     pub fn new(

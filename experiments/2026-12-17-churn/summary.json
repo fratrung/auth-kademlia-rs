@@ -1,0 +1,74 @@
+{
+  "rank21_cold_all": {
+    "due": 0,
+    "exclude": 8,
+    "fallback_extra": 0,
+    "local_exclude": 4,
+    "local_wrong_exclusion": 0,
+    "network_wrong_exclusion": 0,
+    "probes": 8
+  },
+  "rank21_cold_left": {
+    "due": 8,
+    "fallback_extra": 0,
+    "local_exclude": 4,
+    "local_wrong_exclusion": 4,
+    "network_wrong_exclusion": 0,
+    "probes": 8,
+    "timeout": 8
+  },
+  "rank21_warm_all": {
+    "due": 0,
+    "exclude": 8,
+    "fallback_extra": 0,
+    "local_exclude": 8,
+    "local_wrong_exclusion": 0,
+    "network_wrong_exclusion": 0,
+    "probes": 8
+  },
+  "rank21_warm_left": {
+    "due": 8,
+    "fallback_extra": 0,
+    "local_exclude": 8,
+    "local_wrong_exclusion": 8,
+    "network_wrong_exclusion": 0,
+    "probes": 8,
+    "timeout": 8
+  },
+  "rank22_cold_all": {
+    "due": 0,
+    "exclude": 4,
+    "fallback_extra": 0,
+    "local_exclude": 2,
+    "local_wrong_exclusion": 0,
+    "network_wrong_exclusion": 0,
+    "probes": 4
+  },
+  "rank22_cold_left": {
+    "due": 0,
+    "fallback_extra": 4,
+    "local_exclude": 2,
+    "local_wrong_exclusion": 0,
+    "network_wrong_exclusion": 0,
+    "probes": 4,
+    "timeout": 4
+  },
+  "rank22_warm_all": {
+    "due": 0,
+    "exclude": 4,
+    "fallback_extra": 0,
+    "local_exclude": 4,
+    "local_wrong_exclusion": 0,
+    "network_wrong_exclusion": 0,
+    "probes": 4
+  },
+  "rank22_warm_left": {
+    "due": 0,
+    "fallback_extra": 4,
+    "local_exclude": 4,
+    "local_wrong_exclusion": 0,
+    "network_wrong_exclusion": 0,
+    "probes": 4,
+    "timeout": 4
+  }
+}

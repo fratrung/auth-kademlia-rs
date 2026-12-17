@@ -1,0 +1,257 @@
+{
+  "first_ms": {
+    "min": 2501,
+    "median": 2504.0,
+    "max": 2509,
+    "mean": 2504.53
+  },
+  "windows": {
+    "5": {
+      "n": 60,
+      "recovered": 14,
+      "healthy_ms": {
+        "min": 5501,
+        "median": 21022.5,
+        "max": 48570,
+        "mean": 24249
+      },
+      "fetched_ms": {
+        "min": 6772,
+        "median": 8274.5,
+        "max": 9773,
+        "mean": 8272.93
+      },
+      "retry_datagrams": {
+        "min": 18,
+        "median": 18.0,
+        "max": 27,
+        "mean": 20.1
+      },
+      "retry_bytes": {
+        "min": 756,
+        "median": 756.0,
+        "max": 8110,
+        "mean": 2471.93
+      },
+      "probe_bytes": {
+        "min": 106,
+        "median": 265.0,
+        "max": 424,
+        "mean": 265
+      }
+    },
+    "10": {
+      "n": 60,
+      "recovered": 20,
+      "healthy_ms": {
+        "min": 5504,
+        "median": 20528.0,
+        "max": 48565,
+        "mean": 24198.62
+      },
+      "fetched_ms": {
+        "min": 10267,
+        "median": 12523.5,
+        "max": 14775,
+        "mean": 12521
+      },
+      "retry_datagrams": {
+        "min": 18,
+        "median": 18.0,
+        "max": 27,
+        "mean": 21
+      },
+      "retry_bytes": {
+        "min": 756,
+        "median": 756.0,
+        "max": 8110,
+        "mean": 3207.33
+      },
+      "probe_bytes": {
+        "min": 106,
+        "median": 265.0,
+        "max": 424,
+        "mean": 265
+      }
+    },
+    "30": {
+      "n": 60,
+      "recovered": 40,
+      "healthy_ms": {
+        "min": 5502,
+        "median": 20033.0,
+        "max": 48565,
+        "mean": 24083.1
+      },
+      "fetched_ms": {
+        "min": 30267,
+        "median": 32525.0,
+        "max": 34781,
+        "mean": 32522.75
+      },
+      "retry_datagrams": {
+        "min": 18,
+        "median": 27.0,
+        "max": 27,
+        "mean": 24
+      },
+      "retry_bytes": {
+        "min": 756,
+        "median": 8110.0,
+        "max": 8110,
+        "mean": 5658.67
+      },
+      "probe_bytes": {
+        "min": 106,
+        "median": 265.0,
+        "max": 424,
+        "mean": 265
+      }
+    }
+  },
+  "by_outage": {
+    "2": {
+      "healthy_ms": {
+        "min": 5501,
+        "median": 6509.0,
+        "max": 6519,
+        "mean": 6277.37
+      },
+      "recovered": [
+        7,
+        10,
+        10
+      ]
+    },
+    "5": {
+      "healthy_ms": {
+        "min": 5504,
+        "median": 6506.5,
+        "max": 6520,
+        "mean": 6109.83
+      },
+      "recovered": [
+        7,
+        10,
+        10
+      ]
+    },
+    "10": {
+      "healthy_ms": {
+        "min": 19020,
+        "median": 20033.0,
+        "max": 22040,
+        "mean": 20394.93
+      },
+      "recovered": [
+        0,
+        0,
+        10
+      ]
+    },
+    "15": {
+      "healthy_ms": {
+        "min": 19022,
+        "median": 21018.5,
+        "max": 22035,
+        "mean": 20561.53
+      },
+      "recovered": [
+        0,
+        0,
+        10
+      ]
+    },
+    "25": {
+      "healthy_ms": {
+        "min": 44551,
+        "median": 45558.5,
+        "max": 48570,
+        "mean": 45958.8
+      },
+      "recovered": [
+        0,
+        0,
+        0
+      ]
+    },
+    "40": {
+      "healthy_ms": {
+        "min": 42542,
+        "median": 45560.0,
+        "max": 48565,
+        "mean": 45758.97
+      },
+      "recovered": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "by_result": {
+    "hit": {
+      "n": 74,
+      "recovered": 74,
+      "healthy_ms": {
+        "min": 5501,
+        "median": 6511.0,
+        "max": 22026,
+        "mean": 9974.91
+      },
+      "fetched_ms": {
+        "min": 6772,
+        "median": 30272.5,
+        "max": 34781,
+        "mean": 22529.07
+      },
+      "retry_datagrams": {
+        "min": 27,
+        "median": 27.0,
+        "max": 27,
+        "mean": 27
+      },
+      "retry_bytes": {
+        "min": 8110,
+        "median": 8110.0,
+        "max": 8110,
+        "mean": 8110
+      },
+      "probe_bytes": {
+        "min": 106,
+        "median": 106.0,
+        "max": 265,
+        "mean": 148.97
+      }
+    },
+    "miss": {
+      "n": 106,
+      "recovered": 0,
+      "healthy_ms": {
+        "min": 6501,
+        "median": 44554.0,
+        "max": 48570,
+        "mean": 34091.51
+      },
+      "fetched_ms": null,
+      "retry_datagrams": {
+        "min": 18,
+        "median": 18.0,
+        "max": 18,
+        "mean": 18
+      },
+      "retry_bytes": {
+        "min": 756,
+        "median": 756.0,
+        "max": 756,
+        "mean": 756
+      },
+      "probe_bytes": {
+        "min": 106,
+        "median": 424.0,
+        "max": 424,
+        "mean": 346
+      }
+    }
+  }
+}

@@ -157,7 +157,9 @@ docker compose up --build
 ```
 
 Four nodes form a network: a publisher creates and publishes a new DID, and a
-retriever resolves it.
+retriever resolves it. Each service has a distinct fixed `NODE_ID`. A restart
+keeps its routing position and discovers contacts again. The publisher
+still creates a fresh DID on each launch.
 
 ### Rust
 
@@ -173,16 +175,21 @@ maturin develop --features python
 ```
 
 ```python
+import os
 import authkademlia_py
 
 async def resolve(did: str) -> bytes | None:
-    node = authkademlia_py.Server(ksize=20, alpha=3, sig_cache=True)
+    node_id = bytes.fromhex(os.environ["NODE_ID"])
+    node = authkademlia_py.Server(node_id=node_id, ksize=20, alpha=3, sig_cache=True)
     await node.listen(5678, "0.0.0.0")
     await node.bootstrap([("192.168.1.10", 5678)])
     record = await node.get(did)
     await node.stop()
     return record
 ```
+
+Provision [one random routing ID per device](docs/integration.md#routing-identity)
+and supply the same 64 hexadecimal digits in `NODE_ID` on each launch.
 
 The module also exposes publication of every position (`set_detailed`), the
 repair of a served record that failed the application's check (`repair`), the

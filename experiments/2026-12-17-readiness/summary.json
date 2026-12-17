@@ -1,0 +1,301 @@
+{
+  "healthy_base": {
+    "counts": {
+      "restarts": 12,
+      "due": 119,
+      "missing": 0,
+      "extras": 5,
+      "retries": 0,
+      "complete": 12,
+      "remote_ok": 12,
+      "get_before_aligned": 12
+    },
+    "ms": {
+      "listen": {
+        "n": 12,
+        "mean": 191.66,
+        "median": 188.89,
+        "min": 184.31,
+        "max": 214.52
+      },
+      "pong": {
+        "n": 12,
+        "mean": 227.23,
+        "median": 224.94,
+        "min": 219.6,
+        "max": 249.85
+      },
+      "bootstrap_done": {
+        "n": 12,
+        "mean": 392.79,
+        "median": 392.87,
+        "min": 378.98,
+        "max": 418.1
+      },
+      "sync_end": {
+        "n": 12,
+        "mean": 485.34,
+        "median": 483.3,
+        "min": 440.21,
+        "max": 538.31
+      },
+      "filter": {
+        "n": 12,
+        "mean": 0.0,
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "aligned": {
+        "n": 12,
+        "mean": 486.06,
+        "median": 480.61,
+        "min": 440.76,
+        "max": 540.25
+      },
+      "get_done": {
+        "n": 12,
+        "mean": 415.59,
+        "median": 411.66,
+        "min": 403.67,
+        "max": 434.07
+      },
+      "get_duration": {
+        "n": 12,
+        "mean": 22.61,
+        "median": 15.73,
+        "min": 14.72,
+        "max": 44.18
+      }
+    }
+  },
+  "healthy_parallel": {
+    "counts": {
+      "restarts": 12,
+      "due": 119,
+      "missing": 0,
+      "extras": 0,
+      "retries": 0,
+      "complete": 12,
+      "keep": 119,
+      "remote_ok": 12,
+      "get_before_aligned": 12,
+      "exclude": 5
+    },
+    "ms": {
+      "listen": {
+        "n": 12,
+        "mean": 198.47,
+        "median": 195.69,
+        "min": 185.01,
+        "max": 222.67
+      },
+      "pong": {
+        "n": 12,
+        "mean": 233.97,
+        "median": 231.26,
+        "min": 220.3,
+        "max": 258.22
+      },
+      "bootstrap_done": {
+        "n": 12,
+        "mean": 399.94,
+        "median": 396.59,
+        "min": 385.67,
+        "max": 412.47
+      },
+      "sync_end": {
+        "n": 12,
+        "mean": 628.26,
+        "median": 647.72,
+        "min": 516.38,
+        "max": 698.86
+      },
+      "filter": {
+        "n": 12,
+        "mean": 132.85,
+        "median": 147.91,
+        "min": 58.78,
+        "max": 178.03
+      },
+      "aligned": {
+        "n": 12,
+        "mean": 629.43,
+        "median": 648.34,
+        "min": 516.85,
+        "max": 701.27
+      },
+      "get_done": {
+        "n": 12,
+        "mean": 422.48,
+        "median": 420.35,
+        "min": 408.35,
+        "max": 455.44
+      },
+      "get_duration": {
+        "n": 12,
+        "mean": 22.36,
+        "median": 15.47,
+        "min": 14.98,
+        "max": 43.81
+      }
+    }
+  },
+  "silent_base": {
+    "counts": {
+      "restarts": 6,
+      "due": 61,
+      "missing": 0,
+      "extras": 4,
+      "retries": 0,
+      "complete": 6,
+      "remote_ok": 6,
+      "get_before_aligned": 6
+    },
+    "ms": {
+      "listen": {
+        "n": 6,
+        "mean": 198.45,
+        "median": 184.99,
+        "min": 182.93,
+        "max": 255.68
+      },
+      "pong": {
+        "n": 6,
+        "mean": 233.9,
+        "median": 220.4,
+        "min": 218.21,
+        "max": 291.07
+      },
+      "bootstrap_done": {
+        "n": 6,
+        "mean": 3285.68,
+        "median": 2874.08,
+        "min": 2852.3,
+        "max": 5375.62
+      },
+      "sync_end": {
+        "n": 6,
+        "mean": 3379.68,
+        "median": 2976.51,
+        "min": 2916.8,
+        "max": 5450.02
+      },
+      "filter": {
+        "n": 6,
+        "mean": 0.0,
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "aligned": {
+        "n": 6,
+        "mean": 3381.48,
+        "median": 2979.29,
+        "min": 2918.82,
+        "max": 5450.37
+      },
+      "get_done": {
+        "n": 6,
+        "mean": 3310.76,
+        "median": 2904.27,
+        "min": 2867.38,
+        "max": 5390.72
+      },
+      "get_duration": {
+        "n": 6,
+        "mean": 24.85,
+        "median": 15.85,
+        "min": 14.88,
+        "max": 44.03
+      },
+      "resumed": {
+        "n": 6,
+        "mean": 3444.23,
+        "median": 3045.97,
+        "min": 2995.14,
+        "max": 5490.35
+      }
+    }
+  },
+  "silent_parallel": {
+    "counts": {
+      "restarts": 6,
+      "due": 61,
+      "missing": 0,
+      "extras": 1,
+      "retries": 0,
+      "complete": 6,
+      "timeout": 59,
+      "keep": 3,
+      "exclude": 3,
+      "remote_ok": 6,
+      "get_before_aligned": 6
+    },
+    "ms": {
+      "listen": {
+        "n": 6,
+        "mean": 190.18,
+        "median": 191.2,
+        "min": 178.73,
+        "max": 198.04
+      },
+      "pong": {
+        "n": 6,
+        "mean": 225.76,
+        "median": 226.94,
+        "min": 214.28,
+        "max": 233.53
+      },
+      "bootstrap_done": {
+        "n": 6,
+        "mean": 2865.2,
+        "median": 2866.95,
+        "min": 2848.29,
+        "max": 2880.89
+      },
+      "sync_end": {
+        "n": 6,
+        "mean": 4261.52,
+        "median": 4064.9,
+        "min": 3969.25,
+        "max": 4758.55
+      },
+      "filter": {
+        "n": 6,
+        "mean": 1298.11,
+        "median": 1084.67,
+        "min": 1052.67,
+        "max": 1756.76
+      },
+      "aligned": {
+        "n": 6,
+        "mean": 4263.36,
+        "median": 4066.78,
+        "min": 3970.51,
+        "max": 4761.11
+      },
+      "get_done": {
+        "n": 6,
+        "mean": 2890.51,
+        "median": 2883.14,
+        "min": 2864.45,
+        "max": 2924.38
+      },
+      "get_duration": {
+        "n": 6,
+        "mean": 25.05,
+        "median": 15.92,
+        "min": 15.73,
+        "max": 43.57
+      },
+      "resumed": {
+        "n": 6,
+        "mean": 4320.32,
+        "median": 4131.3,
+        "min": 4017.24,
+        "max": 4807.41
+      }
+    }
+  }
+}
