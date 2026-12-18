@@ -113,6 +113,8 @@ pub struct KademliaProtocol {
     /// Bootstraps running (`Server::bootstrap`): each ends the join itself
     /// when a seed answers, so the maintenance tick leaves the join to it.
     bootstraps: AtomicUsize,
+    /// Wake application reads waiting for a route during a background join.
+    pub(crate) contact_added: tokio::sync::Notify,
     /// Testbed only: how this node lies in `FindHash` (`set_lying`, a `Lie`
     /// as a number). Not in any other build.
     #[cfg(feature = "testbed")]
@@ -177,6 +179,7 @@ impl KademliaProtocol {
             tasks: StdMutex::new(Some(JoinSet::new())),
             seeds: StdMutex::new(Vec::new()),
             bootstraps: AtomicUsize::new(0),
+            contact_added: tokio::sync::Notify::new(),
             #[cfg(feature = "testbed")]
             lie: std::sync::atomic::AtomicU8::new(Lie::Honest as u8),
         }

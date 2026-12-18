@@ -8,6 +8,7 @@
 //! - `status_list.rs`: UPDATE of the Status List, signed by the issuer;
 //! - `maintenance.rs`: refresh, republication, recovery, stats and saved state.
 
+mod bootstrap;
 mod maintenance;
 mod publish;
 mod read;
@@ -24,7 +25,6 @@ use tokio::sync::mpsc::error::TrySendError;
 
 use crate::auth_handler::did::key_of_did;
 use crate::auth_handler::{verify_record, SignatureVerifierHandler};
-use crate::crawling::NodeSpiderCrawl;
 use crate::node::Node;
 use crate::protocol::KademliaProtocol;
 use crate::signature_cache::SignatureCache;
@@ -37,7 +37,12 @@ use crate::utils::{digest, digest_bytes, ID_LEN, STATUS_LIST_KEY};
 /// decides both. 3 is Kademlia's value and the smallest one measured.
 pub const MIN_ALPHA: usize = 3;
 
+/// Maximum number of concurrent application reads unless configured otherwise.
+pub const DEFAULT_MAX_CONCURRENT_GETS: usize = 4;
+
 pub struct Server {
+    get_slots: tokio::sync::Semaphore,
+    background: Option<tokio::sync::watch::Receiver<Option<bool>>>,
     pub ksize: usize,
     pub alpha: usize,
     pub storage: Arc<ForgetfulStorage>,
@@ -94,6 +99,8 @@ impl Server {
         let sig_cache = use_cache.then(|| Arc::new(SignatureCache::new(4096)));
 
         Self {
+            get_slots: tokio::sync::Semaphore::new(DEFAULT_MAX_CONCURRENT_GETS),
+            background: None,
             ksize,
             alpha,
             storage,
@@ -213,6 +220,7 @@ impl Server {
     /// until then the node still answers STOREs, and a renewal it
     /// acknowledged after the write stayed in memory only.
     pub async fn stop(&mut self) {
+        self.background = None;
         let Some(proto) = self.protocol.take() else {
             return;
         };
@@ -230,63 +238,6 @@ impl Server {
         if let Err(error) = tokio::task::spawn_blocking(move || storage.flush_renewals()).await {
             log::error!("stop: the renewals were not written: {error}");
         }
-    }
-
-    /// Ping each address in `addrs`, then run a `NodeSpiderCrawl` of this
-    /// node's own id to populate the routing table. Returns the k-closest
-    /// nodes discovered. Once that lookup is over, from at least one address
-    /// that answered, the node looks up a random id in each bucket further
-    /// away than its closest neighbour, as a Kademlia join ends (§2.3); then a
-    /// node that started with records sends new nodes the records they should
-    /// hold (`KademliaProtocol::note_joined`), and the node asks some of the
-    /// closest ones for the records it should hold itself
-    /// (`KademliaProtocol::start_synchronization`).
-    pub async fn bootstrap(&self, addrs: Vec<(String, u16)>) -> Vec<Node> {
-        log::debug!("Bootstrapping with {} initial contacts", addrs.len());
-        let _running = self.protocol.as_ref().map(|proto| {
-            proto.remember_seeds(&addrs);
-            proto.start_bootstrap()
-        });
-        let mut futs = vec![];
-        for addr in addrs {
-            futs.push(self.bootstrap_node(addr));
-        }
-        let nodes: Vec<Node> = futures::future::join_all(futs)
-            .await
-            .into_iter()
-            .flatten()
-            .collect();
-
-        match &self.protocol {
-            Some(proto) => {
-                let reached = !nodes.is_empty();
-                let closest = NodeSpiderCrawl::new(
-                    Arc::clone(proto),
-                    self.node.clone(),
-                    nodes,
-                    self.ksize,
-                    self.alpha,
-                )
-                .find()
-                .await;
-                if reached {
-                    maintenance::finish_join(proto, &closest, self.ksize, self.alpha).await;
-                }
-                closest
-            }
-            None => vec![],
-        }
-    }
-
-    async fn bootstrap_node(&self, addr: (String, u16)) -> Option<Node> {
-        let proto = self.protocol.as_ref()?;
-        let (ok, id_bytes) = proto.call_ping_addr(&addr).await;
-        if !ok || id_bytes.len() != ID_LEN {
-            return None;
-        }
-        let mut id = [0u8; ID_LEN];
-        id.copy_from_slice(&id_bytes);
-        Some(Node::new(id, Some(addr.0), Some(addr.1)))
     }
 
     /// Verify `value` for `key` (`auth_handler::verify_record`).

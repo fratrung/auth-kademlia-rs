@@ -4,6 +4,7 @@
 
 | File | Role |
 |---|---|
+| `src/network/bootstrap.rs` | Inline and background bootstrap, join completion and read concurrency tests |
 | `src/protocol/contacts.rs` | Failing and returning contacts, their pings, refresh ids |
 | `src/protocol/welcome.rs` | Nodes met through a message: inline insert, replication queue |
 | `src/protocol/sync.rs` | The synchronization at start (ADR 0007): `rpc_list_keys`, `spread`, `start_synchronization`, `synchronize`, `write_pulled` |
@@ -34,6 +35,13 @@
   bucket was), which the binary search of `bucket_index_for` relies on.
 
 ## Contact health and recovery
+
+- `bootstrap_background` registers the completion receiver before
+  spawning the join through the protocol's task set. The task owns
+  only the protocol and join parameters. Stop cancels it and clears
+  the receiver. Readers subscribe before checking live contacts.
+  Keep the contact notification after insertion and release GET
+  permits before waiting for a route or for a retry.
 
 - **Unresponsive contacts** (Kademlia §4.1, unlike Python): a timeout calls
   `record_failure`, it does not remove the contact. A failure sets a

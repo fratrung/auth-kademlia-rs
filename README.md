@@ -182,14 +182,17 @@ async def resolve(did: str) -> bytes | None:
     node_id = bytes.fromhex(os.environ["NODE_ID"])
     node = authkademlia_py.Server(node_id=node_id, ksize=20, alpha=3, sig_cache=True)
     await node.listen(5678, "0.0.0.0")
-    await node.bootstrap([("192.168.1.10", 5678)])
-    record = await node.get(did)
-    await node.stop()
-    return record
+    try:
+        await node.bootstrap_background([("192.168.1.10", 5678)])
+        return await node.get(did)
+    finally:
+        await node.stop()
 ```
 
 Provision [one random routing ID per device](docs/integration.md#routing-identity)
 and supply the same 64 hexadecimal digits in `NODE_ID` on each launch.
+The [background bootstrap](docs/integration.md#reading-during-bootstrap)
+allows DID reads during discovery. Four GETs can run concurrently by default.
 
 The module also exposes publication of every position (`set_detailed`), the
 repair of a served record that failed the application's check (`repair`), the

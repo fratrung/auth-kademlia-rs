@@ -200,6 +200,7 @@ impl PyServer {
     ///     flush_secs (int):   With ``data_dir``, how often renewed expiries
     ///                         are written to disk, all in one file. Default:
     ///                         86400, one day.
+    ///     max_concurrent_gets (int): Active application reads per node (default 4).
     ///     clock (LocalClock): Verified clock for data_dir. By default
     ///                         require synchronized Linux time.
     ///
@@ -217,7 +218,7 @@ impl PyServer {
         max_storage_bytes=536_870_912,
         data_dir=None,
         flush_secs=86_400,
-        *, clock=None
+        *, clock=None, max_concurrent_gets=4
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -230,6 +231,7 @@ impl PyServer {
         data_dir: Option<String>,
         flush_secs: u64,
         clock: Option<PyLocalClock>,
+        max_concurrent_gets: usize,
     ) -> PyResult<Self> {
         configure_runtime();
 
@@ -272,7 +274,7 @@ impl PyServer {
             None => ForgetfulStorage::with_max_storage_bytes(DEFAULT_TTL, max_storage_bytes),
         }
         .with_flush_interval(Duration::from_secs(flush_secs));
-        let server = Server::new(
+        let mut server = Server::new(
             handler,
             ksize,
             alpha,
@@ -280,6 +282,9 @@ impl PyServer {
             Some(Arc::new(storage)),
             sig_cache,
         );
+        server
+            .set_max_concurrent_gets(max_concurrent_gets)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(Self {
             inner: Arc::new(RwLock::new(server)),
         })
@@ -322,6 +327,32 @@ impl PyServer {
             let nodes = s.bootstrap(addrs).await;
             let peers: Vec<(String, u16)> = nodes.into_iter().filter_map(|n| n.address()).collect();
             Ok(peers)
+        })
+    }
+
+    /// Schedule the join and return as soon as it has been started.
+    /// DID reads can then use the first live contact.
+    fn bootstrap_background<'py>(
+        &self,
+        py: Python<'py>,
+        addrs: Vec<(String, u16)>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let inner = self.inner.clone();
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            inner
+                .write()
+                .await
+                .bootstrap_background(addrs)
+                .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+        })
+    }
+
+    /// Wait for the last background join. True if it found responding peers.
+    fn wait_bootstrap<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let inner = self.inner.clone();
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let completion = inner.read().await.wait_bootstrap();
+            Ok(completion.await)
         })
     }
 

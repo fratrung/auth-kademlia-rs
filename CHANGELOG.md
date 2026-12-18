@@ -77,6 +77,11 @@ application.
 
 ### Added
 
+- Rust and Python servers can start a join with `bootstrap_background`
+  and observe its completion with `wait_bootstrap`. A DID GET may use
+  the first live contact and retry a provisional network miss once
+  after a successful join. The existing `bootstrap` still waits.
+
 - `dht_node` accepts a [stable routing ID](docs/integration.md#routing-identity)
   in `NODE_ID`. The four Compose services each reuse a distinct ID after
   restart and rebuild their routing tables from live contacts.
@@ -193,6 +198,11 @@ application.
   with its raw data in `experiments/`, and new diagrams in `DESIGN.md`.
 
 ### Changed
+
+- Each server admits four application GETs at a time by default. Change
+  this with Rust `set_max_concurrent_gets` or Python `max_concurrent_gets=`.
+  The `dht_node` retriever joins in the background. The publisher keeps
+  waiting for discovery. Both respect `MAX_CONCURRENT_GETS`.
 
 - Startup synchronization now checks new DID placements with bounded
   Kademlia lookups. A completed lookup showing `k` closer respondents

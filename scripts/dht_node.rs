@@ -164,6 +164,15 @@ async fn start_server(port: u16, max_storage_bytes: usize) -> std::io::Result<Se
             Err(_) => ForgetfulStorage::with_max_storage_bytes(DEFAULT_TTL, max_storage_bytes),
         };
     let mut server = Server::new(handler, 20, 3, node_id, Some(Arc::new(storage)), true);
+    if let Ok(value) = std::env::var("MAX_CONCURRENT_GETS") {
+        let limit = value.parse().map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid MAX_CONCURRENT_GETS",
+            )
+        })?;
+        server.set_max_concurrent_gets(limit)?;
+    }
     server.listen(port, "0.0.0.0").await?;
     log::info!(
         "Node listening on 0.0.0.0:{port}, id {}",
@@ -354,8 +363,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         // Brief wait so the seed container finishes binding.
         tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
 
-        let ok = bootstrap_with_retries(&server, bip, bport).await;
-        if !ok {
+        if role == "retriever" {
+            server.bootstrap_background(vec![(bip.to_string(), bport)])?;
+        } else if !bootstrap_with_retries(&server, bip, bport).await {
             log::warn!("Bootstrap did not discover any peers; continuing anyway");
         }
     } else {

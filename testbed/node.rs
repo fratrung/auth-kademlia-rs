@@ -11,6 +11,8 @@
 //! NODE_PORT   UDP port of the DHT (default 4000)
 //! DHT_K       Kademlia k (default 20)
 //! DHT_ALPHA   Kademlia alpha (default 3)
+//! BACKGROUND_BOOTSTRAP  1 to serve control requests during the join
+//! MAX_CONCURRENT_GETS  application read concurrency (default 4)
 //! SEEDS       comma-separated `ip:port` list of bootstrap nodes
 //! CTL_PORT    TCP port of the control socket, on 127.0.0.1 (default 7000)
 //! SIG_CACHE   1 enables the signature cache (default 0)
@@ -501,8 +503,10 @@ async fn watch(node: &Node, target: &str, ms: u64) -> Value {
 }
 
 async fn stats(node: &Node) -> Value {
-    let stats = node.server.read().await.stats().await;
+    let server = node.server.read().await;
+    let stats = server.stats().await;
     json!({
+        "bootstrap_pending": server.bootstrap_pending(),
         "name": node.name,
         "node_id": hex::encode(stats.node_id),
         "contacts": stats.routing_nodes,
@@ -716,6 +720,14 @@ async fn run(ctl_port: u16) {
         storage,
         env_or("SIG_CACHE", 0u8) == 1,
     );
+    let limit = env_or(
+        "MAX_CONCURRENT_GETS",
+        auth_kademlia_rs::network::DEFAULT_MAX_CONCURRENT_GETS,
+    );
+    if let Err(error) = server.set_max_concurrent_gets(limit) {
+        log::error!("{error}");
+        std::process::exit(1);
+    }
     if let Err(error) = server.listen(port, "0.0.0.0").await {
         log::error!("cannot listen on UDP port {port}: {error}");
         std::process::exit(1);
@@ -732,11 +744,18 @@ async fn run(ctl_port: u16) {
         server.skip_synchronization();
         log::info!("synchronization at start off");
     }
-    let discovered = server.bootstrap(seeds).await;
-    if discovered.is_empty() {
-        log::info!("no seed answered yet: the node keeps retrying them");
+    if env_or("BACKGROUND_BOOTSTRAP", 0u8) == 1 {
+        if let Err(error) = server.bootstrap_background(seeds) {
+            log::error!("cannot start bootstrap: {error}");
+            std::process::exit(1);
+        }
     } else {
-        log::info!("bootstrap done: {} contacts found", discovered.len());
+        let discovered = server.bootstrap(seeds).await;
+        if discovered.is_empty() {
+            log::info!("no seed answered yet: the node keeps retrying them");
+        } else {
+            log::info!("bootstrap done: {} contacts found", discovered.len());
+        }
     }
 
     let node = Arc::new(Node {

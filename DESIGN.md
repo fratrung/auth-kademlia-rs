@@ -851,6 +851,12 @@ any list the issuer signed, an older one included.
   including the active write, fit in 2 MiB. A full queue leaves a STORE
   unanswered. Identical confirmed bytes renew in memory. Expiry and the
   daily flush run on the blocking pool.
+- The server admits four concurrent application GETs by default.
+  A DID read during a background join can start at the first live
+  contact. An unsuccessful network lookup started during that join
+  gets one more attempt if the join discovers peers. Waiting for a
+  route or join completion releases capacity. Each attempt checks
+  local storage and the remembered position again.
 - A GET that encounters a local write of its key waits up to one second.
   On timeout it returns `None` without a lookup. FIND_VALUE and FIND_HASH
   give no answer on timeout. Persistent nodes handle record writes within

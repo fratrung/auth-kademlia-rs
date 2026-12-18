@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::auth_handler::tree::tree_form;
 use crate::crawling::ValueSpiderCrawl;
 use crate::node::Node;
-use crate::storage::Turn;
-use crate::utils::{digest_bytes, STATUS_LIST_KEY};
+use crate::storage::{Remembered, Turn};
+use crate::utils::{digest_bytes, ID_LEN, STATUS_LIST_KEY};
 
 use super::{dht_key, Server};
 
@@ -17,6 +17,19 @@ pub(super) fn read_quorum(alpha: usize) -> usize {
 }
 
 impl Server {
+    /// Set the per-server limit on active GETs. Excess callers wait in
+    /// arrival order. Changing it needs exclusive access to the server.
+    pub fn set_max_concurrent_gets(&mut self, limit: usize) -> std::io::Result<()> {
+        if !(1..=tokio::sync::Semaphore::MAX_PERMITS).contains(&limit) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "max_concurrent_gets is outside the semaphore range",
+            ));
+        }
+        self.get_slots = tokio::sync::Semaphore::new(limit);
+        Ok(())
+    }
+
     /// Look up `key` in the DHT. A DID record comes from local storage if
     /// this node holds one, without asking the network, read from its file
     /// when it is held on disk beyond the storage budget; otherwise from the
@@ -31,22 +44,55 @@ impl Server {
         log::info!("get({})", key);
         let dkey = dht_key(key)?;
         let is_status_list = key == STATUS_LIST_KEY;
-        // A timed-out write must never turn into a lookup for an older copy.
-        let (local_value, floor) = self.storage.current_served(&dkey, Turn::Wait).await?;
-
-        // DID Documents keep the low-latency local fast path. The frequently
-        // updated status list instead uses the local copy as one quorum vote.
-        if !is_status_list {
-            if let Some(result) = local_value.as_ref() {
-                return if self.verify_value(key, result).await {
-                    Some(result.clone())
-                } else {
-                    None
-                };
+        let mut retried = false;
+        loop {
+            let slot = self.get_slots.acquire().await.ok()?;
+            // Repeat this check after any wait. A timed-out write must never
+            // turn into a network miss, including on the second attempt.
+            let (local_value, floor) = self.storage.current_served(&dkey, Turn::Wait).await?;
+            if !is_status_list {
+                if let Some(record) = local_value {
+                    return self.verify_value(key, &record).await.then_some(record);
+                }
             }
-        }
 
+            let proto = self.protocol.as_ref()?;
+            let provisional = !is_status_list && !retried && self.bootstrap_pending();
+            if provisional {
+                // Register before inspecting the table so the first contact
+                // cannot race the transition to waiting.
+                let contact = proto.contact_added.notified();
+                if proto.router.read().await.live_contacts() == 0 {
+                    drop(slot);
+                    tokio::select! {
+                        _ = contact => {},
+                        _ = self.wait_bootstrap() => {},
+                    }
+                    continue;
+                }
+            }
+
+            let result = self.remote_get(key, dkey, local_value, floor).await;
+            if result.is_some() || !provisional {
+                return result;
+            }
+            drop(slot);
+            if !self.wait_bootstrap().await {
+                return None;
+            }
+            retried = true;
+        }
+    }
+
+    async fn remote_get(
+        &self,
+        key: &str,
+        dkey: [u8; ID_LEN],
+        local_value: Option<Vec<u8>>,
+        floor: Option<Remembered>,
+    ) -> Option<Vec<u8>> {
         let proto = self.protocol.as_ref()?;
+        let is_status_list = key == STATUS_LIST_KEY;
         let nearest: Vec<Node> = proto
             .router
             .read()

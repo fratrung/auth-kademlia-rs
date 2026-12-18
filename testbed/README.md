@@ -112,6 +112,8 @@ testbed/testbed.py down
 | `--nodes` | 10 | Number of nodes, `node-1` .. `node-N` |
 | `--k`, `--alpha` | 20, 3 | Kademlia parameters, the same on every node |
 | `--seeds` | 3 | `node-1` .. `node-S` are the bootstrap nodes |
+| `--background-bootstrap` | off | Open control during discovery. Check `bootstrap_pending` in node stats before workloads requiring a completed join. |
+| `--max-concurrent-gets` | 4 | Positive limit on concurrent application GETs per server. |
 | `--profile` | `lan` | Network profile, see below |
 | `--delay` | from the profile | One-way delay in ms, overrides the profile |
 | `--jitter` | 0 | Jitter in ms, normal distribution |

@@ -1894,6 +1894,16 @@ background starts and 3 of 30 inline starts. With four application
 GETs active at a time there were no drops in either group. This limit
 was applied only in the experiment. WAN validation remains pending.
 
+### B4. Server admission and retry, 18 December
+
+The [production API comparison](experiments/2026-12-18-b4-production/README.md)
+ran 108 loopback starts with the default four active GETs in both modes.
+All 1,626 initial reads with a route succeeded. In background mode 507
+of 813 finished before join. With one silent seed the last of 16 reads
+finished in 28 ms on average, compared with 4,215 ms waiting for join.
+No receiver socket drops were recorded. With no reachable seed all 192
+initial reads returned None. All 96 new reads after recovery succeeded.
+
 ## 22. Summary
 
 **Startup studies, 15–17 December.** Each study below used different

@@ -120,6 +120,54 @@ the startup pull runs at most once per listen. An unchanged ID keeps the
 same XOR distances to the same keys. The set of live nodes can change
 which records this node should hold.
 
+### Reading during bootstrap
+
+For a reader, replace the blocking step in the example with
+`await node.bootstrap_background(seeds)`. This schedules discovery
+and lets the application issue GETs immediately. The original
+`await node.bootstrap(seeds)` still waits and returns the discovered
+addresses. Choose one entry point per join.
+
+```python
+node = authkademlia_py.Server(node_id=node_id, max_concurrent_gets=4)
+await node.listen(port, "0.0.0.0")
+try:
+    await node.bootstrap_background(seeds)
+    record = await node.get(did)
+    joined = await node.wait_bootstrap()
+finally:
+    await node.stop()
+```
+
+In Rust, configure the limit with `server.set_max_concurrent_gets(4)?`.
+After `listen`, call `server.bootstrap_background(seeds)?`, then
+`server.get(&did).await`. Rust also exposes `server.bootstrap_pending()`.
+Starting a second background join while one is active returns an error.
+
+A local DID is checked immediately once the read is admitted. On a
+local miss the reader waits for a live contact or the end of discovery.
+If a lookup started during the join finds no valid copy, the reader
+waits for successful completion and tries once more, checking local
+storage and the remembered position again. A timeout waiting for a
+local write ends the read without a network lookup. Status List reads
+retain their quorum rules. GET never installs a replica.
+
+`wait_bootstrap()` resolves to a boolean for the last background join
+of this listen. It is true when the initial lookup returned responding
+peers. It does not report completion of replica synchronization or
+track later reconnections. Use it before publishing if the application
+started a background join. After a failed join, check
+`(await node.stats())["live_routing_nodes"]` for current connectivity.
+Maintenance retries seeds during isolation. A GET returning `None`
+does not establish that the DID is absent from the network.
+
+The per-server limit covers active application GETs, including local
+reads and Status List reads. Waiting for the first contact or waiting
+to retry releases the slot. Excess callers await capacity in FIFO
+order. Cancellation releases capacity. Bound outstanding requests in
+the application as well, since each waiting caller retains its future.
+The setting is independent of the DHT lookup parameter `alpha`.
+
 ### Time at startup
 
 A persistent `Server` and the file custody require a trusted UTC reference

@@ -55,6 +55,7 @@ impl KademliaProtocol {
     /// fall into that bucket.
     pub(super) async fn add_contact(self: &Arc<Self>, node: Node) {
         let oldest = self.router.write().await.add_contact(node);
+        self.contact_added.notify_waiters();
         let Some(oldest) = oldest else {
             return;
         };

@@ -1,0 +1,158 @@
+{
+  "healthy": {
+    "wait": {
+      "starts": 15,
+      "reads": 255,
+      "valid": 255,
+      "valid_before_join": 0,
+      "valid_after_recovery": 0,
+      "last_result_ms": 33.439,
+      "max_rpc": 54,
+      "drops": 0,
+      "max_rss_kib": 10520,
+      "mean_kib": 420.4
+    },
+    "background": {
+      "starts": 15,
+      "reads": 255,
+      "valid": 255,
+      "valid_before_join": 204,
+      "valid_after_recovery": 0,
+      "last_result_ms": 24.171,
+      "max_rpc": 57,
+      "drops": 0,
+      "max_rss_kib": 10616,
+      "mean_kib": 426.8
+    }
+  },
+  "isolated": {
+    "wait": {
+      "starts": 15,
+      "reads": 255,
+      "valid": 255,
+      "valid_before_join": 0,
+      "valid_after_recovery": 0,
+      "last_result_ms": 328.416,
+      "max_rpc": 48,
+      "drops": 0,
+      "max_rss_kib": 10520,
+      "mean_kib": 420.85
+    },
+    "background": {
+      "starts": 15,
+      "reads": 255,
+      "valid": 255,
+      "valid_before_join": 0,
+      "valid_after_recovery": 0,
+      "last_result_ms": 328.219,
+      "max_rpc": 49,
+      "drops": 0,
+      "max_rss_kib": 10544,
+      "mean_kib": 419.11
+    }
+  },
+  "offline": {
+    "wait": {
+      "starts": 3,
+      "reads": 48,
+      "valid": 0,
+      "valid_before_join": 0,
+      "valid_after_recovery": 0,
+      "last_result_ms": 2501.526,
+      "max_rpc": 6,
+      "drops": 0,
+      "max_rss_kib": 9464,
+      "mean_kib": 0.93
+    },
+    "background": {
+      "starts": 3,
+      "reads": 48,
+      "valid": 0,
+      "valid_before_join": 0,
+      "valid_after_recovery": 0,
+      "last_result_ms": 2501.956,
+      "max_rpc": 6,
+      "drops": 0,
+      "max_rss_kib": 9616,
+      "mean_kib": 0.93
+    }
+  },
+  "return": {
+    "wait": {
+      "starts": 3,
+      "reads": 48,
+      "valid": 0,
+      "valid_before_join": 0,
+      "valid_after_recovery": 48,
+      "last_result_ms": 2501.596,
+      "max_rpc": 31,
+      "drops": 0,
+      "max_rss_kib": 10204,
+      "mean_kib": 405.98
+    },
+    "background": {
+      "starts": 3,
+      "reads": 48,
+      "valid": 0,
+      "valid_before_join": 0,
+      "valid_after_recovery": 48,
+      "last_result_ms": 2501.396,
+      "max_rpc": 33,
+      "drops": 0,
+      "max_rss_kib": 10552,
+      "mean_kib": 412.19
+    }
+  },
+  "seed": {
+    "wait": {
+      "starts": 3,
+      "reads": 48,
+      "valid": 48,
+      "valid_before_join": 0,
+      "valid_after_recovery": 0,
+      "last_result_ms": 4214.807,
+      "max_rpc": 38,
+      "drops": 0,
+      "max_rss_kib": 10428,
+      "mean_kib": 411.22
+    },
+    "background": {
+      "starts": 3,
+      "reads": 48,
+      "valid": 48,
+      "valid_before_join": 48,
+      "valid_after_recovery": 0,
+      "last_result_ms": 28.198,
+      "max_rpc": 46,
+      "drops": 0,
+      "max_rss_kib": 10252,
+      "mean_kib": 409.55
+    }
+  },
+  "slow": {
+    "wait": {
+      "starts": 15,
+      "reads": 255,
+      "valid": 255,
+      "valid_before_join": 0,
+      "valid_after_recovery": 0,
+      "last_result_ms": 334.886,
+      "max_rpc": 54,
+      "drops": 0,
+      "max_rss_kib": 10452,
+      "mean_kib": 438.34
+    },
+    "background": {
+      "starts": 15,
+      "reads": 255,
+      "valid": 255,
+      "valid_before_join": 255,
+      "valid_after_recovery": 0,
+      "last_result_ms": 11.707,
+      "max_rpc": 45,
+      "drops": 0,
+      "max_rss_kib": 10564,
+      "mean_kib": 441.99
+    }
+  }
+}

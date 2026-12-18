@@ -101,6 +101,10 @@
 
 ## Reads and repair
 
+- `Server::get` admits four active reads by default. A DID network miss
+  during background bootstrap may retry once after a successful join.
+  Read the floor again after waiting. A write timeout must bypass retry.
+  Exercise cancellation and retry with `cargo test --lib network::bootstrap`.
 - **A remote DID GET takes no vote**: `find_first_valid` returns the first
   record that passes the tree and signature checks (Kademlia §2.3), discards
   any that fail, and cancels the requests still in flight. The record is the

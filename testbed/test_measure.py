@@ -492,7 +492,12 @@ class Provenance(unittest.TestCase):
     def test_up_writes_the_commit_and_the_image_id(self):
         inspect = json.dumps([{"Id": "sha256:feed", "Config": {"Labels": {testbed.REVISION_LABEL: "abc123"}}}])
         args = argparse.Namespace(nodes=4, seeds=1, k=3, alpha=3, no_build=True, image="t:1", subnet="s",
-                                  profile="lan", cpus=None, data_dir=False, no_sync=False, timeout=1)
+                                  profile="lan", cpus=None, data_dir=False, no_sync=False, timeout=1,
+                                  background_bootstrap=True, max_concurrent_gets=2,
+                                  delay=None, jitter=0, loss=0, log="info")
+        text = testbed.generate(args)
+        self.assertIn('BACKGROUND_BOOTSTRAP: "1"', text)
+        self.assertIn('MAX_CONCURRENT_GETS: "2"', text)
         with tempfile.TemporaryDirectory() as out:
             with (
                 mock.patch.object(testbed, "GENERATED", Path(out)),
@@ -507,6 +512,8 @@ class Provenance(unittest.TestCase):
             ):
                 testbed.cmd_up(args)
             config = json.loads((Path(out) / "config.json").read_text())
+        self.assertTrue(config["background_bootstrap"])
+        self.assertEqual(config["max_concurrent_gets"], 2)
         self.assertEqual((config["image_id"], config["image_revision"]), ("sha256:feed", "abc123"))
 
     def test_publish_saves_its_arguments(self):

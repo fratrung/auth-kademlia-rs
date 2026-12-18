@@ -184,6 +184,8 @@ def generate(args):
             f'      DHT_K: "{args.k}"',
             f'      DHT_ALPHA: "{args.alpha}"',
             f'      SEEDS: "{seeds}"',
+            f'      BACKGROUND_BOOTSTRAP: "{int(args.background_bootstrap)}"',
+            f'      MAX_CONCURRENT_GETS: "{args.max_concurrent_gets}"',
             f'      NETEM_DELAY_MS: "{delay:g}"',
             f'      NETEM_JITTER_MS: "{jitter:g}"',
             f'      NETEM_LOSS_PCT: "{loss:g}"',
@@ -303,6 +305,8 @@ def cmd_up(args):
         fail("need at least one node, and 1 <= seeds <= nodes")
     if args.nodes > 1000:
         fail("at most 1000 nodes")
+    if args.max_concurrent_gets < 1:
+        fail("--max-concurrent-gets must be positive")
     if args.k < 1 or args.alpha < 3:
         fail("k must be at least 1 and alpha at least 3: a node with a lower alpha does not start")
     if not args.no_build:
@@ -329,6 +333,8 @@ def cmd_up(args):
         "image_revision": image_revision,
         "data_dir": args.data_dir,
         "no_sync": args.no_sync,
+        "background_bootstrap": args.background_bootstrap,
+        "max_concurrent_gets": args.max_concurrent_gets,
     }
     CONFIG_FILE.write_text(json.dumps(config, indent=2) + "\n")
     rtt = "about the bridge RTT" if delay == 0 else f"about {2 * delay:g} ms"
@@ -457,6 +463,10 @@ def main():
     up.add_argument("--nodes", type=int, default=10)
     up.add_argument("--k", type=int, default=20, help="Kademlia k (default 20)")
     up.add_argument("--alpha", type=int, default=3, help="Kademlia alpha (default 3)")
+    up.add_argument("--background-bootstrap", action="store_true",
+                    help="open the control socket during bootstrap")
+    up.add_argument("--max-concurrent-gets", type=int, default=4,
+                    help="maximum active application GETs per server")
     up.add_argument("--seeds", type=int, default=3, help="bootstrap nodes: node-1 .. node-SEEDS")
     up.add_argument("--profile", choices=PROFILES, default="lan")
     up.add_argument("--delay", type=float, help="one-way delay in ms, overrides the profile")
