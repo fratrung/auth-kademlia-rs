@@ -1,0 +1,668 @@
+{
+  "far": {
+    "counts": {
+      "complete": 10,
+      "due": 102,
+      "extras": 0,
+      "get_before_aligned": 10,
+      "missing": 0,
+      "refresh_FindNode": 1,
+      "remote_ok": 10,
+      "restarts": 10,
+      "retries": 0
+    },
+    "metrics": {
+      "aligned_ms": {
+        "max": 3155.718,
+        "mean": 854.404,
+        "min": 504.489,
+        "n": 10
+      },
+      "bootstrap_ms": {
+        "max": 2685.425,
+        "mean": 449.445,
+        "min": 189.47,
+        "n": 10
+      },
+      "get_ms": {
+        "max": 43.176,
+        "mean": 20.951,
+        "min": 14.895,
+        "n": 10
+      },
+      "joined_ms": {
+        "max": 2861.483,
+        "mean": 633.616,
+        "min": 370.128,
+        "n": 10
+      },
+      "listen_ms": {
+        "max": 197.025,
+        "mean": 184.168,
+        "min": 175.839,
+        "n": 10
+      },
+      "own_live": {
+        "max": 23,
+        "mean": 22.7,
+        "min": 22,
+        "n": 10
+      },
+      "own_ms": {
+        "max": 77.629,
+        "mean": 76.878,
+        "min": 76.043,
+        "n": 10
+      },
+      "own_nearest": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "own_targets": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "paused_rank": {
+        "max": 114,
+        "mean": 72,
+        "min": 31,
+        "n": 10
+      },
+      "ping_ms": {
+        "max": 29.469,
+        "mean": 28.861,
+        "min": 28.303,
+        "n": 30
+      },
+      "pong_ms": {
+        "max": 232.266,
+        "mean": 219.592,
+        "min": 211.406,
+        "n": 10
+      },
+      "refresh_live": {
+        "max": 76,
+        "mean": 62.4,
+        "min": 41,
+        "n": 10
+      },
+      "refresh_ms": {
+        "max": 2578.421,
+        "mean": 342.973,
+        "min": 84.21,
+        "n": 10
+      },
+      "refresh_nearest": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "refresh_targets": {
+        "max": 3,
+        "mean": 2.2,
+        "min": 1,
+        "n": 10
+      },
+      "resolved_ms": {
+        "max": 2876.781,
+        "mean": 654.732,
+        "min": 385.219,
+        "n": 10
+      },
+      "seeds_ms": {
+        "max": 29.623,
+        "mean": 29.212,
+        "min": 28.824,
+        "n": 10
+      },
+      "sync_end_ms": {
+        "max": 3152.351,
+        "mean": 852.454,
+        "min": 504.06,
+        "n": 10
+      }
+    },
+    "timeouts": {
+      "none": 9,
+      "refresh": 1
+    }
+  },
+  "healthy": {
+    "counts": {
+      "complete": 10,
+      "due": 102,
+      "extras": 0,
+      "get_before_aligned": 10,
+      "missing": 0,
+      "remote_ok": 10,
+      "restarts": 10,
+      "retries": 0
+    },
+    "metrics": {
+      "aligned_ms": {
+        "max": 683.309,
+        "mean": 613.083,
+        "min": 521.43,
+        "n": 10
+      },
+      "bootstrap_ms": {
+        "max": 211.276,
+        "mean": 201.905,
+        "min": 189.751,
+        "n": 10
+      },
+      "get_ms": {
+        "max": 43.911,
+        "mean": 26.757,
+        "min": 15.125,
+        "n": 10
+      },
+      "joined_ms": {
+        "max": 402.235,
+        "mean": 390.142,
+        "min": 375.554,
+        "n": 10
+      },
+      "listen_ms": {
+        "max": 209.776,
+        "mean": 188.235,
+        "min": 172.473,
+        "n": 10
+      },
+      "own_live": {
+        "max": 23,
+        "mean": 22.7,
+        "min": 22,
+        "n": 10
+      },
+      "own_ms": {
+        "max": 77.968,
+        "mean": 77.124,
+        "min": 76.578,
+        "n": 10
+      },
+      "own_nearest": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "own_targets": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "ping_ms": {
+        "max": 29.706,
+        "mean": 28.815,
+        "min": 28.289,
+        "n": 30
+      },
+      "pong_ms": {
+        "max": 245.092,
+        "mean": 223.691,
+        "min": 207.893,
+        "n": 10
+      },
+      "refresh_live": {
+        "max": 75,
+        "mean": 62.5,
+        "min": 42,
+        "n": 10
+      },
+      "refresh_ms": {
+        "max": 103.915,
+        "mean": 95.239,
+        "min": 83.83,
+        "n": 10
+      },
+      "refresh_nearest": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "refresh_targets": {
+        "max": 3,
+        "mean": 2.2,
+        "min": 1,
+        "n": 10
+      },
+      "resolved_ms": {
+        "max": 443.65,
+        "mean": 417.063,
+        "min": 390.923,
+        "n": 10
+      },
+      "seeds_ms": {
+        "max": 29.87,
+        "mean": 29.155,
+        "min": 28.744,
+        "n": 10
+      },
+      "sync_end_ms": {
+        "max": 683.026,
+        "mean": 611.624,
+        "min": 520.163,
+        "n": 10
+      }
+    },
+    "timeouts": {
+      "none": 10
+    }
+  },
+  "near": {
+    "counts": {
+      "complete": 10,
+      "due": 102,
+      "extras": 0,
+      "get_before_aligned": 10,
+      "missing": 0,
+      "own_FindNode": 10,
+      "refresh_FindNode": 1,
+      "remote_ok": 10,
+      "restarts": 10,
+      "retries": 0
+    },
+    "metrics": {
+      "aligned_ms": {
+        "max": 5669.763,
+        "mean": 3371.631,
+        "min": 3000.066,
+        "n": 10
+      },
+      "bootstrap_ms": {
+        "max": 5105.692,
+        "mean": 2924.376,
+        "min": 2659.588,
+        "n": 10
+      },
+      "get_ms": {
+        "max": 44.905,
+        "mean": 27.388,
+        "min": 15.152,
+        "n": 10
+      },
+      "joined_ms": {
+        "max": 5305.352,
+        "mean": 3110.542,
+        "min": 2841.821,
+        "n": 10
+      },
+      "listen_ms": {
+        "max": 199.658,
+        "mean": 186.164,
+        "min": 169.592,
+        "n": 10
+      },
+      "own_live": {
+        "max": 23,
+        "mean": 22.7,
+        "min": 22,
+        "n": 10
+      },
+      "own_ms": {
+        "max": 2574.896,
+        "mean": 2556.223,
+        "min": 2543.878,
+        "n": 10
+      },
+      "own_nearest": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "own_targets": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "paused_rank": {
+        "max": 5,
+        "mean": 3,
+        "min": 1,
+        "n": 10
+      },
+      "ping_ms": {
+        "max": 29.407,
+        "mean": 28.765,
+        "min": 28.325,
+        "n": 30
+      },
+      "pong_ms": {
+        "max": 235.096,
+        "mean": 221.595,
+        "min": 205.07,
+        "n": 10
+      },
+      "refresh_live": {
+        "max": 75,
+        "mean": 62.3,
+        "min": 42,
+        "n": 10
+      },
+      "refresh_ms": {
+        "max": 2531.073,
+        "mean": 338.579,
+        "min": 84.926,
+        "n": 10
+      },
+      "refresh_nearest": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "refresh_targets": {
+        "max": 3,
+        "mean": 2.2,
+        "min": 1,
+        "n": 10
+      },
+      "resolved_ms": {
+        "max": 5350.104,
+        "mean": 3138.126,
+        "min": 2861.649,
+        "n": 10
+      },
+      "seeds_ms": {
+        "max": 29.553,
+        "mean": 29.084,
+        "min": 28.751,
+        "n": 10
+      },
+      "sync_end_ms": {
+        "max": 5668.213,
+        "mean": 3370.01,
+        "min": 2999.621,
+        "n": 10
+      }
+    },
+    "timeouts": {
+      "own": 9,
+      "own+refresh": 1
+    }
+  },
+  "seed": {
+    "counts": {
+      "complete": 10,
+      "due": 102,
+      "extras": 0,
+      "get_before_aligned": 10,
+      "missing": 0,
+      "own_FindNode": 1,
+      "refresh_FindNode": 1,
+      "remote_ok": 10,
+      "restarts": 10,
+      "retries": 0,
+      "seed_Ping": 10
+    },
+    "metrics": {
+      "aligned_ms": {
+        "max": 5658.823,
+        "mean": 3591.04,
+        "min": 2988.926,
+        "n": 10
+      },
+      "bootstrap_ms": {
+        "max": 5161.197,
+        "mean": 3166.206,
+        "min": 2656.096,
+        "n": 10
+      },
+      "failed_ping_ms": {
+        "max": 2501.838,
+        "mean": 2501.307,
+        "min": 2500.873,
+        "n": 10
+      },
+      "get_ms": {
+        "max": 45.505,
+        "mean": 30.421,
+        "min": 15.349,
+        "n": 10
+      },
+      "joined_ms": {
+        "max": 5348.442,
+        "mean": 3351.013,
+        "min": 2839.694,
+        "n": 10
+      },
+      "listen_ms": {
+        "max": 202.815,
+        "mean": 184.804,
+        "min": 170.799,
+        "n": 10
+      },
+      "own_live": {
+        "max": 22,
+        "mean": 21.8,
+        "min": 21,
+        "n": 10
+      },
+      "own_ms": {
+        "max": 2574.884,
+        "mean": 329.768,
+        "min": 76.352,
+        "n": 10
+      },
+      "own_nearest": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "own_targets": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "paused_rank": {
+        "max": 118,
+        "mean": 71.8,
+        "min": 5,
+        "n": 10
+      },
+      "ping_ms": {
+        "max": 29.453,
+        "mean": 28.656,
+        "min": 28.273,
+        "n": 20
+      },
+      "pong_ms": {
+        "max": 237.982,
+        "mean": 220.166,
+        "min": 206.077,
+        "n": 10
+      },
+      "refresh_live": {
+        "max": 73,
+        "mean": 57.4,
+        "min": 41,
+        "n": 10
+      },
+      "refresh_ms": {
+        "max": 2581.831,
+        "mean": 334.516,
+        "min": 76.545,
+        "n": 10
+      },
+      "refresh_nearest": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "refresh_targets": {
+        "max": 3,
+        "mean": 1.9,
+        "min": 1,
+        "n": 10
+      },
+      "resolved_ms": {
+        "max": 5392.628,
+        "mean": 3381.633,
+        "min": 2855.816,
+        "n": 10
+      },
+      "seeds_ms": {
+        "max": 2501.972,
+        "mean": 2501.459,
+        "min": 2500.99,
+        "n": 10
+      },
+      "sync_end_ms": {
+        "max": 5655.578,
+        "mean": 3588.914,
+        "min": 2986.941,
+        "n": 10
+      }
+    },
+    "timeouts": {
+      "seed": 8,
+      "seed+own": 1,
+      "seed+refresh": 1
+    }
+  },
+  "three": {
+    "counts": {
+      "complete": 10,
+      "due": 102,
+      "extras": 0,
+      "get_before_aligned": 10,
+      "missing": 0,
+      "own_FindNode": 30,
+      "remote_ok": 10,
+      "restarts": 10,
+      "retries": 0
+    },
+    "metrics": {
+      "aligned_ms": {
+        "max": 3219.935,
+        "mean": 3154.593,
+        "min": 3033.97,
+        "n": 10
+      },
+      "bootstrap_ms": {
+        "max": 2717.376,
+        "mean": 2668.12,
+        "min": 2601.929,
+        "n": 10
+      },
+      "get_ms": {
+        "max": 45.063,
+        "mean": 38.622,
+        "min": 15.632,
+        "n": 10
+      },
+      "joined_ms": {
+        "max": 2903.384,
+        "mean": 2851.125,
+        "min": 2775.544,
+        "n": 10
+      },
+      "listen_ms": {
+        "max": 195.537,
+        "mean": 183.002,
+        "min": 173.613,
+        "n": 10
+      },
+      "own_live": {
+        "max": 22,
+        "mean": 20.9,
+        "min": 20,
+        "n": 10
+      },
+      "own_ms": {
+        "max": 2602.128,
+        "mean": 2575.946,
+        "min": 2572.608,
+        "n": 10
+      },
+      "own_nearest": {
+        "max": 19,
+        "mean": 18.3,
+        "min": 18,
+        "n": 10
+      },
+      "own_targets": {
+        "max": 20,
+        "mean": 20,
+        "min": 20,
+        "n": 10
+      },
+      "paused_rank": {
+        "max": 9,
+        "mean": 7.1,
+        "min": 6,
+        "n": 30
+      },
+      "ping_ms": {
+        "max": 29.425,
+        "mean": 28.752,
+        "min": 28.293,
+        "n": 30
+      },
+      "pong_ms": {
+        "max": 230.986,
+        "mean": 218.378,
+        "min": 209.108,
+        "n": 10
+      },
+      "refresh_live": {
+        "max": 42,
+        "mean": 36.5,
+        "min": 20,
+        "n": 10
+      },
+      "refresh_ms": {
+        "max": 85.293,
+        "mean": 62.686,
+        "min": 0.164,
+        "n": 10
+      },
+      "refresh_nearest": {
+        "max": 19,
+        "mean": 18.3,
+        "min": 18,
+        "n": 10
+      },
+      "refresh_targets": {
+        "max": 1,
+        "mean": 0.8,
+        "min": 0,
+        "n": 10
+      },
+      "resolved_ms": {
+        "max": 2947.274,
+        "mean": 2889.982,
+        "min": 2820.225,
+        "n": 10
+      },
+      "seeds_ms": {
+        "max": 29.602,
+        "mean": 29.104,
+        "min": 28.694,
+        "n": 10
+      },
+      "sync_end_ms": {
+        "max": 3217.693,
+        "mean": 3152.64,
+        "min": 3033.377,
+        "n": 10
+      }
+    },
+    "timeouts": {
+      "own+own+own": 10
+    }
+  }
+}

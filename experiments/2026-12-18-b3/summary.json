@@ -1,0 +1,358 @@
+{
+  "read": {
+    "healthy": {
+      "after": {
+        "n": 3,
+        "correct": 3,
+        "correct_before_join": 0,
+        "retry_ok": 0,
+        "result": {
+          "average_ms": 12.131,
+          "max_ms": 18.644
+        },
+        "get": {
+          "average_ms": 1.475,
+          "max_ms": 1.622
+        },
+        "bootstrap": {
+          "average_ms": 10.653,
+          "max_ms": 17.114
+        },
+        "peak_rpc": 37,
+        "peak_rss_kib": 9988,
+        "max_growth_kib": 2144
+      },
+      "early": {
+        "n": 3,
+        "correct": 3,
+        "correct_before_join": 3,
+        "retry_ok": 0,
+        "result": {
+          "average_ms": 2.129,
+          "max_ms": 2.725
+        },
+        "get": {
+          "average_ms": 1.701,
+          "max_ms": 2.226
+        },
+        "bootstrap": {
+          "average_ms": 7.177,
+          "max_ms": 11.488
+        },
+        "peak_rpc": 48,
+        "peak_rss_kib": 10048,
+        "max_growth_kib": 2264
+      }
+    },
+    "slow": {
+      "after": {
+        "n": 3,
+        "correct": 3,
+        "correct_before_join": 0,
+        "retry_ok": 0,
+        "result": {
+          "average_ms": 315.262,
+          "max_ms": 317.29
+        },
+        "get": {
+          "average_ms": 2.182,
+          "max_ms": 2.662
+        },
+        "bootstrap": {
+          "average_ms": 313.077,
+          "max_ms": 315.329
+        },
+        "peak_rpc": 51,
+        "peak_rss_kib": 10044,
+        "max_growth_kib": 2140
+      },
+      "early": {
+        "n": 3,
+        "correct": 3,
+        "correct_before_join": 3,
+        "retry_ok": 0,
+        "result": {
+          "average_ms": 2.035,
+          "max_ms": 2.406
+        },
+        "get": {
+          "average_ms": 1.619,
+          "max_ms": 1.93
+        },
+        "bootstrap": {
+          "average_ms": 312.303,
+          "max_ms": 315.452
+        },
+        "peak_rpc": 32,
+        "peak_rss_kib": 10076,
+        "max_growth_kib": 2220
+      }
+    },
+    "seed": {
+      "after": {
+        "n": 3,
+        "correct": 3,
+        "correct_before_join": 0,
+        "retry_ok": 0,
+        "result": {
+          "average_ms": 3346.519,
+          "max_ms": 5011.185
+        },
+        "get": {
+          "average_ms": 2.182,
+          "max_ms": 2.328
+        },
+        "bootstrap": {
+          "average_ms": 3344.334,
+          "max_ms": 5009.073
+        },
+        "peak_rpc": 50,
+        "peak_rss_kib": 10160,
+        "max_growth_kib": 2472
+      },
+      "early": {
+        "n": 3,
+        "correct": 3,
+        "correct_before_join": 3,
+        "retry_ok": 0,
+        "result": {
+          "average_ms": 2.686,
+          "max_ms": 2.987
+        },
+        "get": {
+          "average_ms": 2.146,
+          "max_ms": 2.369
+        },
+        "bootstrap": {
+          "average_ms": 3343.772,
+          "max_ms": 5007.922
+        },
+        "peak_rpc": 47,
+        "peak_rss_kib": 10012,
+        "max_growth_kib": 2412
+      }
+    },
+    "near": {
+      "after": {
+        "n": 3,
+        "correct": 3,
+        "correct_before_join": 0,
+        "retry_ok": 0,
+        "result": {
+          "average_ms": 3343.769,
+          "max_ms": 5009.847
+        },
+        "get": {
+          "average_ms": 2.073,
+          "max_ms": 2.267
+        },
+        "bootstrap": {
+          "average_ms": 3341.692,
+          "max_ms": 5007.878
+        },
+        "peak_rpc": 35,
+        "peak_rss_kib": 10188,
+        "max_growth_kib": 2272
+      },
+      "early": {
+        "n": 3,
+        "correct": 3,
+        "correct_before_join": 3,
+        "retry_ok": 0,
+        "result": {
+          "average_ms": 2.892,
+          "max_ms": 2.988
+        },
+        "get": {
+          "average_ms": 2.376,
+          "max_ms": 2.454
+        },
+        "bootstrap": {
+          "average_ms": 2510.355,
+          "max_ms": 2512.529
+        },
+        "peak_rpc": 49,
+        "peak_rss_kib": 10112,
+        "max_growth_kib": 2232
+      }
+    },
+    "isolated": {
+      "after": {
+        "n": 3,
+        "correct": 3,
+        "correct_before_join": 0,
+        "retry_ok": 0,
+        "result": {
+          "average_ms": 314.831,
+          "max_ms": 316.727
+        },
+        "get": {
+          "average_ms": 2.22,
+          "max_ms": 2.609
+        },
+        "bootstrap": {
+          "average_ms": 312.607,
+          "max_ms": 314.784
+        },
+        "peak_rpc": 53,
+        "peak_rss_kib": 10136,
+        "max_growth_kib": 2496
+      },
+      "early": {
+        "n": 3,
+        "correct": 0,
+        "correct_before_join": 0,
+        "retry_ok": 3,
+        "result": {
+          "average_ms": 0.851,
+          "max_ms": 0.883
+        },
+        "get": {
+          "average_ms": 0.334,
+          "max_ms": 0.349
+        },
+        "bootstrap": {
+          "average_ms": 312.491,
+          "max_ms": 315.432
+        },
+        "peak_rpc": 52,
+        "peak_rss_kib": 10148,
+        "max_growth_kib": 2240
+      }
+    }
+  },
+  "return": {
+    "join_new": {
+      "n": 3,
+      "installed_before_get": 3,
+      "remote_get_ok": 0,
+      "installed_after_get": 3,
+      "installed_final": 3,
+      "observation": {
+        "average_ms": 6.958,
+        "max_ms": 8.085
+      },
+      "republish": null
+    },
+    "join_known": {
+      "n": 3,
+      "installed_before_get": 0,
+      "remote_get_ok": 3,
+      "installed_after_get": 0,
+      "installed_final": 3,
+      "observation": {
+        "average_ms": 1201.956,
+        "max_ms": 1203.924
+      },
+      "republish": {
+        "average_ms": 57.131,
+        "max_ms": 59.016
+      }
+    },
+    "done_new": {
+      "n": 3,
+      "installed_before_get": 3,
+      "remote_get_ok": 0,
+      "installed_after_get": 3,
+      "installed_final": 3,
+      "observation": {
+        "average_ms": 4.095,
+        "max_ms": 4.969
+      },
+      "republish": null
+    },
+    "done_known": {
+      "n": 3,
+      "installed_before_get": 0,
+      "remote_get_ok": 3,
+      "installed_after_get": 0,
+      "installed_final": 3,
+      "observation": {
+        "average_ms": 1200.834,
+        "max_ms": 1201.504
+      },
+      "republish": {
+        "average_ms": 57.929,
+        "max_ms": 59.045
+      }
+    },
+    "other_closer": {
+      "n": 3,
+      "installed_before_get": 0,
+      "remote_get_ok": 3,
+      "installed_after_get": 0,
+      "installed_final": 3,
+      "observation": {
+        "average_ms": 1201.644,
+        "max_ms": 1202.844
+      },
+      "republish": {
+        "average_ms": 57.546,
+        "max_ms": 57.741
+      }
+    },
+    "returned": {
+      "n": 3,
+      "installed_before_get": 3,
+      "remote_get_ok": 0,
+      "installed_after_get": 3,
+      "installed_final": 3,
+      "observation": {
+        "average_ms": 4.551,
+        "max_ms": 6.204
+      },
+      "republish": null
+    },
+    "refresh_new": {
+      "n": 3,
+      "installed_before_get": 3,
+      "remote_get_ok": 0,
+      "installed_after_get": 3,
+      "installed_final": 3,
+      "observation": {
+        "average_ms": 5.12,
+        "max_ms": 5.457
+      },
+      "republish": null
+    },
+    "refresh_known": {
+      "n": 3,
+      "installed_before_get": 0,
+      "remote_get_ok": 3,
+      "installed_after_get": 0,
+      "installed_final": 3,
+      "observation": {
+        "average_ms": 1203.392,
+        "max_ms": 1204.513
+      },
+      "republish": {
+        "average_ms": 57.389,
+        "max_ms": 57.51
+      }
+    },
+    "maintenance": {
+      "n": 3,
+      "installed_before_get": 3,
+      "remote_get_ok": 0,
+      "installed_after_get": 3,
+      "installed_final": 3,
+      "observation": {
+        "average_ms": 6007.427,
+        "max_ms": 6009.081
+      },
+      "republish": null
+    },
+    "silent_seed": {
+      "n": 3,
+      "installed_before_get": 3,
+      "remote_get_ok": 0,
+      "installed_after_get": 3,
+      "installed_final": 3,
+      "observation": {
+        "average_ms": 7008.61,
+        "max_ms": 7009.319
+      },
+      "republish": null
+    }
+  }
+}

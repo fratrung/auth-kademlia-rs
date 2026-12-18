@@ -1837,6 +1837,63 @@ controlled test, a holder listed V0 to rank 21. With the check disabled
 that receiver installed V0 and served it after the 20 closest holders
 had V1. With the check enabled it skipped the extra copy and read V1.
 
+### B1. Bootstrap stages, 18 December
+
+In [50 empty restarts on 127 nodes](experiments/2026-12-18-bootstrap/README.md)
+outgoing seed PINGs averaged 28.8 ms in the healthy group.
+The first reverse PONG arrived 224 ms after the container start command.
+Bootstrap itself averaged 202 ms with all peers up. Three restarts
+spent two successive 2.5 s deadlines on the same paused peer in different
+stages. All 50 first remote reads succeeded. All 510 expected placements
+were recovered with paused peers released after bootstrap.
+
+### B2. Why a join can wait twice, 18 December
+
+[Five controlled loopback cases](experiments/2026-12-18-b2/README.md)
+reproduced all three B1 double-timeout paths. A failed seed PING left
+no registered contact. A failed FindNode to an unknown peer stayed
+local to that lookup. A subsequent lookup could accept the same address
+again. Pre-registering the peer activated backoff and avoided the second
+wait. When the seed returned just after its PING timed out, the second
+request recovered it among the 20 closest responders.
+
+### B3. Reads during bootstrap and late contacts, 18 December
+
+In [30 loopback starts and 30 late-contact trials](experiments/2026-12-18-b3/README.md)
+the first GET succeeded before bootstrap returned in 12 of 15 early
+starts. The three misses used an isolated first seed. Retrying after
+bootstrap recovered all three. All 15 paired reads started after
+bootstrap succeeded. The receiver peaked at 52 pending RPCs with early
+reads and 53 with deferred reads.
+
+With one late holder, a complete startup pass could list zero keys.
+After contact, 12 receivers could read the document remotely but still
+lacked their local replica. Triggering republication filled all 12.
+The hourly and daily intervals were bypassed for these tests.
+
+### B4. Reading alongside a background bootstrap, 18 December
+
+In [30 paired loopback trials](experiments/2026-12-18-b4/README.md)
+24 reads completed successfully before join. An isolated first seed
+caused six provisional misses. One retry after join recovered all six.
+Both modes reached 51 pending RPCs. Mean total UDP payload was 100,590
+bytes when waiting and 99,561 with background bootstrap. The isolated
+group used 1,964 more GET bytes per start on average with retries.
+Bootstrap could still take five seconds while the document was available
+within milliseconds.
+
+### B4 follow-up. Unavailable seeds and concurrent GETs, 18 December
+
+Across [231 loopback starts](experiments/2026-12-18-b4-checks/README.md)
+all 5,562 application reads succeeded, including 255 provisional misses
+recovered after join. Separate diagnostic GETs without live contacts
+returned None. With all seeds initially unavailable, maintenance rejoined
+the network in all six trials where one seed returned. In a separate
+32-call comparison, the receiver dropped datagrams in 16 of 30
+background starts and 3 of 30 inline starts. With four application
+GETs active at a time there were no drops in either group. This limit
+was applied only in the experiment. WAN validation remains pending.
+
 ## 22. Summary
 
 **Startup studies, 15–17 December.** Each study below used different
