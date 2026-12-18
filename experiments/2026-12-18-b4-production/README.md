@@ -34,6 +34,19 @@ includes process memory and UDP payload across the run, including
 recovery where applicable. These small Linux samples share a host with
 other workloads and do not establish WAN latency or embedded limits.
 
+## Configuration refactor check
+
+The [second trace](config-trace.gz) and [summary](config-summary.json)
+repeat all 108 starts using ServerConfig and AuthKademliaConfig. Compare
+with the first run at `8578268`. All 1,626 connected requests and 96 new
+requests after recovery succeeded. All 192 requests without a route
+returned None. There were no socket drops, writes or pending RPCs after
+stop. The background group finished 491 of 813 connected reads before
+join (507 originally). With one silent seed the last result took 25.83 ms
+in background mode and 4,216.09 ms waiting for join. Peak pending RPCs
+reached 61 (57 originally). The host also ran builds and tests. The
+comparison checks outcomes and does not establish timing equivalence.
+
 ## Reproduce from the repository root
 
 Audit the archived rows and regenerate the summary with Python 3.
@@ -41,6 +54,7 @@ Audit the archived rows and regenerate the summary with Python 3.
 ```sh
 d=experiments/2026-12-18-b4-production
 python3 "$d/evaluate.py" "$d/trace.gz" | diff - "$d/summary.json"
+python3 "$d/evaluate.py" "$d/config-trace.gz" | diff - "$d/config-summary.json"
 ```
 
 For a fresh Linux run, install the fixture in a disposable copy. The

@@ -1904,6 +1904,11 @@ finished in 28 ms on average, compared with 4,215 ms waiting for join.
 No receiver socket drops were recorded. With no reachable seed all 192
 initial reads returned None. All 96 new reads after recovery succeeded.
 
+A [repeat with the configuration API](experiments/2026-12-18-b4-production/README.md#configuration-refactor-check)
+matched all read and recovery outcomes across another 108 starts. The
+background group completed 491 of 813 connected reads before join.
+Peak pending RPCs reached 61. No receiver socket drops were recorded.
+
 ## 22. Summary
 
 **Startup studies, 15–17 December.** Each study below used different
