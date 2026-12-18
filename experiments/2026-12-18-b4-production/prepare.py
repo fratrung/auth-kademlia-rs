@@ -10,6 +10,7 @@ base = (here.parent / "2026-12-18-b3/b3.rs").read_text()
 reader = (here.parent / "2026-12-18-b4/reader.rs").read_text()
 checks = (here.parent / "2026-12-18-b4-checks/checks.rs").read_text()
 prefix = base[:base.index("#[test]")].replace("protocol::b3", "protocol::b4")
+prefix = prefix.replace("KademliaProtocol as Protocol", "AuthKademliaProtocol as Protocol")
 probe = reader[reader.index("async fn probe"):reader.index("#[test]")].replace(
     "p.is_bootstrapping()", "a.bootstrap_pending()").replace(
     "    let p = a.protocol.as_ref().unwrap();", "")

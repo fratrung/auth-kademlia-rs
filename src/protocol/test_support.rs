@@ -20,7 +20,7 @@ use crate::signature_cache::SignatureCache;
 use crate::storage::ForgetfulStorage;
 use crate::utils::ID_LEN;
 
-use super::KademliaProtocol;
+use super::AuthKademliaProtocol;
 
 pub(super) struct TestHandler {
     pub(super) key_binding_result: bool,
@@ -117,7 +117,7 @@ impl SignatureVerifierHandler for CountingDidHandler {
 pub(super) async fn test_protocol(
     handler: Arc<dyn SignatureVerifierHandler>,
     use_cache: bool,
-) -> Arc<KademliaProtocol> {
+) -> Arc<AuthKademliaProtocol> {
     test_protocol_with_storage(handler, use_cache, Arc::new(ForgetfulStorage::new(-1))).await
 }
 
@@ -125,9 +125,9 @@ pub(super) async fn test_protocol_with_storage(
     handler: Arc<dyn SignatureVerifierHandler>,
     use_cache: bool,
     storage: Arc<ForgetfulStorage>,
-) -> Arc<KademliaProtocol> {
+) -> Arc<AuthKademliaProtocol> {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
-    Arc::new(KademliaProtocol::new(
+    Arc::new(AuthKademliaProtocol::new(
         Node::from_id([1; ID_LEN]),
         socket,
         storage,
@@ -139,7 +139,7 @@ pub(super) async fn test_protocol_with_storage(
 }
 
 /// Read datagrams and handle them, as a listening node does.
-pub(super) fn serve(protocol: &Arc<KademliaProtocol>) {
+pub(super) fn serve(protocol: &Arc<AuthKademliaProtocol>) {
     let protocol = Arc::clone(protocol);
     tokio::spawn(async move {
         let socket = Arc::clone(&protocol.socket);
@@ -152,10 +152,10 @@ pub(super) fn serve(protocol: &Arc<KademliaProtocol>) {
 
 /// A node that holds nothing and answers lookups, known to `protocol`, so
 /// that a STORE to `protocol` can ask the network.
-pub(super) async fn give_answering_contact(protocol: &Arc<KademliaProtocol>, id: [u8; ID_LEN]) {
+pub(super) async fn give_answering_contact(protocol: &Arc<AuthKademliaProtocol>, id: [u8; ID_LEN]) {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let port = socket.local_addr().unwrap().port();
-    let peer = Arc::new(KademliaProtocol::new(
+    let peer = Arc::new(AuthKademliaProtocol::new(
         contact_at(id, port),
         socket,
         Arc::new(ForgetfulStorage::new(-1)),

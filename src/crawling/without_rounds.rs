@@ -226,7 +226,7 @@ mod tests {
     use crate::node::Node;
     use crate::utils::{digest, ID_LEN};
 
-    /// A routing table behind Tokio's fair `RwLock`, as in `KademliaProtocol`.
+    /// A routing table behind Tokio's fair `RwLock`, as in `AuthKademliaProtocol`.
     /// The request to `writer` takes it for writing, as when a node met in an
     /// answer enters the table; the others answer after a delay, reporting
     /// some nodes. The lookup reads it to leave out reported nodes known to

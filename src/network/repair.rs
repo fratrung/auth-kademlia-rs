@@ -12,7 +12,7 @@ use crate::auth_handler::rules::{decide_locally, Held, Local};
 use crate::auth_handler::tree::{tree_form, Hash};
 use crate::crawling::{SpiderProtocol, ValueSearch, ValueSpiderCrawl};
 use crate::node::Node;
-use crate::protocol::KademliaProtocol;
+use crate::protocol::AuthKademliaProtocol;
 use crate::storage::{Remembered, ReplaceStatus, StorageWriteStatus, Turn};
 use crate::utils::digest_bytes;
 
@@ -115,7 +115,7 @@ impl Server {
             ValueSpiderCrawl::new(Arc::clone(proto), target, nearest, self.ksize, self.alpha);
         let highest = AtomicU64::new(expected.seq);
         let find_value =
-            |protocol: Arc<KademliaProtocol>, peer, target| protocol.call_find_value(peer, target);
+            |protocol: Arc<AuthKademliaProtocol>, peer, target| protocol.call_find_value(peer, target);
         let accept = |_peer: Node, value: Vec<u8>| {
             let highest = &highest;
             async move {

@@ -23,7 +23,7 @@ use crate::storage::{
 };
 use crate::utils::ID_LEN;
 
-use super::KademliaProtocol;
+use super::AuthKademliaProtocol;
 
 const SENDER: [u8; ID_LEN] = [2; ID_LEN];
 
@@ -32,13 +32,13 @@ fn sender_addr() -> (String, u16) {
 }
 
 /// A replica with the real DID rules, reading its datagrams.
-async fn replica() -> (Arc<KademliaProtocol>, Arc<CountingDidHandler>) {
+async fn replica() -> (Arc<AuthKademliaProtocol>, Arc<CountingDidHandler>) {
     replica_with(Arc::new(ForgetfulStorage::new(-1))).await
 }
 
 async fn replica_with(
     storage: Arc<ForgetfulStorage>,
-) -> (Arc<KademliaProtocol>, Arc<CountingDidHandler>) {
+) -> (Arc<AuthKademliaProtocol>, Arc<CountingDidHandler>) {
     let handler = Arc::new(CountingDidHandler::new());
     let protocol = test_protocol_with_storage(handler.clone(), false, storage).await;
     serve(&protocol);
@@ -72,7 +72,7 @@ type Seen = Arc<Mutex<Vec<&'static str>>>;
 
 /// Mock neighbours known to `protocol`, from the closest to `key`.
 async fn neighbours(
-    protocol: &Arc<KademliaProtocol>,
+    protocol: &Arc<AuthKademliaProtocol>,
     key: [u8; ID_LEN],
     kinds: Vec<Neighbour>,
 ) -> Vec<Seen> {
@@ -154,7 +154,7 @@ fn asked(seen: &[Seen]) -> Vec<&'static str> {
 }
 
 async fn store(
-    protocol: &Arc<KademliaProtocol>,
+    protocol: &Arc<AuthKademliaProtocol>,
     key: [u8; ID_LEN],
     record: &[u8],
 ) -> Option<StoreStatus> {
@@ -163,7 +163,7 @@ async fn store(
         .await
 }
 
-async fn knows(protocol: &Arc<KademliaProtocol>, id: [u8; ID_LEN]) -> bool {
+async fn knows(protocol: &Arc<AuthKademliaProtocol>, id: [u8; ID_LEN]) -> bool {
     protocol.router.read().await.get_contact(&id).is_some()
 }
 

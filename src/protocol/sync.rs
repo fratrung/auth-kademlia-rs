@@ -31,7 +31,7 @@ use crate::storage::{Remembered, StorageWriteStatus};
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
 use super::welcome::WELCOME_SCAN_CHUNK;
-use super::KademliaProtocol;
+use super::AuthKademliaProtocol;
 
 /// Entries in one page: the most that fit in one datagram with the frame
 /// around them (`FRAG_CHUNK_SIZE`), so that a page is never fragmented. A
@@ -73,7 +73,7 @@ struct SyncPass {
 }
 
 #[cfg(feature = "testbed")]
-impl KademliaProtocol {
+impl AuthKademliaProtocol {
     fn trace(&self) -> std::sync::MutexGuard<'_, SyncTrace> {
         self.sync_trace
             .lock()
@@ -155,7 +155,7 @@ const PLACEMENT_BUDGET: Duration = Duration::from_secs(2);
 /// `RPC_TIMEOUT` when it is silent.
 const BROKEN_LISTS_LIMIT: usize = 2;
 
-impl KademliaProtocol {
+impl AuthKademliaProtocol {
     /// Answer `ListKeys`: the next page of the keys of the records this node
     /// holds of which the sender is one of the `k` closest nodes it knows,
     /// the test the welcome replication makes. One page at a time, whoever
@@ -1007,13 +1007,13 @@ mod tests {
         id: [u8; ID_LEN],
         records: &[([u8; ID_LEN], Vec<u8>)],
         storage: ForgetfulStorage,
-    ) -> Arc<KademliaProtocol> {
+    ) -> Arc<AuthKademliaProtocol> {
         for (key, record) in records {
             storage.set(key.to_vec(), record.clone());
         }
         let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
         let port = socket.local_addr().unwrap().port();
-        let protocol = Arc::new(KademliaProtocol::new(
+        let protocol = Arc::new(AuthKademliaProtocol::new(
             contact_at(id, port),
             socket,
             Arc::new(storage),
@@ -1026,13 +1026,13 @@ mod tests {
         protocol
     }
 
-    async fn node(id: [u8; ID_LEN], records: &[([u8; ID_LEN], Vec<u8>)]) -> Arc<KademliaProtocol> {
+    async fn node(id: [u8; ID_LEN], records: &[([u8; ID_LEN], Vec<u8>)]) -> Arc<AuthKademliaProtocol> {
         node_with_storage(id, records, ForgetfulStorage::new(-1)).await
     }
 
     /// `node` asks `neighbours` for its records and takes them, with no
     /// deadline; how many it took.
-    async fn synchronize(node: &Arc<KademliaProtocol>, neighbours: &[Node]) -> usize {
+    async fn synchronize(node: &Arc<AuthKademliaProtocol>, neighbours: &[Node]) -> usize {
         let mut progress = Progress::default();
         node.synchronize(neighbours, &mut progress).await;
         progress.taken
@@ -1301,10 +1301,10 @@ mod tests {
 
     /// A node with `k` that knows `known` contacts: one per distance from
     /// it, the closest last, each at its own address and in its own bucket.
-    async fn knowing(k: usize, known: usize) -> (KademliaProtocol, Vec<Node>) {
+    async fn knowing(k: usize, known: usize) -> (AuthKademliaProtocol, Vec<Node>) {
         let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
         let port = socket.local_addr().unwrap().port();
-        let protocol = KademliaProtocol::new(
+        let protocol = AuthKademliaProtocol::new(
             contact_at([0; ID_LEN], port),
             socket,
             Arc::new(ForgetfulStorage::new(-1)),
@@ -2113,7 +2113,7 @@ mod tests {
         let empty = {
             let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
             let port = socket.local_addr().unwrap().port();
-            Arc::new(KademliaProtocol::new(
+            Arc::new(AuthKademliaProtocol::new(
                 contact_at([0x10; ID_LEN], port),
                 socket,
                 Arc::new(ForgetfulStorage::new(-1)),

@@ -59,7 +59,7 @@ use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
 use auth_kademlia_rs::fragmentation::encode_fragments;
 use auth_kademlia_rs::network::Server;
 use auth_kademlia_rs::node::Node;
-use auth_kademlia_rs::protocol::{KademliaProtocol, RpcMessage, StoreStatus};
+use auth_kademlia_rs::protocol::{AuthKademliaProtocol, RpcMessage, StoreStatus};
 use auth_kademlia_rs::utils::ID_LEN;
 use tokio::sync::mpsc;
 
@@ -412,7 +412,7 @@ async fn attacker_nodes(
     gateway: &str,
     first: u16,
     count: usize,
-) -> (Vec<Server>, Vec<Arc<KademliaProtocol>>) {
+) -> (Vec<Server>, Vec<Arc<AuthKademliaProtocol>>) {
     let mut servers = Vec::with_capacity(count);
     let mut protocols = Vec::with_capacity(count);
     for index in 0..count {
@@ -465,7 +465,7 @@ impl Trigger {
 /// attacker's ports.
 async fn react_to_requests(
     mut seen: mpsc::UnboundedReceiver<Seen>,
-    protocols: Vec<Arc<KademliaProtocol>>,
+    protocols: Vec<Arc<AuthKademliaProtocol>>,
     trigger: Trigger,
     copies: usize,
     delay: Duration,
@@ -547,7 +547,7 @@ async fn react_to_requests(
 /// node seen.
 async fn persist(
     mut seen: mpsc::UnboundedReceiver<Seen>,
-    protocol: Arc<KademliaProtocol>,
+    protocol: Arc<AuthKademliaProtocol>,
     dht_port: u16,
     period: Duration,
     did_ttl: Duration,

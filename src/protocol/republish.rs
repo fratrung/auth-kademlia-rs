@@ -13,9 +13,9 @@ use crate::protocol::messages::StoreStatus;
 use crate::storage::ReplaceStatus;
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
-use super::KademliaProtocol;
+use super::AuthKademliaProtocol;
 
-impl KademliaProtocol {
+impl AuthKademliaProtocol {
     /// A daily pass keeps only keys. A renewal, rotation or expiry can
     /// happen while earlier keys are sent, or during this key's lookup.
     pub(crate) async fn republish_due(self: &Arc<Self>, age_secs: u64) {
@@ -228,7 +228,7 @@ mod tests {
         }
     }
 
-    async fn holder_of(key: [u8; ID_LEN], record: &[u8]) -> Arc<KademliaProtocol> {
+    async fn holder_of(key: [u8; ID_LEN], record: &[u8]) -> Arc<AuthKademliaProtocol> {
         let storage = Arc::new(ForgetfulStorage::new(-1));
         storage.set(key.to_vec(), record.to_vec());
         let protocol =

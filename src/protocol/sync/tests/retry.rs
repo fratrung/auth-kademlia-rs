@@ -9,7 +9,7 @@ use tokio::time::{advance, pause, resume, timeout};
 
 /// Deliver a response directly to the waiting protocol. There is no
 /// server maintenance, welcome traffic or independent read loop in these tests.
-async fn answer(node: &Arc<KademliaProtocol>, peer: &UdpSocket, reply: RpcMessage) -> RpcMessage {
+async fn answer(node: &Arc<AuthKademliaProtocol>, peer: &UdpSocket, reply: RpcMessage) -> RpcMessage {
     let (frame, _) = read_frame(peer).await;
     assert!(frame.is_request);
     let response = Frame {
@@ -24,7 +24,7 @@ async fn answer(node: &Arc<KademliaProtocol>, peer: &UdpSocket, reply: RpcMessag
     frame.message
 }
 
-async fn start() -> (Arc<KademliaProtocol>, UdpSocket) {
+async fn start() -> (Arc<AuthKademliaProtocol>, UdpSocket) {
     let node = test_protocol(Arc::new(CountingDidHandler::new()), false).await;
     let (peer, contact) = raw_peer([2; ID_LEN]).await;
     node.router.write().await.add_contact(contact);
@@ -32,7 +32,7 @@ async fn start() -> (Arc<KademliaProtocol>, UdpSocket) {
     (node, peer)
 }
 
-async fn wait_for_end(node: &KademliaProtocol) {
+async fn wait_for_end(node: &AuthKademliaProtocol) {
     let mut tasks = node.take_tasks().unwrap();
     timeout(Duration::from_secs(3), async {
         while let Some(joined) = tasks.join_next().await {
@@ -94,7 +94,7 @@ async fn a_holder_back_after_a_timeout_supplies_the_record_on_the_second_pass() 
     while socket.try_recv(&mut [0; 1500]).is_ok() {}
     let storage = Arc::new(ForgetfulStorage::new(-1));
     storage.set(owner.key.to_vec(), record.clone());
-    let holder = Arc::new(KademliaProtocol::new(
+    let holder = Arc::new(AuthKademliaProtocol::new(
         contact.clone(),
         Arc::new(socket),
         storage,

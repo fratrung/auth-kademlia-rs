@@ -16,10 +16,10 @@ use crate::retransmit::INITIAL_RESEND_AFTER;
 use crate::utils::ID_LEN;
 
 use super::transport::EncodedRequest;
-use super::KademliaProtocol;
+use super::AuthKademliaProtocol;
 
 #[async_trait]
-impl SpiderProtocol for KademliaProtocol {
+impl SpiderProtocol for AuthKademliaProtocol {
     async fn call_find_node(self: Arc<Self>, peer: Node, target: Node) -> RawResponse {
         let Some(sock_addr) = peer.socket_addr() else {
             return RawResponse(false, FindPayload::Empty);
@@ -94,7 +94,7 @@ impl SpiderProtocol for KademliaProtocol {
     }
 }
 
-impl KademliaProtocol {
+impl AuthKademliaProtocol {
     pub async fn call_ping_addr(&self, addr: &(String, u16)) -> (bool, Vec<u8>) {
         let Some(sock_addr) = socket_addr(addr) else {
             return (false, vec![]);

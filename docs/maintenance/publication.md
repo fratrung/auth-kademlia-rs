@@ -121,7 +121,7 @@
   once a verified higher one has been met. The record found is written by
   the rules of a replica (`install`). Do not make GET write: it would store
   whatever a node served.
-- **Republication repairs the holder** (`KademliaProtocol::republish`): when
+- **Republication repairs the holder** (`AuthKademliaProtocol::republish`): when
   replicas answer `Stale`, the holder asks one of them, drawn at random, for
   its record (`FindValue`), and takes it if a replica would (`decide_locally`
   gives `VerifyAndReplace`, the signature verifies, `replace_if`). One fetch

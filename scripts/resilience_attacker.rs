@@ -24,7 +24,7 @@ use auth_kademlia_rs::auth_handler::owner::OwnerTree;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
 use auth_kademlia_rs::network::Server;
 use auth_kademlia_rs::node::Node;
-use auth_kademlia_rs::protocol::{KademliaProtocol, StoreStatus};
+use auth_kademlia_rs::protocol::{AuthKademliaProtocol, StoreStatus};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -128,7 +128,7 @@ fn make_record() -> (String, Vec<u8>) {
 /// Sends every (key, record) pair to `victim` via `call_store_rpc`, bounded by `concurrency`.
 /// Returns `(accepted, rejected, timed_out, accepted_keys, latency_stats)`.
 async fn store_phase(
-    proto: Arc<KademliaProtocol>,
+    proto: Arc<AuthKademliaProtocol>,
     victim: Node,
     pool: Vec<(String, Vec<u8>)>,
     concurrency: usize,
@@ -309,7 +309,7 @@ async fn run() {
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
 
-    let proto: Arc<KademliaProtocol> =
+    let proto: Arc<AuthKademliaProtocol> =
         Arc::clone(server.protocol.as_ref().expect("protocol not initialised"));
     let victim: Node = proto
         .router

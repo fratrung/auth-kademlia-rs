@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::crawling::NodeSpiderCrawl;
 use crate::node::Node;
-use crate::protocol::KademliaProtocol;
+use crate::protocol::AuthKademliaProtocol;
 use crate::routing::with_jitter;
 use crate::utils::ID_LEN;
 
@@ -30,7 +30,7 @@ const REPUBLISH_INTERVAL: Duration = Duration::from_secs(24 * 3600);
 /// refresh of buckets (Kademlia §2.3). `join_all` keeps polling every lookup,
 /// so one that waits for the routing table cannot stall the others.
 async fn look_up(
-    proto: &Arc<KademliaProtocol>,
+    proto: &Arc<AuthKademliaProtocol>,
     ids: Vec<[u8; ID_LEN]>,
     ksize: usize,
     alpha: usize,
@@ -52,7 +52,7 @@ async fn look_up(
 /// its neighbours for its own (`start_synchronization`), among `closest`,
 /// the nodes that answered its lookup, and the contacts the refreshes met.
 pub(super) async fn finish_join(
-    proto: &Arc<KademliaProtocol>,
+    proto: &Arc<AuthKademliaProtocol>,
     closest: &[Node],
     ksize: usize,
     alpha: usize,
@@ -122,7 +122,7 @@ impl Server {
     }
 
     /// Testbed only: make this node lie in `FindHash`, or stop
-    /// (`KademliaProtocol::set_lying`). False when it is not listening.
+    /// (`AuthKademliaProtocol::set_lying`). False when it is not listening.
     #[cfg(feature = "testbed")]
     pub fn set_lying(&self, lie: crate::protocol::Lie) -> bool {
         self.protocol
@@ -132,7 +132,7 @@ impl Server {
     }
 
     /// Testbed and the crate's own tests only: this node never asks its
-    /// neighbours for its records (`KademliaProtocol::skip_synchronization`).
+    /// neighbours for its records (`AuthKademliaProtocol::skip_synchronization`).
     /// False when it is not listening.
     #[cfg(any(test, feature = "testbed"))]
     pub fn skip_synchronization(&self) -> bool {

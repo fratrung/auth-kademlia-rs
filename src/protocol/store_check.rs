@@ -28,7 +28,7 @@ use crate::protocol::messages::StoreStatus;
 use crate::storage::{ReplaceStatus, StorageWriteStatus, Turn};
 use crate::utils::{digest, digest_bytes, ID_LEN, STATUS_LIST_KEY};
 
-use super::KademliaProtocol;
+use super::AuthKademliaProtocol;
 
 /// How long an empty replica checks the network for a record it was sent,
 /// fetches included: below `RPC_TIMEOUT`, so that its answer reaches the
@@ -67,7 +67,7 @@ enum CheckOutcome {
     Superseded(Vec<u8>),
 }
 
-impl KademliaProtocol {
+impl AuthKademliaProtocol {
     /// Store a DID record, or the Status List under its own rule. `None`
     /// means no answer: the stored record changed twice while this one was
     /// decided, or emptied during the check. The sender then counts the
@@ -449,7 +449,7 @@ impl Fetches {
     /// Fetch the record behind `answer` from `peer`, if it is worth it.
     fn start(
         &mut self,
-        protocol: &Arc<KademliaProtocol>,
+        protocol: &Arc<AuthKademliaProtocol>,
         key: [u8; ID_LEN],
         peer: Node,
         answer: Answer,
@@ -496,13 +496,13 @@ mod tests {
         id
     }
 
-    async fn real_protocol() -> (Arc<KademliaProtocol>, Arc<CountingDidHandler>) {
+    async fn real_protocol() -> (Arc<AuthKademliaProtocol>, Arc<CountingDidHandler>) {
         real_protocol_with(Arc::new(ForgetfulStorage::new(-1))).await
     }
 
     async fn real_protocol_with(
         storage: Arc<ForgetfulStorage>,
-    ) -> (Arc<KademliaProtocol>, Arc<CountingDidHandler>) {
+    ) -> (Arc<AuthKademliaProtocol>, Arc<CountingDidHandler>) {
         let handler = Arc::new(CountingDidHandler::new());
         (
             test_protocol_with_storage(handler.clone(), false, storage).await,
@@ -823,7 +823,7 @@ mod tests {
     async fn a_node_far_from_the_key_asks_alpha_neighbours_at_a_time() {
         let owner = TreeOwner::new(1);
         let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
-        let protocol = Arc::new(KademliaProtocol::new(
+        let protocol = Arc::new(AuthKademliaProtocol::new(
             Node::from_id(id_at(owner.key, 0x80)),
             socket,
             Arc::new(ForgetfulStorage::new(-1)),

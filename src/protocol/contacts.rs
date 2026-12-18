@@ -10,12 +10,12 @@ use crate::protocol::transport::RPC_TIMEOUT;
 use crate::routing::random_id_in;
 use crate::utils::ID_LEN;
 
-use super::KademliaProtocol;
+use super::AuthKademliaProtocol;
 
 /// A contact silent for this long may have missed records when it comes back.
 pub(super) const RETURNED_AFTER: Duration = RPC_TIMEOUT;
 
-impl KademliaProtocol {
+impl AuthKademliaProtocol {
     pub(super) async fn note_failure(&self, peer: &Node) {
         self.router.write().await.record_failure(peer);
     }

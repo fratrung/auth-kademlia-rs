@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::auth_handler::verify_issuer_signed;
 use crate::crawling::NodeSpiderCrawl;
 use crate::node::{select_responsible_nodes, Node};
-use crate::protocol::KademliaProtocol;
+use crate::protocol::AuthKademliaProtocol;
 use crate::storage::StorageWriteStatus;
 use crate::utils::{ID_LEN, STATUS_LIST_KEY};
 
@@ -72,7 +72,7 @@ impl Server {
     /// The `k` replicas of `dkey`: whether this node is one, and the others.
     async fn replicas(
         &self,
-        proto: &Arc<KademliaProtocol>,
+        proto: &Arc<AuthKademliaProtocol>,
         dkey: [u8; ID_LEN],
     ) -> Option<(bool, Vec<Node>)> {
         let target = Node::from_id(dkey);

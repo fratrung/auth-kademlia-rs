@@ -26,7 +26,7 @@ use crate::protocol::messages::{
 use crate::protocol::store_check::{StoreLookupSlot, MAX_STORE_LOOKUPS};
 use crate::retransmit::MAX_RESENDS;
 
-use super::KademliaProtocol;
+use super::AuthKademliaProtocol;
 
 /// Timeout for a single RPC call. A lookup pays it once for a contact that does
 /// not respond: after that the contact is marked as failing and skipped.
@@ -138,7 +138,7 @@ impl EncodedRequest {
     }
 }
 
-impl KademliaProtocol {
+impl AuthKademliaProtocol {
     /// A message id for a new request: drawn by `draw` until it is one no
     /// pending request holds.
     pub(super) fn fresh_id<V>(pending: &HashMap<u32, V>, mut draw: impl FnMut() -> u32) -> u32 {
@@ -574,12 +574,12 @@ mod tests {
         let pending: HashMap<u32, ()> = HashMap::from([(7, ()), (8, ())]);
         let mut draws = [7u32, 8, 7, 9].into_iter();
         assert_eq!(
-            KademliaProtocol::fresh_id(&pending, || draws.next().unwrap()),
+            AuthKademliaProtocol::fresh_id(&pending, || draws.next().unwrap()),
             9
         );
         let mut draws = [3u32].into_iter();
         assert_eq!(
-            KademliaProtocol::fresh_id(&pending, || draws.next().unwrap()),
+            AuthKademliaProtocol::fresh_id(&pending, || draws.next().unwrap()),
             3
         );
     }
@@ -1175,7 +1175,7 @@ mod tests {
             });
 
             let socket = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
-            let sender = Arc::new(KademliaProtocol::new(
+            let sender = Arc::new(AuthKademliaProtocol::new(
                 Node::from_id([2; ID_LEN]),
                 socket,
                 Arc::new(ForgetfulStorage::new(-1)),

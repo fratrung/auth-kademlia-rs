@@ -15,6 +15,8 @@ by earlier releases cannot be carried over: each device creates a new DID.
 [docs/integration.md](docs/integration.md) describes the migration of an
 application.
 
+- **Rust API**. Rename `protocol::KademliaProtocol` to
+  `protocol::AuthKademliaProtocol`. The wire format is unchanged by the rename.
 - **DIDs** are self-certifying: `did:iiot:` followed by the base64url SHA-256
   of a genesis that commits the initial document body and the root of a tree
   of 64 rotation keys, each with an activation code. The DHT key is the

@@ -15,7 +15,7 @@ use crate::protocol::messages::{record_hash, RpcMessage, WireNode};
 use crate::storage::{Remembered, StorageWriteStatus, Turn};
 use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
-use super::KademliaProtocol;
+use super::AuthKademliaProtocol;
 
 pub enum FindValueResult {
     Nodes(Vec<Node>),
@@ -63,7 +63,7 @@ pub(super) fn log_conflict(
     }
 }
 
-impl KademliaProtocol {
+impl AuthKademliaProtocol {
     pub(super) async fn dispatch_request(
         self: &Arc<Self>,
         msg: RpcMessage,

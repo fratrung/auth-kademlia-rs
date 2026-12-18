@@ -26,7 +26,7 @@ use tokio::sync::mpsc::error::TrySendError;
 use crate::auth_handler::did::key_of_did;
 use crate::auth_handler::{verify_record, SignatureVerifierHandler};
 use crate::node::Node;
-use crate::protocol::KademliaProtocol;
+use crate::protocol::AuthKademliaProtocol;
 use crate::signature_cache::SignatureCache;
 use crate::storage::{ForgetfulStorage, DEFAULT_TTL};
 use crate::utils::{digest, digest_bytes, ID_LEN, STATUS_LIST_KEY};
@@ -47,9 +47,9 @@ pub struct Server {
     pub alpha: usize,
     pub storage: Arc<ForgetfulStorage>,
     pub node: Node,
-    pub protocol: Option<Arc<KademliaProtocol>>,
+    pub protocol: Option<Arc<AuthKademliaProtocol>>,
     signature_handler: Arc<dyn SignatureVerifierHandler>,
-    /// Shared with `KademliaProtocol` so a cache hit at the network layer
+    /// Shared with `AuthKademliaProtocol` so a cache hit at the network layer
     /// (rpc_store) is visible at the API layer (get/set) and vice versa.
     /// `None` when the cache is disabled.
     sig_cache: Option<Arc<SignatureCache>>,
@@ -140,7 +140,7 @@ impl Server {
         let socket = Arc::new(UdpSocket::bind(&addr).await?);
         log::info!("Node {} listening on {}", self.node.long_id, addr);
 
-        let protocol = Arc::new(KademliaProtocol::new(
+        let protocol = Arc::new(AuthKademliaProtocol::new(
             self.node.clone(),
             Arc::clone(&socket),
             Arc::clone(&self.storage),

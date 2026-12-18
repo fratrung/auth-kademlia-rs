@@ -3,7 +3,7 @@ use std::io;
 use std::sync::Arc;
 use tokio::sync::watch;
 
-use super::{maintenance, KademliaProtocol, Node, Server, ID_LEN};
+use super::{maintenance, AuthKademliaProtocol, Node, Server, ID_LEN};
 use crate::crawling::NodeSpiderCrawl;
 
 impl Server {
@@ -13,9 +13,9 @@ impl Server {
     /// that answered, the node looks up a random id in each bucket further
     /// away than its closest neighbour, as a Kademlia join ends (§2.3); then a
     /// node that started with records sends new nodes the records they should
-    /// hold (`KademliaProtocol::note_joined`), and the node asks some of the
+    /// hold (`AuthKademliaProtocol::note_joined`), and the node asks some of the
     /// closest ones for the records it should hold itself
-    /// (`KademliaProtocol::start_synchronization`).
+    /// (`AuthKademliaProtocol::start_synchronization`).
     pub async fn bootstrap(&self, addrs: Vec<(String, u16)>) -> Vec<Node> {
         let Some(proto) = &self.protocol else {
             return vec![];
@@ -69,7 +69,7 @@ impl Server {
 }
 
 async fn join(
-    proto: &Arc<KademliaProtocol>,
+    proto: &Arc<AuthKademliaProtocol>,
     addrs: Vec<(String, u16)>,
     k: usize,
     alpha: usize,
@@ -99,7 +99,7 @@ async fn join(
     closest
 }
 
-async fn bootstrap_node(proto: &KademliaProtocol, addr: (String, u16)) -> Option<Node> {
+async fn bootstrap_node(proto: &AuthKademliaProtocol, addr: (String, u16)) -> Option<Node> {
     let (ok, id_bytes) = proto.call_ping_addr(&addr).await;
     if !ok || id_bytes.len() != ID_LEN {
         return None;

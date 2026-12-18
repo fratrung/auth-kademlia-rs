@@ -1,6 +1,6 @@
 //! Kademlia protocol over UDP.
 //!
-//! `KademliaProtocol` owns a node's socket, routing table and storage. This
+//! `AuthKademliaProtocol` owns a node's socket, routing table and storage. This
 //! file holds the struct, its constructor and its tasks; its methods are split
 //! by what they do:
 //! - `messages.rs`: the messages and their wire format;
@@ -52,7 +52,7 @@ use crate::signature_cache::SignatureCache;
 use crate::storage::ForgetfulStorage;
 use crate::utils::ID_LEN;
 
-pub struct KademliaProtocol {
+pub struct AuthKademliaProtocol {
     pub router: Arc<RwLock<RoutingTable>>,
     pub storage: Arc<ForgetfulStorage>,
     pub source_node: Node,
@@ -121,7 +121,7 @@ pub struct KademliaProtocol {
     lie: std::sync::atomic::AtomicU8,
 }
 
-/// Testbed only: how a node answers `FindHash` (`KademliaProtocol::set_lying`).
+/// Testbed only: how a node answers `FindHash` (`AuthKademliaProtocol::set_lying`).
 #[cfg(feature = "testbed")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lie {
@@ -139,7 +139,7 @@ pub enum Lie {
     MadeUpKeys = 3,
 }
 
-impl KademliaProtocol {
+impl AuthKademliaProtocol {
     pub fn new(
         source_node: Node,
         socket: Arc<UdpSocket>,
@@ -293,7 +293,7 @@ impl KademliaProtocol {
     }
 }
 
-/// A bootstrap running (`KademliaProtocol::start_bootstrap`); dropped, it is
+/// A bootstrap running (`AuthKademliaProtocol::start_bootstrap`); dropped, it is
 /// over.
 pub(crate) struct Bootstrapping<'a>(&'a AtomicUsize);
 

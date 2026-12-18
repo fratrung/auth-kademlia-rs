@@ -125,7 +125,7 @@ impl RPCFindResponse {
 
 /// The subset of the Kademlia protocol needed by the spider crawl.
 ///
-/// This trait is implemented by `KademliaProtocol` and can be mocked in tests.
+/// This trait is implemented by `AuthKademliaProtocol` and can be mocked in tests.
 #[async_trait::async_trait]
 pub trait SpiderProtocol: Send + Sync {
     /// `Arc<Self>` receiver so implementations can start tasks

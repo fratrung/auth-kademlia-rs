@@ -4,7 +4,7 @@
 
 | File | Role |
 |---|---|
-| `src/protocol/mod.rs` | `KademliaProtocol`: the struct, its constructor and its tasks; each other file of `protocol/` holds one part of its methods |
+| `src/protocol/mod.rs` | `AuthKademliaProtocol`: the struct, its constructor and its tasks; each other file of `protocol/` holds one part of its methods |
 | `src/protocol/messages.rs` | `RpcMessage` (encoded by position: new variants go at the end), `Frame`, `ExpectedResponse` |
 | `src/protocol/transport.rs` | KADF fragments and reassembly, `call` and its resends, `handle_datagram`, `InProgress` |
 | `src/protocol/client.rs` | Outgoing calls (`call_*`) and `SpiderProtocol`, the requests of the lookups |
@@ -44,9 +44,9 @@ blocking threads thrash the CPU on low-core SoCs. `scripts/dht_node.rs` and all
   loop awaits the base worker (backpressure without drops).
 - **Blocking pool**: bounded by the runtime (`max_blocking_threads`, see Tokio
   runtime), which caps concurrent ML-DSA verifications to the cores;
-  `KademliaProtocol` carries no semaphore of its own.
+  `AuthKademliaProtocol` carries no semaphore of its own.
 - **Tasks**: every task that holds the protocol starts through
-  `KademliaProtocol::spawn_task`, never `tokio::spawn`, or it keeps the
+  `AuthKademliaProtocol::spawn_task`, never `tokio::spawn`, or it keeps the
   socket bound after shutdown. The exceptions are the requests of a lookup
   and the fetches of the network check (`Fetches`), each in a `JoinSet` its
   owner aborts when it returns or is dropped. `Server::stop` sends `Leave`
