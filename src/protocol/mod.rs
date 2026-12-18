@@ -16,6 +16,8 @@
 #[cfg(test)]
 mod acceptance_tests;
 mod client;
+mod config;
+pub use config::{AuthKademliaConfig, DEFAULT_ALPHA, DEFAULT_KSIZE, MIN_ALPHA};
 mod contacts;
 mod handlers;
 mod messages;
@@ -144,14 +146,15 @@ impl AuthKademliaProtocol {
         source_node: Node,
         socket: Arc<UdpSocket>,
         storage: Arc<ForgetfulStorage>,
-        ksize: usize,
-        alpha: usize,
+        config: AuthKademliaConfig,
         signature_handler: Arc<dyn SignatureVerifierHandler>,
         sig_cache: Option<Arc<SignatureCache>>,
-    ) -> Self {
+    ) -> std::io::Result<Self> {
+        config.validate()?;
+        let AuthKademliaConfig { ksize, alpha } = config;
         let router = RoutingTable::new(source_node.clone(), ksize);
         let joined = AtomicBool::new(storage.is_empty());
-        Self {
+        Ok(Self {
             router: Arc::new(RwLock::new(router)),
             storage,
             source_node,
@@ -182,7 +185,7 @@ impl AuthKademliaProtocol {
             contact_added: tokio::sync::Notify::new(),
             #[cfg(feature = "testbed")]
             lie: std::sync::atomic::AtomicU8::new(Lie::Honest as u8),
-        }
+        })
     }
 
     /// Run `task` until it finishes or the node stops. Finished tasks are

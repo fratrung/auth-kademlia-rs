@@ -20,12 +20,7 @@ impl Server {
     /// Set the per-server limit on active GETs. Excess callers wait in
     /// arrival order. Changing it needs exclusive access to the server.
     pub fn set_max_concurrent_gets(&mut self, limit: usize) -> std::io::Result<()> {
-        if !(1..=tokio::sync::Semaphore::MAX_PERMITS).contains(&limit) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "max_concurrent_gets is outside the semaphore range",
-            ));
-        }
+        super::config::validate_get_limit(limit)?;
         self.get_slots = tokio::sync::Semaphore::new(limit);
         Ok(())
     }
@@ -160,14 +155,14 @@ mod tests {
         let v6 = owner.record(6, Some(b"5"));
         let v7 = owner.record(7, Some(&v6));
         store.set(owner.key.to_vec(), v6.clone());
-        let mut node = Server::new(
-            Arc::new(DIDSignatureVerifierHandler::new("unused")),
-            20,
-            3,
-            Some([1; ID_LEN]),
-            Some(store.clone()),
-            false,
-        );
+        let mut node = Server::try_from(crate::network::ServerConfig {
+            node_id: Some([1; ID_LEN]),
+            storage: Some(store.clone()),
+            ..crate::network::ServerConfig::new(Arc::new(DIDSignatureVerifierHandler::new(
+                "unused",
+            )))
+        })
+        .expect("valid server configuration");
         node.listen(0, "127.0.0.1").await.unwrap();
         assert_eq!(node.get(&owner.did).await, Some(v6.clone()));
         let (entered, release) = store.pause_write();
@@ -205,16 +200,18 @@ mod tests {
         time.store(100_000, Ordering::Relaxed);
 
         let handler = Arc::new(DIDSignatureVerifierHandler::new("unused"));
-        let mut reader = Server::new(
-            handler.clone(),
-            20,
-            3,
-            Some([1; ID_LEN]),
-            Some(Arc::new(storage)),
-            false,
-        );
+        let mut reader = Server::try_from(crate::network::ServerConfig {
+            node_id: Some([1; ID_LEN]),
+            storage: Some(Arc::new(storage)),
+            ..crate::network::ServerConfig::new(handler.clone())
+        })
+        .expect("valid server configuration");
         reader.listen(16040, "127.0.0.1").await.unwrap();
-        let mut peer = Server::new(handler, 20, 3, Some([2; ID_LEN]), None, false);
+        let mut peer = Server::try_from(crate::network::ServerConfig {
+            node_id: Some([2; ID_LEN]),
+            ..crate::network::ServerConfig::new(handler)
+        })
+        .expect("valid server configuration");
         peer.listen(16041, "127.0.0.1").await.unwrap();
         assert!(!reader
             .bootstrap(vec![("127.0.0.1".to_string(), 16041)])

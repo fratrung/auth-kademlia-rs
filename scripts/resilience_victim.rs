@@ -15,7 +15,7 @@ use std::time::Duration;
 use auth_kademlia_rs::auth_handler::did::{key_of_did, PLACEHOLDER};
 use auth_kademlia_rs::auth_handler::owner::OwnerTree;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{Server, ServerConfig};
 use auth_kademlia_rs::storage::IStorage;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -93,7 +93,8 @@ async fn run() {
     let handler = Arc::new(DIDSignatureVerifierHandler::new(PathBuf::from(
         "issuer.bin",
     )));
-    let mut server = Server::new(handler, 20, 3, None, None, false);
+    let mut server =
+        Server::try_from(ServerConfig::new(handler)).expect("valid server configuration");
     server
         .listen(port, "0.0.0.0")
         .await

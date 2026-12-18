@@ -165,8 +165,30 @@ still creates a fresh DID on each launch.
 
 ```toml
 [dependencies]
-authkademlia-rs = { git = "https://github.com/fratrung/auth-kademlia-rs" }
+auth-kademlia-rs = { git = "https://github.com/fratrung/auth-kademlia-rs" }
 ```
+
+Build a node with a verifier and a stable, provisioned routing ID.
+
+```rust
+use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
+use auth_kademlia_rs::network::{AuthKademliaConfig, Server, ServerConfig};
+use std::sync::Arc;
+
+fn node(id: [u8; 32]) -> std::io::Result<Server> {
+    let verifier = Arc::new(DIDSignatureVerifierHandler::new("issuer.bin"));
+    Server::try_from(ServerConfig {
+        node_id: Some(id),
+        protocol: AuthKademliaConfig { ksize: 20, alpha: 3 },
+        max_concurrent_gets: 4,
+        ..ServerConfig::new(verifier)
+    })
+}
+```
+
+Construction validates the settings. Call `listen` to bind a socket.
+See the [integration guide](docs/integration.md#rust-configuration) for
+storage, cache and bootstrap choices.
 
 ### Python
 

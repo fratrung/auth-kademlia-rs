@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
 use auth_kademlia_rs::crypto::mldsa::MlDsa65KeyPair;
-use auth_kademlia_rs::network::{Server, SetOutcome, SetRejection, SetReport};
+use auth_kademlia_rs::network::{
+    AuthKademliaConfig, Server, ServerConfig, SetOutcome, SetRejection, SetReport,
+};
 use auth_kademlia_rs::node::Node;
 use auth_kademlia_rs::protocol::StoreStatus;
 use auth_kademlia_rs::storage::IStorage;
@@ -45,7 +47,12 @@ async fn node(port: u16, id: [u8; 32], k: usize) -> Server {
     let handler = Arc::new(DIDSignatureVerifierHandler::new(PathBuf::from(
         "issuer_pub_key.bin",
     )));
-    let mut server = Server::new(handler, k, 3, Some(id), None, false);
+    let mut server = Server::try_from(ServerConfig {
+        protocol: AuthKademliaConfig { ksize: k, alpha: 3 },
+        node_id: Some(id),
+        ..ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
     server
         .listen(port, "127.0.0.1")
         .await

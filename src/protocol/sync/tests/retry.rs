@@ -9,7 +9,11 @@ use tokio::time::{advance, pause, resume, timeout};
 
 /// Deliver a response directly to the waiting protocol. There is no
 /// server maintenance, welcome traffic or independent read loop in these tests.
-async fn answer(node: &Arc<AuthKademliaProtocol>, peer: &UdpSocket, reply: RpcMessage) -> RpcMessage {
+async fn answer(
+    node: &Arc<AuthKademliaProtocol>,
+    peer: &UdpSocket,
+    reply: RpcMessage,
+) -> RpcMessage {
     let (frame, _) = read_frame(peer).await;
     assert!(frame.is_request);
     let response = Frame {
@@ -62,14 +66,12 @@ async fn a_holder_back_after_a_timeout_supplies_the_record_on_the_second_pass() 
     let owner = TreeOwner::new(1);
     let record = owner.record(0, None);
     let (socket, contact) = raw_peer([2; ID_LEN]).await;
-    let mut replica = Server::new(
-        Arc::new(CountingDidHandler::new()),
-        3,
-        3,
-        Some([1; ID_LEN]),
-        None,
-        false,
-    );
+    let mut replica = Server::try_from(crate::network::ServerConfig {
+        protocol: crate::network::AuthKademliaConfig { ksize: 3, alpha: 3 },
+        node_id: Some([1; ID_LEN]),
+        ..crate::network::ServerConfig::new(Arc::new(CountingDidHandler::new()))
+    })
+    .expect("valid server configuration");
     replica.listen(0, "127.0.0.1").await.unwrap();
     let protocol = replica.protocol.as_ref().unwrap();
     protocol.router.write().await.add_contact(contact.clone());
@@ -94,15 +96,17 @@ async fn a_holder_back_after_a_timeout_supplies_the_record_on_the_second_pass() 
     while socket.try_recv(&mut [0; 1500]).is_ok() {}
     let storage = Arc::new(ForgetfulStorage::new(-1));
     storage.set(owner.key.to_vec(), record.clone());
-    let holder = Arc::new(AuthKademliaProtocol::new(
-        contact.clone(),
-        Arc::new(socket),
-        storage,
-        3,
-        3,
-        Arc::new(CountingDidHandler::new()),
-        None,
-    ));
+    let holder = Arc::new(
+        AuthKademliaProtocol::new(
+            contact.clone(),
+            Arc::new(socket),
+            storage,
+            crate::protocol::AuthKademliaConfig { ksize: 3, alpha: 3 },
+            Arc::new(CountingDidHandler::new()),
+            None,
+        )
+        .expect("valid protocol configuration"),
+    );
     serve(&holder);
     timeout(Duration::from_secs(12), async {
         while protocol.router.read().await.live_contacts() == 0 {

@@ -29,7 +29,9 @@ use std::time::{Duration, Instant};
 use auth_kademlia_rs::auth_handler::did::{key_of_did, DID_PREFIX, PLACEHOLDER};
 use auth_kademlia_rs::auth_handler::owner::OwnerTree;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::{Server, MIN_ALPHA};
+use auth_kademlia_rs::network::{
+    AuthKademliaConfig, Server, ServerConfig, DEFAULT_SIGNATURE_CACHE_CAPACITY, MIN_ALPHA,
+};
 use auth_kademlia_rs::node::Node;
 use auth_kademlia_rs::storage::IStorage;
 use auth_kademlia_rs::utils::ID_LEN;
@@ -159,7 +161,12 @@ async fn start_node(port: u16, ksize: usize, alpha: usize) -> Arc<Server> {
     let handler = Arc::new(DIDSignatureVerifierHandler::new(PathBuf::from(
         "issuer.bin",
     )));
-    let mut server = Server::new(handler, ksize, alpha, None, None, true);
+    let mut server = Server::try_from(ServerConfig {
+        protocol: AuthKademliaConfig { ksize, alpha },
+        signature_cache_capacity: Some(DEFAULT_SIGNATURE_CACHE_CAPACITY),
+        ..ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
     server
         .listen(port, "127.0.0.1")
         .await
@@ -760,11 +767,11 @@ async fn run() {
     let ksize = positional
         .first()
         .and_then(|value| value.parse().ok())
-        .unwrap_or(20);
+        .unwrap_or(auth_kademlia_rs::protocol::DEFAULT_KSIZE);
     let alpha = positional
         .get(1)
         .and_then(|value| value.parse().ok())
-        .unwrap_or(3);
+        .unwrap_or(auth_kademlia_rs::protocol::DEFAULT_ALPHA);
 
     if ksize == 0 || alpha < MIN_ALPHA {
         eprintln!("k must be greater than zero and alpha at least {MIN_ALPHA}");

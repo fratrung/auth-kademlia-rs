@@ -127,15 +127,17 @@ pub(super) async fn test_protocol_with_storage(
     storage: Arc<ForgetfulStorage>,
 ) -> Arc<AuthKademliaProtocol> {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
-    Arc::new(AuthKademliaProtocol::new(
-        Node::from_id([1; ID_LEN]),
-        socket,
-        storage,
-        20,
-        3,
-        handler,
-        use_cache.then(|| Arc::new(SignatureCache::new(32))),
-    ))
+    Arc::new(
+        AuthKademliaProtocol::new(
+            Node::from_id([1; ID_LEN]),
+            socket,
+            storage,
+            crate::protocol::AuthKademliaConfig::default(),
+            handler,
+            use_cache.then(|| Arc::new(SignatureCache::new(32))),
+        )
+        .expect("valid protocol configuration"),
+    )
 }
 
 /// Read datagrams and handle them, as a listening node does.
@@ -155,15 +157,17 @@ pub(super) fn serve(protocol: &Arc<AuthKademliaProtocol>) {
 pub(super) async fn give_answering_contact(protocol: &Arc<AuthKademliaProtocol>, id: [u8; ID_LEN]) {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let port = socket.local_addr().unwrap().port();
-    let peer = Arc::new(AuthKademliaProtocol::new(
-        contact_at(id, port),
-        socket,
-        Arc::new(ForgetfulStorage::new(-1)),
-        20,
-        3,
-        Arc::new(TestHandler::new(true, true)),
-        None,
-    ));
+    let peer = Arc::new(
+        AuthKademliaProtocol::new(
+            contact_at(id, port),
+            socket,
+            Arc::new(ForgetfulStorage::new(-1)),
+            crate::protocol::AuthKademliaConfig::default(),
+            Arc::new(TestHandler::new(true, true)),
+            None,
+        )
+        .expect("valid protocol configuration"),
+    );
     serve(&peer);
     serve(protocol);
     protocol

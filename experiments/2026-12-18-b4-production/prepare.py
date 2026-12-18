@@ -11,6 +11,13 @@ reader = (here.parent / "2026-12-18-b4/reader.rs").read_text()
 checks = (here.parent / "2026-12-18-b4-checks/checks.rs").read_text()
 prefix = base[:base.index("#[test]")].replace("protocol::b3", "protocol::b4")
 prefix = prefix.replace("KademliaProtocol as Protocol", "AuthKademliaProtocol as Protocol")
+# Keep the historical B3 fixture tied to its original revision.
+prefix = prefix.replace("        20,\n        3,\n        handler(),",
+                        "        crate::protocol::AuthKademliaConfig::default(),\n        handler(),")
+prefix = prefix.replace("        None,\n    ))", '        None,\n    ).expect("protocol"))')
+prefix = prefix.replace("Server::new(handler(), 20, 3, Some(key), None, false)",
+                        'Server::try_from(crate::network::ServerConfig { node_id: Some(key), '
+                        '..crate::network::ServerConfig::new(handler()) }).expect("server")')
 probe = reader[reader.index("async fn probe"):reader.index("#[test]")].replace(
     "p.is_bootstrapping()", "a.bootstrap_pending()").replace(
     "    let p = a.protocol.as_ref().unwrap();", "")

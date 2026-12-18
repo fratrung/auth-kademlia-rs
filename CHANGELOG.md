@@ -17,6 +17,11 @@ application.
 
 - **Rust API**. Rename `protocol::KademliaProtocol` to
   `protocol::AuthKademliaProtocol`. The wire format is unchanged by the rename.
+- **Construction**. Replace positional `Server::new` with
+  `Server::try_from(ServerConfig)`. The low-level protocol constructor
+  takes `AuthKademliaConfig` in place of k and alpha and returns a Result.
+  Reject zero k and alpha below 3 at construction. Python raises
+  `ValueError` for these settings before opening storage.
 - **DIDs** are self-certifying: `did:iiot:` followed by the base64url SHA-256
   of a genesis that commits the initial document body and the root of a tree
   of 64 rotation keys, each with an activation code. The DHT key is the

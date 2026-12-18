@@ -52,7 +52,10 @@ use crate::crypto::key_manager::{
     MAX_EPHEMERAL_KEYS,
 };
 use crate::custody::{ActivationVerifier, Calendar, Custody, CustodyError, Due, FileCustody};
-use crate::network::{Server, ServerStats, SetOutcome, SetRejection, SetReport};
+use crate::network::{
+    AuthKademliaConfig, Server, ServerConfig, ServerStats, SetOutcome, SetRejection, SetReport,
+    DEFAULT_MAX_CONCURRENT_GETS, DEFAULT_SIGNATURE_CACHE_CAPACITY,
+};
 use crate::storage::{ForgetfulStorage, DEFAULT_TTL};
 use crate::utils::ID_LEN;
 use crate::LocalClock;
@@ -184,8 +187,7 @@ impl PyServer {
     /// Args:
     ///     ksize (int):        Kademlia k parameter (bucket size). Default: 20.
     ///     alpha (int):        Concurrency factor for iterative lookups, at
-    ///                         least 3: below, ``listen`` raises
-    ///                         ``RuntimeError``. Default: 3.
+    ///                         least 3. Default: 3.
     ///     issuer_path (str):  Path to the issuer node's raw ML-DSA-65 public key
     ///                         file.  Required only for status-list key
     ///                         verification; pass ``None`` to skip issuer checks
@@ -205,20 +207,25 @@ impl PyServer {
     ///                         require synchronized Linux time.
     ///
     /// Raises:
+    ///     ValueError: Invalid ksize, alpha or max_concurrent_gets.
     ///     RuntimeError: ``data_dir`` cannot be created or read, another
     ///                   ``Server`` holds it, or ``max_storage_bytes``
     ///                   cannot hold the positions of its records.
     #[new]
+    // PyO3 would display constant expressions as "..." in inspect.signature.
+    #[pyo3(
+        text_signature = "(ksize=20, alpha=3, issuer_path=None, node_id=None, sig_cache=False, max_storage_bytes=536870912, data_dir=None, flush_secs=86400, *, clock=None, max_concurrent_gets=4)"
+    )]
     #[pyo3(signature = (
-        ksize=20,
-        alpha=3,
+        ksize=crate::protocol::DEFAULT_KSIZE,
+        alpha=crate::protocol::DEFAULT_ALPHA,
         issuer_path=None,
         node_id=None,
         sig_cache=false,
-        max_storage_bytes=536_870_912,
+        max_storage_bytes=crate::storage::DEFAULT_MAX_STORAGE_BYTES,
         data_dir=None,
         flush_secs=86_400,
-        *, clock=None, max_concurrent_gets=4
+        *, clock=None, max_concurrent_gets=DEFAULT_MAX_CONCURRENT_GETS
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -260,6 +267,17 @@ impl PyServer {
             None => None,
         };
 
+        let mut config = ServerConfig {
+            protocol: AuthKademliaConfig { ksize, alpha },
+            node_id: fixed_id,
+            signature_cache_capacity: sig_cache.then_some(DEFAULT_SIGNATURE_CACHE_CAPACITY),
+            max_concurrent_gets,
+            ..ServerConfig::new(handler)
+        };
+        // Reject invalid network settings before opening a persistent directory.
+        config
+            .validate()
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let storage = match data_dir {
             Some(dir) => match clock {
                 Some(clock) => ForgetfulStorage::persistent_with_clock(
@@ -274,17 +292,8 @@ impl PyServer {
             None => ForgetfulStorage::with_max_storage_bytes(DEFAULT_TTL, max_storage_bytes),
         }
         .with_flush_interval(Duration::from_secs(flush_secs));
-        let mut server = Server::new(
-            handler,
-            ksize,
-            alpha,
-            fixed_id,
-            Some(Arc::new(storage)),
-            sig_cache,
-        );
-        server
-            .set_max_concurrent_gets(max_concurrent_gets)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        config.storage = Some(Arc::new(storage));
+        let server = Server::try_from(config).map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(Self {
             inner: Arc::new(RwLock::new(server)),
         })

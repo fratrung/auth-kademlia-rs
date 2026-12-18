@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{Server, ServerConfig, DEFAULT_SIGNATURE_CACHE_CAPACITY};
 
 use auth_kademlia_rs::crypto::mldsa;
 use serde_json::Value;
@@ -37,7 +37,11 @@ mod tests {
             let handler = Arc::new(DIDSignatureVerifierHandler::new(PathBuf::from(
                 "issuer_pub_key.bin",
             )));
-            let mut server = Server::new(handler, 20, 3, None, None, true);
+            let mut server = Server::try_from(ServerConfig {
+                signature_cache_capacity: Some(DEFAULT_SIGNATURE_CACHE_CAPACITY),
+                ..ServerConfig::new(handler)
+            })
+            .expect("valid server configuration");
             server.listen(*port, "127.0.0.1").await.unwrap();
             nodes.push(server);
         }

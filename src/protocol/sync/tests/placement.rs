@@ -157,14 +157,11 @@ async fn an_extra_offer_does_not_leave_a_stale_local_read_after_rotation() {
     let owner = TreeOwner::new(1);
     let first = owner.record(0, None);
     let next = owner.record(1, Some(&first));
-    let mut receiver = Server::new(
-        Arc::new(CountingDidHandler::new()),
-        20,
-        3,
-        Some(at(owner.key, 21)),
-        None,
-        false,
-    );
+    let mut receiver = Server::try_from(crate::network::ServerConfig {
+        node_id: Some(at(owner.key, 21)),
+        ..crate::network::ServerConfig::new(Arc::new(CountingDidHandler::new()))
+    })
+    .expect("valid server configuration");
     receiver.listen(0, "127.0.0.1").await.unwrap();
     receiver.skip_synchronization();
     let protocol = receiver.protocol.as_ref().unwrap();

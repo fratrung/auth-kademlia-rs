@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use auth_kademlia_rs::auth_handler::owner::OwnerTree;
 use auth_kademlia_rs::auth_handler::tree::Genesis;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{Server, ServerConfig, DEFAULT_SIGNATURE_CACHE_CAPACITY};
 use auth_kademlia_rs::storage::{ForgetfulStorage, DEFAULT_MAX_STORAGE_BYTES, DEFAULT_TTL};
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -119,7 +119,12 @@ pub async fn start_node_with_max_storage_bytes(port: u16, max_storage_bytes: usi
         DEFAULT_TTL,
         max_storage_bytes,
     ));
-    let mut server = Server::new(handler, 20, 3, None, Some(storage), true);
+    let mut server = Server::try_from(ServerConfig {
+        storage: Some(storage),
+        signature_cache_capacity: Some(DEFAULT_SIGNATURE_CACHE_CAPACITY),
+        ..ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
     server
         .listen(port, "127.0.0.1")
         .await

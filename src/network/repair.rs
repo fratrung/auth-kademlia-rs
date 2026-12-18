@@ -114,8 +114,9 @@ impl Server {
         let mut crawl =
             ValueSpiderCrawl::new(Arc::clone(proto), target, nearest, self.ksize, self.alpha);
         let highest = AtomicU64::new(expected.seq);
-        let find_value =
-            |protocol: Arc<AuthKademliaProtocol>, peer, target| protocol.call_find_value(peer, target);
+        let find_value = |protocol: Arc<AuthKademliaProtocol>, peer, target| {
+            protocol.call_find_value(peer, target)
+        };
         let accept = |_peer: Node, value: Vec<u8>| {
             let highest = &highest;
             async move {
@@ -220,14 +221,10 @@ mod tests {
     use super::*;
 
     fn server() -> Server {
-        Server::new(
-            Arc::new(DIDSignatureVerifierHandler::new("unused")),
-            20,
-            3,
-            None,
-            None,
-            false,
-        )
+        Server::try_from(crate::network::ServerConfig::new(Arc::new(
+            DIDSignatureVerifierHandler::new("unused"),
+        )))
+        .expect("valid server configuration")
     }
 
     fn expected(owner: &TreeOwner, seq: usize) -> Expected {
@@ -352,14 +349,13 @@ mod tests {
         bytes[6 + 8 + 12 + 100] ^= 0x01;
         std::fs::write(&file, &bytes).unwrap();
 
-        let server = Server::new(
-            Arc::new(DIDSignatureVerifierHandler::new("unused")),
-            20,
-            3,
-            None,
-            Some(Arc::new(open())),
-            false,
-        );
+        let server = Server::try_from(crate::network::ServerConfig {
+            storage: Some(Arc::new(open())),
+            ..crate::network::ServerConfig::new(Arc::new(DIDSignatureVerifierHandler::new(
+                "unused",
+            )))
+        })
+        .expect("valid server configuration");
         assert_eq!(server.storage.get(&owner.key), None);
         let key_hash = sha256(owner.keys[6].public_key());
         assert_eq!(server.repair(&owner.did, &v5, 6, &key_hash).await, None);
@@ -392,14 +388,13 @@ mod tests {
         );
         storage.set(owner.key.to_vec(), v7);
         time.store(100_000, Ordering::Relaxed);
-        let server = Server::new(
-            Arc::new(DIDSignatureVerifierHandler::new("unused")),
-            20,
-            3,
-            None,
-            Some(Arc::new(storage)),
-            false,
-        );
+        let server = Server::try_from(crate::network::ServerConfig {
+            storage: Some(Arc::new(storage)),
+            ..crate::network::ServerConfig::new(Arc::new(DIDSignatureVerifierHandler::new(
+                "unused",
+            )))
+        })
+        .expect("valid server configuration");
         let key_hash = sha256(owner.keys[6].public_key());
         assert_eq!(server.repair(&owner.did, &v5, 6, &key_hash).await, None);
         assert_eq!(

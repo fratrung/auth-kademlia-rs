@@ -1013,20 +1013,25 @@ mod tests {
         }
         let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
         let port = socket.local_addr().unwrap().port();
-        let protocol = Arc::new(AuthKademliaProtocol::new(
-            contact_at(id, port),
-            socket,
-            Arc::new(storage),
-            20,
-            3,
-            Arc::new(CountingDidHandler::new()),
-            None,
-        ));
+        let protocol = Arc::new(
+            AuthKademliaProtocol::new(
+                contact_at(id, port),
+                socket,
+                Arc::new(storage),
+                crate::protocol::AuthKademliaConfig::default(),
+                Arc::new(CountingDidHandler::new()),
+                None,
+            )
+            .expect("valid protocol configuration"),
+        );
         serve(&protocol);
         protocol
     }
 
-    async fn node(id: [u8; ID_LEN], records: &[([u8; ID_LEN], Vec<u8>)]) -> Arc<AuthKademliaProtocol> {
+    async fn node(
+        id: [u8; ID_LEN],
+        records: &[([u8; ID_LEN], Vec<u8>)],
+    ) -> Arc<AuthKademliaProtocol> {
         node_with_storage(id, records, ForgetfulStorage::new(-1)).await
     }
 
@@ -1308,11 +1313,11 @@ mod tests {
             contact_at([0; ID_LEN], port),
             socket,
             Arc::new(ForgetfulStorage::new(-1)),
-            k,
-            3,
+            crate::protocol::AuthKademliaConfig { ksize: k, alpha: 3 },
             Arc::new(CountingDidHandler::new()),
             None,
-        );
+        )
+        .expect("valid protocol configuration");
         let contacts: Vec<Node> = (0..known)
             .map(|bit| {
                 let mut id = [0; ID_LEN];
@@ -2113,15 +2118,17 @@ mod tests {
         let empty = {
             let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
             let port = socket.local_addr().unwrap().port();
-            Arc::new(AuthKademliaProtocol::new(
-                contact_at([0x10; ID_LEN], port),
-                socket,
-                Arc::new(ForgetfulStorage::new(-1)),
-                20,
-                3,
-                handler.clone(),
-                None,
-            ))
+            Arc::new(
+                AuthKademliaProtocol::new(
+                    contact_at([0x10; ID_LEN], port),
+                    socket,
+                    Arc::new(ForgetfulStorage::new(-1)),
+                    crate::protocol::AuthKademliaConfig::default(),
+                    handler.clone(),
+                    None,
+                )
+                .expect("valid protocol configuration"),
+            )
         };
         serve(&empty);
         assert_eq!(synchronize(&empty, std::slice::from_ref(&contact)).await, 1);

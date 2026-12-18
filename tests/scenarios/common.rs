@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{Server, ServerConfig, DEFAULT_SIGNATURE_CACHE_CAPACITY};
 use auth_kademlia_rs::utils::ID_LEN;
 
 pub fn rt() -> tokio::runtime::Runtime {
@@ -32,7 +32,7 @@ pub async fn start_node(port: u16) -> Server {
     let handler = Arc::new(DIDSignatureVerifierHandler::new(PathBuf::from(
         "issuer_pub_key.bin",
     )));
-    let mut srv = Server::new(handler, 20, 3, None, None, false);
+    let mut srv = Server::try_from(ServerConfig::new(handler)).expect("valid server configuration");
     srv.listen(port, "127.0.0.1").await.expect("listen failed");
     srv
 }
@@ -42,7 +42,11 @@ pub async fn start_node_with_id(port: u16, node_id: [u8; ID_LEN]) -> Server {
     let handler = Arc::new(DIDSignatureVerifierHandler::new(PathBuf::from(
         "issuer_pub_key.bin",
     )));
-    let mut srv = Server::new(handler, 20, 3, Some(node_id), None, false);
+    let mut srv = Server::try_from(ServerConfig {
+        node_id: Some(node_id),
+        ..ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
     srv.listen(port, "127.0.0.1").await.expect("listen failed");
     srv
 }
@@ -52,7 +56,11 @@ pub async fn start_node_cached(port: u16) -> Server {
     let handler = Arc::new(DIDSignatureVerifierHandler::new(PathBuf::from(
         "issuer_pub_key.bin",
     )));
-    let mut srv = Server::new(handler, 20, 3, None, None, true);
+    let mut srv = Server::try_from(ServerConfig {
+        signature_cache_capacity: Some(DEFAULT_SIGNATURE_CACHE_CAPACITY),
+        ..ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
     srv.listen(port, "127.0.0.1").await.expect("listen failed");
     srv
 }

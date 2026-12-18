@@ -13,7 +13,7 @@ use serde_json::json;
 use crate::auth_handler::rules::Conflict;
 use crate::auth_handler::test_tree::{body, sha256, sign, TreeOwner, PLACEHOLDER};
 use crate::durable::test_dir::{refuse_directory_flush, set_read_only, TestDir};
-use crate::network::Server;
+use crate::network::{Server, ServerConfig};
 use crate::node::Node;
 use crate::protocol::messages::{record_hash, rpc_message_name, RpcMessage, StoreStatus, WireNode};
 use crate::protocol::test_support::*;
@@ -684,14 +684,12 @@ fn storage_with_clock() -> (Arc<ForgetfulStorage>, Arc<AtomicU64>) {
 
 async fn reader(storage: Arc<ForgetfulStorage>) -> (Server, Arc<CountingDidHandler>) {
     let handler = Arc::new(CountingDidHandler::new());
-    let mut server = Server::new(
-        handler.clone(),
-        20,
-        3,
-        Some([1; ID_LEN]),
-        Some(storage),
-        false,
-    );
+    let mut server = Server::try_from(ServerConfig {
+        node_id: Some([1; ID_LEN]),
+        storage: Some(storage),
+        ..ServerConfig::new(handler.clone())
+    })
+    .expect("valid server configuration");
     server.listen(0, "127.0.0.1").await.expect("listen");
     (server, handler)
 }

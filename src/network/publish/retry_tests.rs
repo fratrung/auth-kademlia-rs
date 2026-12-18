@@ -184,15 +184,17 @@ async fn publish(case: Case) -> (SetOutcome, Vec<Request>) {
     let dir = TestDir::new();
     let open = || ForgetfulStorage::persistent(dir.path(), -1, DEFAULT_MAX_STORAGE_BYTES).unwrap();
     let handler = Arc::new(DIDSignatureVerifierHandler::new("unused"));
-    let mut publisher = Server::new(handler.clone(), 20, 3, Some([1; ID_LEN]), None, false);
-    let mut replica = Server::new(
-        handler,
-        20,
-        3,
-        Some([2; ID_LEN]),
-        Some(Arc::new(open())),
-        false,
-    );
+    let mut publisher = Server::try_from(crate::network::ServerConfig {
+        node_id: Some([1; ID_LEN]),
+        ..crate::network::ServerConfig::new(handler.clone())
+    })
+    .expect("valid server configuration");
+    let mut replica = Server::try_from(crate::network::ServerConfig {
+        node_id: Some([2; ID_LEN]),
+        storage: Some(Arc::new(open())),
+        ..crate::network::ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
     publisher.listen(0, "127.0.0.1").await.unwrap();
     replica.listen(0, "127.0.0.1").await.unwrap();
     let source = address(&publisher);

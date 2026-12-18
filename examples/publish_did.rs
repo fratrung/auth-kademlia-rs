@@ -21,7 +21,7 @@ use auth_kademlia_rs::auth_handler::did::PLACEHOLDER;
 use auth_kademlia_rs::auth_handler::owner::OwnerTree;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
 use auth_kademlia_rs::crypto::mldsa;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{Server, ServerConfig, DEFAULT_SIGNATURE_CACHE_CAPACITY};
 use auth_kademlia_rs::utils::digest_bytes;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -76,7 +76,11 @@ async fn start_node(port: u16) -> Server {
     )));
 
     // Create a new Server: ksize=20, alpha=3
-    let mut server = Server::new(handler, 20, 3, None, None, true);
+    let mut server = Server::try_from(ServerConfig {
+        signature_cache_capacity: Some(DEFAULT_SIGNATURE_CACHE_CAPACITY),
+        ..ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
 
     // Start listening on the specified port
     server.listen(port, "127.0.0.1").await.unwrap();

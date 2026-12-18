@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{Server, ServerConfig};
 use auth_kademlia_rs::storage::{ForgetfulStorage, IStorage, DEFAULT_TTL};
 use auth_kademlia_rs::utils::ID_LEN;
 use tokio::time::sleep;
@@ -28,14 +28,12 @@ const REFILLED_WITHIN: Duration = Duration::from_secs(5);
 
 async fn start(ip: &str, port: u16, tag: u8, storage: ForgetfulStorage) -> Server {
     let handler = Arc::new(DIDSignatureVerifierHandler::new(Path::new("unused")));
-    let mut server = Server::new(
-        handler,
-        20,
-        3,
-        Some([tag; ID_LEN]),
-        Some(Arc::new(storage)),
-        false,
-    );
+    let mut server = Server::try_from(ServerConfig {
+        node_id: Some([tag; ID_LEN]),
+        storage: Some(Arc::new(storage)),
+        ..ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
     // The port of a node just dropped is released once its tasks end.
     for _ in 0..100 {
         if server.listen(port, ip).await.is_ok() {

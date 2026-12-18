@@ -120,14 +120,13 @@ mod tests {
     const HOST: &str = "127.0.0.1";
 
     fn server(tag: u8) -> Server {
-        Server::new(
-            Arc::new(DIDSignatureVerifierHandler::new("unused")),
-            20,
-            3,
-            Some([tag; ID_LEN]),
-            None,
-            false,
-        )
+        Server::try_from(crate::network::ServerConfig {
+            node_id: Some([tag; ID_LEN]),
+            ..crate::network::ServerConfig::new(Arc::new(DIDSignatureVerifierHandler::new(
+                "unused",
+            )))
+        })
+        .expect("valid server configuration")
     }
 
     fn endpoint(socket: &UdpSocket) -> (String, u16) {

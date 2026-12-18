@@ -358,7 +358,10 @@ mod tests {
     /// A peer at `distance` from the key makes contact and is sent the record,
     /// which it never acknowledges: sending it records lasts until the RPC
     /// timeout.
-    async fn start_slow_replication(protocol: &Arc<AuthKademliaProtocol>, distance: u8) -> UdpSocket {
+    async fn start_slow_replication(
+        protocol: &Arc<AuthKademliaProtocol>,
+        distance: u8,
+    ) -> UdpSocket {
         let (peer, contact) = raw_peer(id_at_distance(distance)).await;
         let to = protocol.socket.local_addr().unwrap();
         send_raw(
@@ -532,15 +535,17 @@ mod tests {
         // k = 2: two contacts fill the bucket away from this node's id. They
         // share their first 5 bits, a multiple of 5, so it does not split (§4.2).
         let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
-        let protocol = Arc::new(AuthKademliaProtocol::new(
-            Node::from_id([1; ID_LEN]),
-            socket,
-            Arc::new(ForgetfulStorage::new(-1)),
-            2,
-            3,
-            Arc::new(TestHandler::new(true, true)),
-            None,
-        ));
+        let protocol = Arc::new(
+            AuthKademliaProtocol::new(
+                Node::from_id([1; ID_LEN]),
+                socket,
+                Arc::new(ForgetfulStorage::new(-1)),
+                crate::protocol::AuthKademliaConfig { ksize: 2, alpha: 3 },
+                Arc::new(TestHandler::new(true, true)),
+                None,
+            )
+            .expect("valid protocol configuration"),
+        );
         serve(&protocol);
         let with_first_byte = |first: u8| {
             let mut id = [0; ID_LEN];

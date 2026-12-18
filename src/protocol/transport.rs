@@ -1175,15 +1175,17 @@ mod tests {
             });
 
             let socket = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
-            let sender = Arc::new(AuthKademliaProtocol::new(
-                Node::from_id([2; ID_LEN]),
-                socket,
-                Arc::new(ForgetfulStorage::new(-1)),
-                20,
-                3,
-                Arc::new(TestHandler::new(true, true)),
-                None,
-            ));
+            let sender = Arc::new(
+                AuthKademliaProtocol::new(
+                    Node::from_id([2; ID_LEN]),
+                    socket,
+                    Arc::new(ForgetfulStorage::new(-1)),
+                    crate::protocol::AuthKademliaConfig::default(),
+                    Arc::new(TestHandler::new(true, true)),
+                    None,
+                )
+                .expect("valid protocol configuration"),
+            );
             serve(&sender);
             let owner = crate::auth_handler::test_tree::TreeOwner::new(3);
             let record = owner.record(0, None);

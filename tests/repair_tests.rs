@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{Server, ServerConfig};
 use auth_kademlia_rs::node::Node;
 use auth_kademlia_rs::storage::IStorage;
 use auth_kademlia_rs::utils::ID_LEN;
@@ -31,7 +31,11 @@ fn runtime() -> tokio::runtime::Runtime {
 async fn start_node(port: u16) -> Server {
     let handler = Arc::new(DIDSignatureVerifierHandler::new(Path::new("unused")));
     let id = [(port % 251) as u8; ID_LEN];
-    let mut server = Server::new(handler, 20, 3, Some(id), None, false);
+    let mut server = Server::try_from(ServerConfig {
+        node_id: Some(id),
+        ..ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
     server
         .listen(port, "127.0.0.1")
         .await

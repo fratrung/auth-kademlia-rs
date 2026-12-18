@@ -640,7 +640,13 @@ async fn start_small_k(port: u16, top: u8, low: u8) -> auth_kademlia_rs::network
     )));
     let storage = Arc::new(ForgetfulStorage::new(DEFAULT_TTL));
     let mut server =
-        auth_kademlia_rs::network::Server::new(handler, 2, 3, Some(id), Some(storage), false);
+        auth_kademlia_rs::network::Server::try_from(auth_kademlia_rs::network::ServerConfig {
+            protocol: auth_kademlia_rs::network::AuthKademliaConfig { ksize: 2, alpha: 3 },
+            node_id: Some(id),
+            storage: Some(storage),
+            ..auth_kademlia_rs::network::ServerConfig::new(handler)
+        })
+        .expect("valid server configuration");
     server
         .listen(port, "127.0.0.1")
         .await
@@ -698,7 +704,13 @@ async fn start_k1(port: u16, id: [u8; ID_LEN]) -> auth_kademlia_rs::network::Ser
     let handler = Arc::new(DIDSignatureVerifierHandler::new(std::path::Path::new(
         "unused",
     )));
-    let mut server = auth_kademlia_rs::network::Server::new(handler, 1, 3, Some(id), None, false);
+    let mut server =
+        auth_kademlia_rs::network::Server::try_from(auth_kademlia_rs::network::ServerConfig {
+            protocol: auth_kademlia_rs::network::AuthKademliaConfig { ksize: 1, alpha: 3 },
+            node_id: Some(id),
+            ..auth_kademlia_rs::network::ServerConfig::new(handler)
+        })
+        .expect("valid server configuration");
     server
         .listen(port, "127.0.0.1")
         .await

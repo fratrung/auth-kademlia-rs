@@ -57,7 +57,7 @@ use std::time::{Duration, Instant};
 use auth_kademlia_rs::auth_handler::did::MAX_INTEGER;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
 use auth_kademlia_rs::fragmentation::encode_fragments;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{Server, ServerConfig};
 use auth_kademlia_rs::node::Node;
 use auth_kademlia_rs::protocol::{AuthKademliaProtocol, RpcMessage, StoreStatus};
 use auth_kademlia_rs::utils::ID_LEN;
@@ -420,7 +420,8 @@ async fn attacker_nodes(
         let handler = Arc::new(DIDSignatureVerifierHandler::new(PathBuf::from(
             "issuer.bin",
         )));
-        let mut server = Server::new(handler, 20, 3, None, None, false);
+        let mut server =
+            Server::try_from(ServerConfig::new(handler)).expect("valid server configuration");
         if let Err(error) = server.listen(port, gateway).await {
             log::error!("cannot listen on {gateway}:{port}: {error}");
             std::process::exit(1);

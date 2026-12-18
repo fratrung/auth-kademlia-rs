@@ -640,7 +640,11 @@ mod tests {
         assert!(cached.is_none());
         assert!(remembered.is_some_and(|r| r.on_disk));
         let handler = Arc::new(DIDSignatureVerifierHandler::new("unused"));
-        let mut publisher = Server::new(handler, 20, 3, None, Some(store), false);
+        let mut publisher = Server::try_from(crate::network::ServerConfig {
+            storage: Some(store),
+            ..crate::network::ServerConfig::new(handler)
+        })
+        .expect("valid server configuration");
         publisher.listen(0, "127.0.0.1").await.expect("listen");
         publisher
     }
@@ -720,9 +724,17 @@ mod tests {
         let owner = TreeOwner::new(1);
         let record = owner.record(0, None);
         let handler = Arc::new(DIDSignatureVerifierHandler::new("unused"));
-        let mut publisher = Server::new(handler.clone(), 20, 3, Some([1; ID_LEN]), None, false);
+        let mut publisher = Server::try_from(crate::network::ServerConfig {
+            node_id: Some([1; ID_LEN]),
+            ..crate::network::ServerConfig::new(handler.clone())
+        })
+        .expect("valid server configuration");
         publisher.listen(16083, "127.0.0.1").await.unwrap();
-        let mut replica = Server::new(handler, 20, 3, Some([2; ID_LEN]), None, false);
+        let mut replica = Server::try_from(crate::network::ServerConfig {
+            node_id: Some([2; ID_LEN]),
+            ..crate::network::ServerConfig::new(handler)
+        })
+        .expect("valid server configuration");
         replica.listen(16084, "127.0.0.1").await.unwrap();
         let lookup = |cut_short| LookupNodes {
             nodes: vec![Node::new(

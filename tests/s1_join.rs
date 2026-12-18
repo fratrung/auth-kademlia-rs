@@ -10,7 +10,7 @@ use std::time::Duration;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
 use auth_kademlia_rs::counters::Sent;
 use auth_kademlia_rs::crawling::NodeSpiderCrawl;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{AuthKademliaConfig, Server, ServerConfig};
 use auth_kademlia_rs::node::Node;
 use auth_kademlia_rs::utils::{digest, ID_LEN};
 
@@ -24,7 +24,12 @@ fn endpoint(n: u16) -> (String, u16) {
 
 async fn start(n: u16) -> Server {
     let handler = Arc::new(DIDSignatureVerifierHandler::new("unused"));
-    let mut server = Server::new(handler, 3, 3, Some(id(n)), None, false);
+    let mut server = Server::try_from(ServerConfig {
+        protocol: AuthKademliaConfig { ksize: 3, alpha: 3 },
+        node_id: Some(id(n)),
+        ..ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
     let (ip, port) = endpoint(n);
     server.listen(port, &ip).await.unwrap();
     server

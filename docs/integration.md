@@ -47,8 +47,9 @@ async def start(port: int, seeds: list[tuple[str, int]]) -> authkademlia_py.Serv
 ```
 
 - Use the same `ksize` and `alpha` on every node of a network: replica sets
-  and the Status List quorum derive from them. `alpha` is at least 3: with
-  less, `listen` raises `RuntimeError`.
+  and the Status List quorum derive from them. The Python constructor
+  raises `ValueError` for zero `ksize`, `alpha` below 3 or an invalid
+  `max_concurrent_gets` before opening the data directory.
 - `listen` once per node: while it listens, another `listen` raises
   `RuntimeError`. To move it to another port, `await node.stop()` first.
 - After joining, the node asks neighbours for missing records in the
@@ -94,6 +95,27 @@ tree's secrets in memory, for tests and examples. The formats are in
 `auth_handler::tree` (`Tree`, `Genesis`, `document_at`) and
 `auth_handler::did` (`canonical_bytes`, `key_of_did`).
 
+### Rust configuration
+
+Import `ServerConfig`, `AuthKademliaConfig` and `Server` from
+`auth_kademlia_rs::network`. Start with `ServerConfig::new(verifier)`
+and pass the settings to `Server::try_from(config)?`. The [Rust
+example](../README.md#rust) sets a stable ID. A fresh configuration
+uses a random ID, a memory store with the default TTL, four concurrent
+GETs, and `AuthKademliaConfig::default()` (k=20, alpha=3).
+
+Set `config.storage` to `Some(Arc::new(store))` to supply a store.
+The verification cache is off by default. Set
+`config.signature_cache_capacity = Some(DEFAULT_SIGNATURE_CACHE_CAPACITY)`
+to share 4,096 entries between the server and protocol, or supply another
+positive capacity. The constant is in the same module. Use `None` to
+disable caching. In Python `sig_cache=True` selects 4,096 entries.
+
+The Rust constructor returns `InvalidInput` for invalid network settings,
+a zero cache capacity or a GET limit outside the Tokio semaphore range.
+Call `config.validate()?` before acquiring resources when needed.
+Each `listen` builds an `AuthKademliaProtocol` with a fresh routing table.
+
 ### Routing identity
 
 Assign each device a unique random 32-byte routing ID during provisioning.
@@ -106,7 +128,7 @@ and independent of the DIDs the application publishes.
 | Entry point | How to supply the same ID at every start |
 |---|---|
 | `dht_node` | Set `NODE_ID` to exactly 64 hexadecimal digits. A malformed value stops startup before the store opens. |
-| Rust | Pass `Some(id)` as the fourth argument of `Server::new`, with `id: [u8; 32]`. |
+| Rust | Set `config.node_id = Some(id)` with `id: [u8; 32]`. |
 | Python | Pass `node_id=` with 32 bytes. The example above reads the environment in the application. |
 
 Omitting `NODE_ID` in the binary logs a warning and generates a temporary

@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use auth_kademlia_rs::auth_handler::did::PLACEHOLDER;
 use auth_kademlia_rs::auth_handler::owner::OwnerTree;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{Server, ServerConfig, DEFAULT_SIGNATURE_CACHE_CAPACITY};
 use auth_kademlia_rs::storage::{ForgetfulStorage, DEFAULT_MAX_STORAGE_BYTES, DEFAULT_TTL};
 use auth_kademlia_rs::utils::ID_LEN;
 
@@ -163,7 +163,12 @@ async fn start_server(port: u16, max_storage_bytes: usize) -> std::io::Result<Se
             )?,
             Err(_) => ForgetfulStorage::with_max_storage_bytes(DEFAULT_TTL, max_storage_bytes),
         };
-    let mut server = Server::new(handler, 20, 3, node_id, Some(Arc::new(storage)), true);
+    let mut config = ServerConfig {
+        node_id,
+        storage: Some(Arc::new(storage)),
+        signature_cache_capacity: Some(DEFAULT_SIGNATURE_CACHE_CAPACITY),
+        ..ServerConfig::new(handler)
+    };
     if let Ok(value) = std::env::var("MAX_CONCURRENT_GETS") {
         let limit = value.parse().map_err(|_| {
             std::io::Error::new(
@@ -171,8 +176,9 @@ async fn start_server(port: u16, max_storage_bytes: usize) -> std::io::Result<Se
                 "invalid MAX_CONCURRENT_GETS",
             )
         })?;
-        server.set_max_concurrent_gets(limit)?;
+        config.max_concurrent_gets = limit;
     }
+    let mut server = Server::try_from(config)?;
     server.listen(port, "0.0.0.0").await?;
     log::info!(
         "Node listening on 0.0.0.0:{port}, id {}",
@@ -394,14 +400,11 @@ mod tests {
     fn a_configured_id_survives_reconstruction_without_a_routing_table() {
         let value = "00Ab".repeat(16);
         let make_server = || {
-            Server::new(
-                Arc::new(DIDSignatureVerifierHandler::new("unused")),
-                20,
-                3,
-                configured_id(Some(value.clone().into())).unwrap(),
-                None,
-                false,
-            )
+            Server::try_from(ServerConfig {
+                node_id: configured_id(Some(value.clone().into())).unwrap(),
+                ..ServerConfig::new(Arc::new(DIDSignatureVerifierHandler::new("unused")))
+            })
+            .expect("valid server configuration")
         };
         let first = make_server().node.id;
         assert_eq!(hex::encode(first), value.to_ascii_lowercase());

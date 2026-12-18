@@ -823,15 +823,17 @@ mod tests {
     async fn a_node_far_from_the_key_asks_alpha_neighbours_at_a_time() {
         let owner = TreeOwner::new(1);
         let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
-        let protocol = Arc::new(AuthKademliaProtocol::new(
-            Node::from_id(id_at(owner.key, 0x80)),
-            socket,
-            Arc::new(ForgetfulStorage::new(-1)),
-            5,
-            3,
-            Arc::new(CountingDidHandler::new()),
-            None,
-        ));
+        let protocol = Arc::new(
+            AuthKademliaProtocol::new(
+                Node::from_id(id_at(owner.key, 0x80)),
+                socket,
+                Arc::new(ForgetfulStorage::new(-1)),
+                crate::protocol::AuthKademliaConfig { ksize: 5, alpha: 3 },
+                Arc::new(CountingDidHandler::new()),
+                None,
+            )
+            .expect("valid protocol configuration"),
+        );
         serve(&protocol);
         // Five nodes, all closer to the key than this node, from the closest.
         let mut peers = vec![];

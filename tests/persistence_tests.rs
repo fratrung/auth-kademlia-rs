@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::{Server, SetOutcome};
+use auth_kademlia_rs::network::{Server, ServerConfig, SetOutcome};
 use auth_kademlia_rs::storage::{ForgetfulStorage, IStorage, DEFAULT_TTL};
 use auth_kademlia_rs::utils::ID_LEN;
 
@@ -62,7 +62,12 @@ async fn start(port: u16, storage: ForgetfulStorage) -> Server {
 
 async fn start_as(port: u16, id: [u8; ID_LEN], storage: ForgetfulStorage) -> Server {
     let handler = Arc::new(DIDSignatureVerifierHandler::new(Path::new("unused")));
-    let mut server = Server::new(handler, 20, 3, Some(id), Some(Arc::new(storage)), false);
+    let mut server = Server::try_from(ServerConfig {
+        node_id: Some(id),
+        storage: Some(Arc::new(storage)),
+        ..ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
     server
         .listen(port, "127.0.0.1")
         .await

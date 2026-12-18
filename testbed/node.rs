@@ -38,7 +38,10 @@ use auth_kademlia_rs::auth_handler::did::{key_of_did, DID_PREFIX};
 use auth_kademlia_rs::auth_handler::owner::OwnerTree;
 use auth_kademlia_rs::auth_handler::tree::Genesis;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::{Server, SetOutcome};
+use auth_kademlia_rs::network::{
+    AuthKademliaConfig, Server, ServerConfig, SetOutcome, DEFAULT_MAX_CONCURRENT_GETS,
+    DEFAULT_SIGNATURE_CACHE_CAPACITY,
+};
 use auth_kademlia_rs::protocol::Lie;
 use auth_kademlia_rs::storage::{
     ForgetfulStorage, IStorage, DEFAULT_MAX_STORAGE_BYTES, DEFAULT_TTL,
@@ -687,8 +690,8 @@ async fn run(ctl_port: u16) {
     let name = std::env::var("NODE_NAME").unwrap_or_else(|_| "node".to_string());
     let ip = std::env::var("NODE_IP").unwrap_or_default();
     let port = env_or("NODE_PORT", 4000u16);
-    let k = env_or("DHT_K", 20usize);
-    let alpha = env_or("DHT_ALPHA", 3usize);
+    let k = env_or("DHT_K", auth_kademlia_rs::protocol::DEFAULT_KSIZE);
+    let alpha = env_or("DHT_ALPHA", auth_kademlia_rs::protocol::DEFAULT_ALPHA);
     let seeds = parse_seeds(
         &std::env::var("SEEDS").unwrap_or_default(),
         &(ip.clone(), port),
@@ -712,22 +715,19 @@ async fn run(ctl_port: u16) {
         }
         None => None,
     };
-    let mut server = Server::new(
-        handler,
-        k,
-        alpha,
-        Some(id),
+    let mut server = Server::try_from(ServerConfig {
+        protocol: AuthKademliaConfig { ksize: k, alpha },
+        node_id: Some(id),
         storage,
-        env_or("SIG_CACHE", 0u8) == 1,
-    );
-    let limit = env_or(
-        "MAX_CONCURRENT_GETS",
-        auth_kademlia_rs::network::DEFAULT_MAX_CONCURRENT_GETS,
-    );
-    if let Err(error) = server.set_max_concurrent_gets(limit) {
+        signature_cache_capacity: (env_or("SIG_CACHE", 0u8) == 1)
+            .then_some(DEFAULT_SIGNATURE_CACHE_CAPACITY),
+        max_concurrent_gets: env_or("MAX_CONCURRENT_GETS", DEFAULT_MAX_CONCURRENT_GETS),
+        ..ServerConfig::new(handler)
+    })
+    .unwrap_or_else(|error| {
         log::error!("{error}");
         std::process::exit(1);
-    }
+    });
     if let Err(error) = server.listen(port, "0.0.0.0").await {
         log::error!("cannot listen on UDP port {port}: {error}");
         std::process::exit(1);
@@ -822,7 +822,11 @@ mod tests {
     #[tokio::test]
     async fn sync_reports_the_local_record_and_the_finished_pass_together() {
         let handler = Arc::new(DIDSignatureVerifierHandler::new("unused"));
-        let mut seed = Server::new(handler.clone(), 3, 3, None, None, false);
+        let mut seed = Server::try_from(ServerConfig {
+            protocol: AuthKademliaConfig { ksize: 3, alpha: 3 },
+            ..ServerConfig::new(handler.clone())
+        })
+        .expect("valid server configuration");
         seed.listen(0, "127.0.0.1").await.expect("seed");
         let port = seed
             .protocol
@@ -836,7 +840,11 @@ mod tests {
         let signing_key = signing_key_of(&record);
         assert_eq!(seed.set(&did, record).await, Some(true));
 
-        let mut server = Server::new(handler, 3, 3, None, None, false);
+        let mut server = Server::try_from(ServerConfig {
+            protocol: AuthKademliaConfig { ksize: 3, alpha: 3 },
+            ..ServerConfig::new(handler)
+        })
+        .expect("valid server configuration");
         server.listen(0, "127.0.0.1").await.expect("replica");
         let replica = Node {
             name: "replica".into(),

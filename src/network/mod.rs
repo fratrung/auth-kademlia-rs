@@ -1,7 +1,8 @@
 //! The public API of a node: `Server`.
 //!
-//! This file holds the struct, its constructor, `listen`, `stop` and
-//! `bootstrap`; its other methods are split by operation:
+//! This file holds the struct, `listen` and `stop`.
+//! - `config.rs`: ServerConfig and Server::try_from
+//! - `bootstrap.rs`: inline and background join
 //! - `publish.rs`: SET of a record at any position, and its report;
 //! - `read.rs`: GET;
 //! - `repair.rs`: repair of a served record that failed the caller's check;
@@ -9,6 +10,7 @@
 //! - `maintenance.rs`: refresh, republication, recovery, stats and saved state.
 
 mod bootstrap;
+mod config;
 mod maintenance;
 mod publish;
 mod read;
@@ -28,17 +30,13 @@ use crate::auth_handler::{verify_record, SignatureVerifierHandler};
 use crate::node::Node;
 use crate::protocol::AuthKademliaProtocol;
 use crate::signature_cache::SignatureCache;
-use crate::storage::{ForgetfulStorage, DEFAULT_TTL};
-use crate::utils::{digest, digest_bytes, ID_LEN, STATUS_LIST_KEY};
+use crate::storage::ForgetfulStorage;
+#[cfg(test)]
+use crate::storage::DEFAULT_TTL;
+use crate::utils::{digest, ID_LEN, STATUS_LIST_KEY};
 
-/// The smallest `alpha` a node listens with. A lookup asks an id at no more
-/// than `alpha` addresses besides the one its routing table holds, and the
-/// Status List quorum is a strict majority of `alpha`: with 1, one answer
-/// decides both. 3 is Kademlia's value and the smallest one measured.
-pub const MIN_ALPHA: usize = 3;
-
-/// Maximum number of concurrent application reads unless configured otherwise.
-pub const DEFAULT_MAX_CONCURRENT_GETS: usize = 4;
+pub use crate::protocol::{AuthKademliaConfig, MIN_ALPHA};
+pub use config::{ServerConfig, DEFAULT_MAX_CONCURRENT_GETS, DEFAULT_SIGNATURE_CACHE_CAPACITY};
 
 pub struct Server {
     get_slots: tokio::sync::Semaphore,
@@ -66,51 +64,6 @@ pub fn dht_key(name: &str) -> Option<[u8; ID_LEN]> {
 }
 
 impl Server {
-    /// Create a new server instance.
-    ///
-    /// - `signature_handler` — pluggable signature verification strategy.
-    /// - `ksize`             — Kademlia k parameter (bucket size).
-    /// - `alpha`             — lookup concurrency factor.
-    /// - `node_id`           — reuse the device's 32-byte id after restart.
-    ///                         `None` generates a new id per server. Each
-    ///                         listen starts with an empty routing table.
-    /// - `storage`           — custom storage; `None` uses the default TTL store.
-    /// - `use_cache`         — enable the ML-DSA verification cache
-    pub fn new(
-        signature_handler: Arc<dyn SignatureVerifierHandler>,
-        ksize: usize,
-        alpha: usize,
-        node_id: Option<[u8; ID_LEN]>,
-        storage: Option<Arc<ForgetfulStorage>>,
-        use_cache: bool,
-    ) -> Self {
-        let storage = storage.unwrap_or_else(|| Arc::new(ForgetfulStorage::new(DEFAULT_TTL)));
-
-        let node = match node_id {
-            Some(id) => Node::from_id(id),
-            None => {
-                use rand::RngCore;
-                let mut b = [0u8; 32];
-                rand::thread_rng().fill_bytes(&mut b);
-                Node::from_id(digest_bytes(&b))
-            }
-        };
-
-        let sig_cache = use_cache.then(|| Arc::new(SignatureCache::new(4096)));
-
-        Self {
-            get_slots: tokio::sync::Semaphore::new(DEFAULT_MAX_CONCURRENT_GETS),
-            background: None,
-            ksize,
-            alpha,
-            storage,
-            node,
-            protocol: None,
-            signature_handler,
-            sig_cache,
-        }
-    }
-
     /// Bind to `interface:port` and start the receive loop.
     ///
     /// Datagrams are round-robin dispatched to `available_parallelism()` workers,
@@ -121,7 +74,7 @@ impl Server {
     /// `stop` it first. A second protocol in its place left the first one's
     /// tasks running with their socket, beyond the reach of `stop` and drop.
     ///
-    /// `InvalidInput` when `alpha` is below `MIN_ALPHA`, also before anything
+    /// `InvalidInput` for zero k or `alpha` below `MIN_ALPHA`, before anything
     /// is bound.
     pub async fn listen(&mut self, port: u16, interface: &str) -> tokio::io::Result<()> {
         if self.protocol.is_some() {
@@ -130,12 +83,11 @@ impl Server {
                 "already listening: stop the server first",
             ));
         }
-        if self.alpha < MIN_ALPHA {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!("alpha is {}, at least {} is needed", self.alpha, MIN_ALPHA),
-            ));
-        }
+        let config = AuthKademliaConfig {
+            ksize: self.ksize,
+            alpha: self.alpha,
+        };
+        config.validate()?;
         let addr = format!("{}:{}", interface, port);
         let socket = Arc::new(UdpSocket::bind(&addr).await?);
         log::info!("Node {} listening on {}", self.node.long_id, addr);
@@ -144,11 +96,10 @@ impl Server {
             self.node.clone(),
             Arc::clone(&socket),
             Arc::clone(&self.storage),
-            self.ksize,
-            self.alpha,
+            config,
             Arc::clone(&self.signature_handler),
             self.sig_cache.clone(),
-        ));
+        )?);
         protocol
             .router
             .write()
@@ -317,14 +268,12 @@ mod tests {
                 .expect("data dir"),
             );
             let handler = Arc::new(DIDSignatureVerifierHandler::new(Path::new("unused")));
-            let mut node = Server::new(
-                handler,
-                20,
-                3,
-                Some([1; ID_LEN]),
-                Some(Arc::clone(&storage)),
-                false,
-            );
+            let mut node = Server::try_from(ServerConfig {
+                node_id: Some([1; ID_LEN]),
+                storage: Some(Arc::clone(&storage)),
+                ..ServerConfig::new(handler)
+            })
+            .expect("valid server configuration");
             node.listen(16071, "127.0.0.1").await.expect("listen");
             storage.set(b"k".to_vec(), b"record".to_vec());
             let proto = node.protocol.clone().expect("listening");
@@ -392,7 +341,7 @@ mod tests {
 
             let start = |id: [u8; ID_LEN], storage: Option<Arc<ForgetfulStorage>>, port: u16| async move {
                 let handler = Arc::new(DIDSignatureVerifierHandler::new(Path::new("unused")));
-                let mut node = Server::new(handler, 20, 3, Some(id), storage, false);
+                let mut node = Server::try_from(ServerConfig {node_id: Some(id), storage, ..ServerConfig::new(handler)}).expect("valid server configuration");
                 node.listen(port, "127.0.0.1").await.expect("listen");
                 assert!(node.skip_synchronization());
                 node
@@ -433,7 +382,11 @@ mod tests {
             .expect("runtime");
         runtime.block_on(async {
             let handler = Arc::new(DIDSignatureVerifierHandler::new(Path::new("unused")));
-            let mut node = Server::new(handler, 20, 3, Some([2; ID_LEN]), None, false);
+            let mut node = Server::try_from(ServerConfig {
+                node_id: Some([2; ID_LEN]),
+                ..ServerConfig::new(handler)
+            })
+            .expect("valid server configuration");
             node.listen(16072, "127.0.0.1").await.expect("listen");
 
             let second = node.listen(16073, "127.0.0.1").await;
@@ -460,7 +413,9 @@ mod tests {
         runtime.block_on(async {
             let handler = Arc::new(DIDSignatureVerifierHandler::new(Path::new("unused")));
             for alpha in 0..MIN_ALPHA {
-                let mut node = Server::new(handler.clone(), 20, alpha, None, None, false);
+                let mut node =
+                    Server::try_from(ServerConfig::new(handler.clone())).expect("server");
+                node.alpha = alpha;
                 let refused = node.listen(16092, "127.0.0.1").await;
                 assert_eq!(
                     refused.err().map(|error| error.kind()),
@@ -471,7 +426,14 @@ mod tests {
                 assert!(std::net::UdpSocket::bind("127.0.0.1:16092").is_ok());
             }
 
-            let mut node = Server::new(handler, 20, MIN_ALPHA, None, None, false);
+            let mut node = Server::try_from(ServerConfig {
+                protocol: AuthKademliaConfig {
+                    ksize: 20,
+                    alpha: MIN_ALPHA,
+                },
+                ..ServerConfig::new(handler)
+            })
+            .expect("valid server configuration");
             node.listen(16092, "127.0.0.1").await.expect("listen");
             node.stop().await;
         });

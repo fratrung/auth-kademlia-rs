@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use auth_kademlia_rs::auth_handler::did::{key_of_did, PLACEHOLDER};
 use auth_kademlia_rs::auth_handler::owner::OwnerTree;
 use auth_kademlia_rs::auth_handler::DIDSignatureVerifierHandler;
-use auth_kademlia_rs::network::Server;
+use auth_kademlia_rs::network::{Server, ServerConfig, DEFAULT_SIGNATURE_CACHE_CAPACITY};
 use auth_kademlia_rs::storage::IStorage;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -131,7 +131,11 @@ async fn start_cluster(seed: u16, peer1: u16, peer2: u16, use_cache: bool) -> Ve
         let handler = Arc::new(DIDSignatureVerifierHandler::new(PathBuf::from(
             "issuer.bin",
         )));
-        let mut srv = Server::new(handler, 20, 3, None, None, use_cache);
+        let mut srv = Server::try_from(ServerConfig {
+            signature_cache_capacity: (use_cache).then_some(DEFAULT_SIGNATURE_CACHE_CAPACITY),
+            ..ServerConfig::new(handler)
+        })
+        .expect("valid server configuration");
         srv.listen(port, "127.0.0.1").await.expect("listen failed");
         Arc::new(srv)
     };
@@ -220,7 +224,11 @@ async fn run_verify_micro(port: u16, use_cache: bool, n: usize) -> VerifyResults
     let handler = Arc::new(DIDSignatureVerifierHandler::new(PathBuf::from(
         "issuer.bin",
     )));
-    let mut srv = Server::new(handler, 20, 3, None, None, use_cache);
+    let mut srv = Server::try_from(ServerConfig {
+        signature_cache_capacity: (use_cache).then_some(DEFAULT_SIGNATURE_CACHE_CAPACITY),
+        ..ServerConfig::new(handler)
+    })
+    .expect("valid server configuration");
     srv.listen(port, "127.0.0.1")
         .await
         .expect("micro-bench listen failed");

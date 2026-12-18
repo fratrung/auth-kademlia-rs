@@ -9,7 +9,8 @@
 | `src/protocol/transport.rs` | KADF fragments and reassembly, `call` and its resends, `handle_datagram`, `InProgress` |
 | `src/protocol/client.rs` | Outgoing calls (`call_*`) and `SpiderProtocol`, the requests of the lookups |
 | `src/protocol/test_support.rs` | Helpers shared by protocol tests, including raw peers on loopback |
-| `src/network/mod.rs` | Public `Server` API: the struct, `new`, `listen`, `stop`, `bootstrap`; each other file of `network/` holds one operation |
+| `src/network/config.rs`, `src/protocol/config.rs` | `ServerConfig`, `Server::try_from`, `AuthKademliaConfig`, defaults and validation |
+| `src/network/mod.rs` | Public `Server` API, `listen` and `stop`. See `network/bootstrap.rs` for both join modes |
 | `src/fragmentation.rs` | KADF fragmentation and reassembly |
 | `src/retransmit.rs` | When to send a request again: `RoundTrips` (RFC 6298), `MAX_RESENDS` |
 | `src/counters.rs` | Counters for measurements (feature `counters`) |
